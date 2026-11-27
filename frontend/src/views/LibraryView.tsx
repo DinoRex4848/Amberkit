@@ -85,6 +85,7 @@ export function LibraryView({
   models,
   onAddModel,
   onOpenModels,
+  onOpenEngines,
   onBuildEngine,
   queue,
   sizes,
@@ -93,6 +94,7 @@ export function LibraryView({
   models: ModelsInfo;
   onAddModel: () => void;
   onOpenModels: () => void;
+  onOpenEngines: () => void;
   onBuildEngine: (model: string, width: number, height: number) => void;
   queue: QueueItem[];
   /** Picture sizes of the open project's files, as "1920×1080". */
@@ -179,8 +181,11 @@ export function LibraryView({
             <span className="grow" />
             {tab === "models" && (
               <>
-                <button className="btn small" onClick={onOpenModels}>
-                  <FolderOpen size={13} /> Open folder
+                <button className="btn small" onClick={onOpenModels} title="Your models: one .onnx, or a folder per converted model">
+                  <FolderOpen size={13} /> Models folder
+                </button>
+                <button className="btn small" onClick={onOpenEngines} title="Engines built on this computer. Safe to delete; they are built again when needed">
+                  <FolderOpen size={13} /> Engines folder
                 </button>
                 <button className="btn small" onClick={() => notWired("Model catalog", "milestone 5")}>
                   <Globe size={13} /> Catalog

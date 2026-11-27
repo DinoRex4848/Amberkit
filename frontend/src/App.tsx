@@ -494,7 +494,8 @@ export function App() {
             onAddModel={addModel}
             onBuildEngine={buildEngine}
             queue={queue}
-            sizes={[...new Set(shown.sources.filter((s) => s.size?.[0]).map((s) => `${s.size![0]}×${s.size![1]}`))]} onOpenModels={() => api.reveal("models").then((r) => !r.opened && notify.push("info", "Your models folder", r.path)).catch(() => undefined)} />
+            sizes={[...new Set(shown.sources.filter((s) => s.size?.[0]).map((s) => `${s.size![0]}×${s.size![1]}`))]} onOpenModels={() => api.reveal("models").then((r) => !r.opened && notify.push("info", "Your models folder", r.path)).catch(() => undefined)}
+            onOpenEngines={() => api.reveal("engines").then((r) => !r.opened && notify.push("info", "Your engines folder", r.path)).catch(() => undefined)} />
         )}
       </main>
       {startCheck && (

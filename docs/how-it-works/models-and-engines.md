@@ -54,7 +54,7 @@ The GPU does not run the ONNX file directly. TensorRT turns it into an **engine*
 - Engines are built at TensorRT's highest optimisation level, 5. For PLKSR Mini at 1080p this gives an engine twice as fast as the default level (16 fps against 8 on an RTX 4080 Super). The first build takes about a minute; later builds reuse a timing cache and take seconds.
 - The engine's file name records the model's checksum, the size, the precision, the GPU and the TensorRT version. A new GPU, driver-bundled TensorRT or edited model simply builds a new engine; nothing has to be cleared by hand.
 - Every new engine is checked on a test picture before it is used. One that gives invalid numbers (NaN or infinity) is refused, with advice on keeping more blocks in 32-bit.
-- Engines are kept in Amberkit's data folder under `engines`, or in Settings > Models & engines > Engine cache folder. Deleting them is safe.
+- Engines are kept apart from models, in Amberkit's data folder under `engines` (on Linux `~/.local/share/Amberkit/engines`, on Windows `%APPDATA%\Amberkit\engines`), or in Settings > Models & engines > Engine cache folder. **Library > Models > Engines folder** opens it. Each engine has a `.json` beside it saying which model, size, GPU and TensorRT it was built for. Deleting them is safe: they are built again when needed.
 
 ### Seeing what is built
 
