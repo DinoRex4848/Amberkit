@@ -1,0 +1,29 @@
+# Amberkit documentation
+
+Written as development goes: each milestone adds the pages for what it built.
+
+## Using Amberkit
+
+- [Finding your way around](guides/interface.md): selecting files, right-click menus, comparing before and after, Settings
+- [Adding a colour theme](guides/themes.md)
+
+More arrives with each feature: getting started, use cases, reference and troubleshooting.
+
+## Developing Amberkit
+
+- [Development setup](developer/setup.md): Linux and Windows
+- [Architecture overview](developer/architecture.md): how the pieces fit together
+- [Design language](design-language.md): colour tokens, type, controls, layout
+- [Follow-ups](developer/follow-ups.md): known gaps to settle in later milestones
+
+## Status
+
+| Milestone | State |
+| --- | --- |
+| 0. App shell: window, local server, both themes, the Work view with placeholder data, Settings with Appearance working | In progress |
+| 1. First working path: model upscale plus encode, from a live queue | Not started |
+| 2. Recipes and routes | Not started |
+| 3. Preview | Not started |
+| 4. Tracks & names | Not started |
+| 5. Models | Not started |
+| 6. Install and public release | Not started |

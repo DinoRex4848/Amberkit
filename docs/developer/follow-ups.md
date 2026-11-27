@@ -1,0 +1,37 @@
+# Follow-ups
+
+Known gaps that were found in review but cannot be finished or properly tested yet. Each one names the milestone where it should be settled. When you fix one, delete its entry in the same change.
+
+## Encode
+
+### Replace the Advanced-arguments blocklist with an allowlist (milestone 2)
+
+`core/encode.py: check_video_args` refuses known options that touch other streams, inputs or outputs (`-c:a`, `-map`, `-metadata:s:a:0`, `-i`, a stray output file name, …). That catches the usual mistakes, but it is a blocklist matched on spellings, not an FFmpeg parser:
+
+- An option it does not know is accepted, even if it writes a file or affects another stream.
+- It does not know which options take a value. A bare word is treated as an output file when the word before it is also bare. That works for every current FFmpeg option, but the rule is a heuristic.
+- A value that names a file without `=` (for example `-passlogfile` style options not on the list) could slip through.
+
+Before Advanced arguments are actually run, the check should become an allowlist: the per-encoder options (`-crf`, `-preset`, `-x265-params`, `-svtav1-params`, …), video filters (`-vf`, `-filter:v`), `-pix_fmt`, rate control (`-b:v`, `-maxrate:v`, `-bufsize:v`) and stream-specific video options. Anything else should be refused or shown as a warning that names the option. The option list can come from `encoders.toml` plus a short shared list, in keeping with rule 6. Also test it against `ffmpeg -h full` for the pinned FFmpeg (rule 11).
+
+Until then, the interface no longer says the arguments "are all video options". It says no problems were found in its checks.
+
+### Keep HDR (milestone 2)
+
+The Keep HDR switch remembers its state, but `simple_args` does not write any colour arguments yet. Using the switch shows a "not wired" message, and the recipe card no longer says "HDR kept". Wiring it means carrying `-color_primaries`, `-color_trc`, `-colorspace`, mastering display and content light level metadata (and the encoder-specific spellings such as `-x265-params hdr10=1:…` and the SVT-AV1 equivalents) from the probed source. HDR10+ and Dolby Vision dynamic metadata need their own handling (rule 8: never drop them silently).
+
+## Interface
+
+### Check the frontend with a real season (milestone 1)
+
+Progress ticks no longer redraw the whole window (see "Keeping it fast" in the [architecture overview](architecture.md)), but this has only been tried with the 8 demo files. When real folders load, try a season of a few hundred files with several jobs running, and profile the Sources list. If it is slow, virtualise the list (render only the visible rows).
+
+### Space and the global shortcuts
+
+The global shortcut handler now ignores keys a component already handled (`event.defaultPrevented`). Any new component that uses Space, Enter or arrow keys on a focusable element that is not a native control must call `preventDefault()`, or the shortcut will run too.
+
+## Server
+
+### Real job events over the WebSocket (milestone 1)
+
+The WebSocket now notices a closed connection straight away and closes promptly when the window closes. When real jobs replace the demo ticker, keep the same shape: one task listening for the disconnect, the event sender cancelled when it ends.

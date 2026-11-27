@@ -1,0 +1,465 @@
+import { memo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, CircleAlert, Copy, FileCode, GripVertical, Plus, Power, Save, Settings2, Trash2 } from "lucide-react";
+import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
+import { useNotify } from "../lib/notify";
+import { uiZoom } from "../lib/appearance";
+import { trackPointer } from "../lib/pointer";
+import type { Group, Layer, Recipe } from "../lib/types";
+import { Dot, Eyebrow, Select, Slider, Switch, Tag } from "./controls";
+
+/** The preview, with no layer picked. Video layers and the encoder share the preview. */
+export const PREVIEW: RecipeSel = { part: "video", id: "" };
+
+export type RecipeSel =
+  | { part: "video"; id: string }
+  | { part: "encode" }
+  | { part: "tracks"; id: string }
+  | { part: "output" };
+
+function PartHeader({
+  kind,
+  label,
+  on,
+  onToggle,
+  onOpen,
+  active,
+  openTitle,
+}: {
+  kind: string;
+  label: string;
+  on?: boolean;
+  onToggle?: (on: boolean) => void;
+  /** Makes the heading a button, for example to show the preview. */
+  onOpen?: () => void;
+  active?: boolean;
+  openTitle?: string;
+}) {
+  return (
+    <div className="part-head">
+      <Dot kind={kind} />
+      {onOpen ? (
+        <button className={active ? "part-link on" : "part-link"} onClick={onOpen} title={openTitle} aria-pressed={active}>
+          <Eyebrow>{label}</Eyebrow>
+        </button>
+      ) : (
+        <Eyebrow>{label}</Eyebrow>
+      )}
+      <span className="grow" />
+      {onToggle && <Switch on={!!on} onChange={onToggle} label={`${on ? "Turn off" : "Turn on"} ${label.toLowerCase()}`} />}
+    </div>
+  );
+}
+
+function Card({
+  selected,
+  open,
+  off,
+  onClick,
+  grip,
+  title,
+  summary,
+  toggle,
+  children,
+  layerId,
+  dragging,
+  dragStyle,
+  onDragHandle,
+  onMenu,
+  onOpen,
+}: {
+  selected: boolean;
+  open?: boolean;
+  off?: boolean;
+  onClick: () => void;
+  grip?: boolean;
+  title: string;
+  summary?: string;
+  toggle?: ReactNode;
+  children?: ReactNode;
+  layerId?: string;
+  dragging?: boolean;
+  dragStyle?: CSSProperties;
+  /** Pointer down on the card's header strip: may start a reorder drag. */
+  onDragHandle?: (e: React.PointerEvent) => void;
+  onMenu?: (e: React.MouseEvent | React.KeyboardEvent) => void;
+  onOpen?: () => void;
+}) {
+  return (
+    <div
+      className={`card${selected ? " sel" : ""}${open ? " open" : ""}${off ? " off" : ""}${dragging ? " dragging" : ""}`}
+      data-layer={layerId}
+      style={dragStyle}
+      tabIndex={0}
+      onClick={onClick}
+      onDoubleClick={(e) => {
+        if (onOpen && !(e.target as HTMLElement).closest(".card-body, .switch")) onOpen();
+      }}
+      onContextMenu={onMenu}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onClick();
+        } else if (onMenu && isMenuKey(e)) onMenu(e);
+      }}
+    >
+      <div className={onDragHandle ? "card-head draggable" : "card-head"} onPointerDown={onDragHandle}>
+        {grip && <GripVertical size={13} className="grip" aria-hidden="true" />}
+        <span className={summary && !open ? "card-title" : "card-title fill"}>{title}</span>
+        {summary && !open && <span className="card-summary">{summary}</span>}
+        {toggle}
+      </div>
+      {open && children && (
+        <div className="card-body" onClick={(e) => e.stopPropagation()}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Memoised: it only re-renders when the recipe, selection or engine change. */
+export const RecipePanel = memo(function RecipePanel({
+  group,
+  groupCount,
+  fileCount,
+  recipes,
+  selection,
+  onSelect,
+  onChange,
+  engine,
+}: {
+  group: Group;
+  groupCount: number;
+  fileCount: number;
+  recipes: string[];
+  selection: RecipeSel;
+  onSelect: (s: RecipeSel) => void;
+  /** Changes are functions of the latest recipe, so two quick edits never undo each other. */
+  onChange: (fn: (r: Recipe) => Recipe) => void;
+  engine: { state: string; text: string };
+}) {
+  const { notWired } = useNotify();
+  const { openMenu } = useMenu();
+  const [openId, setOpenId] = useState<string | null>(selection.part === "video" ? selection.id || null : null);
+  // Reordering video layers: a pointer drag on a card's header strip. The card
+  // follows the pointer up and down only, stays inside the layer list, turns
+  // see-through, and a line shows where it will land.
+  const [drag, setDrag] = useState<{ id: string; dy: number; target: number; lineY: number; moved: boolean } | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const justDragged = useRef(false);
+  const recipe = group.recipe;
+  const layers = recipe.video.layers;
+
+  const setLayers = (fn: (list: Layer[]) => Layer[]) =>
+    onChange((r) => ({ ...r, video: { ...r.video, layers: fn(r.video.layers) } }));
+  const setLayer = (id: string, patch: Partial<Layer>) =>
+    setLayers((list) => list.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+
+  const startDrag = (id: string, e: React.PointerEvent) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest(".switch") || !listRef.current) return;
+    const list = listRef.current;
+    const z = uiZoom();
+    const top = list.getBoundingClientRect().top;
+    // Card positions within the list, in unzoomed CSS pixels.
+    const boxes = [...list.querySelectorAll<HTMLElement>("[data-layer]")].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { id: el.dataset.layer!, top: (r.top - top) / z, bottom: (r.bottom - top) / z };
+    });
+    const me = boxes.find((b) => b.id === id);
+    if (!me) return;
+    const others = boxes.filter((b) => b.id !== id);
+    const listHeight = list.getBoundingClientRect().height / z;
+    const startY = e.clientY;
+    const grabY = (e.clientY - top) / z; // where in the list the pointer started
+    const original = boxes.indexOf(me);
+    let state = { id, dy: 0, target: original, lineY: 0, moved: false };
+
+    const move = (ev: PointerEvent) => {
+      const raw = (ev.clientY - startY) / z;
+      if (!state.moved && Math.abs(raw) < 4) return; // a click, not a drag
+      // Keep the card inside the list.
+      const dy = Math.max(-me.top, Math.min(listHeight - me.bottom, raw));
+      // The landing spot follows the pointer, not the card's centre: a tall, open
+      // card's centre could never pass its neighbours' while kept in the list.
+      const pointer = Math.max(0, Math.min(listHeight, grabY + raw));
+      const target = others.filter((b) => (b.top + b.bottom) / 2 < pointer).length;
+      const lineY = target < others.length ? others[target].top - 3 : others[others.length - 1].bottom + 3;
+      state = { id, dy, target, lineY, moved: true };
+      setDrag(state);
+    };
+    // Released: drop the card where the line is. Cancelled or Escape: put it back.
+    const finish = (commit: boolean) => {
+      window.removeEventListener("keydown", key, true);
+      if (state.moved) {
+        justDragged.current = true; // swallow the click that ends the drag
+        window.setTimeout(() => (justDragged.current = false), 0);
+        const target = state.target;
+        if (commit && target !== original) {
+          setLayers((list) => {
+            const item = list.find((l) => l.id === id);
+            if (!item) return list;
+            const rest = list.filter((l) => l.id !== id);
+            return [...rest.slice(0, target), item, ...rest.slice(target)];
+          });
+        }
+      }
+      setDrag(null);
+    };
+    const stop = trackPointer(move, finish, "dragging-layer");
+    const key = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        stop();
+      }
+    };
+    window.addEventListener("keydown", key, true);
+  };
+
+  const shiftLayer = (id: string, by: number) =>
+    setLayers((current) => {
+      const list = [...current];
+      const i = list.findIndex((l) => l.id === id);
+      const j = i + by;
+      if (i < 0 || j < 0 || j >= list.length) return current;
+      [list[i], list[j]] = [list[j], list[i]];
+      return list;
+    });
+
+  // What double-click and "Edit" do for each kind of layer.
+  const editLayer = (layer: Layer) =>
+    layer.type === "filter"
+      ? notWired(`Edit the ${layer.title} VS filter`, "milestone 2, with the script editor")
+      : layer.type === "model"
+        ? notWired("Choose a model", "milestone 1")
+        : setOpenId(layer.id);
+
+  const layerMenu = (layer: Layer, index: number): MenuItem[] => [
+    { heading: layer.title },
+    layer.type === "filter"
+      ? { label: "Edit VS filter…", icon: <FileCode size={14} />, keys: "Double-click", onSelect: () => editLayer(layer) }
+      : { label: layer.type === "model" ? "Choose model…" : "Settings", icon: <Settings2 size={14} />, keys: "Double-click", onSelect: () => editLayer(layer) },
+    { label: layer.enabled ? "Turn off" : "Turn on", icon: <Power size={14} />, keys: "E", onSelect: () => setLayer(layer.id, { enabled: !layer.enabled }) },
+    { separator: true },
+    { label: "Move up", icon: <ArrowUp size={14} />, keys: "Alt+Up", disabled: index === 0, onSelect: () => shiftLayer(layer.id, -1) },
+    { label: "Move down", icon: <ArrowDown size={14} />, keys: "Alt+Down", disabled: index === layers.length - 1, onSelect: () => shiftLayer(layer.id, 1) },
+    {
+      label: "Duplicate",
+      icon: <Copy size={14} />,
+      onSelect: () => {
+        const copy = { ...layer, id: `${layer.id}-${Date.now().toString(36)}`, settings: layer.settings.map((x) => ({ ...x })) };
+        setLayers((list) => {
+          const at = list.findIndex((l) => l.id === layer.id) + 1;
+          return [...list.slice(0, at), copy, ...list.slice(at)];
+        });
+      },
+    },
+    ...(layer.type === "filter"
+      ? [{ label: "Save as a new VS filter…", icon: <Save size={14} />, onSelect: () => notWired("Save as VS filter", "milestone 2") }]
+      : []),
+    { separator: true },
+    { label: "Remove from recipe", icon: <Trash2 size={14} />, danger: true, onSelect: () => setLayers((list) => list.filter((l) => l.id !== layer.id)) },
+  ];
+
+  const activeLayers = recipe.video.enabled && layers.some((l) => l.enabled);
+  const copyBlocked = !recipe.encode.enabled && activeLayers;
+  const recipeOptions = recipes.map((r) => ({ value: r, label: r }));
+  if (!recipes.includes(recipe.name)) recipeOptions.unshift({ value: recipe.name, label: recipe.name });
+
+  return (
+    <aside className="pane right" aria-label="Recipe">
+      <div className="right-head">
+        <div className="pane-head">
+          <Eyebrow>RECIPE</Eyebrow>
+          <span className="row-gap">
+            {groupCount > 1 && <Tag kind={`kind-${group.kind}`}>GROUP {group.id}</Tag>}
+            <Tag>
+              {fileCount} FILE{fileCount === 1 ? "" : "S"}
+            </Tag>
+          </span>
+        </div>
+        <div className="recipe-select">
+          <Select
+            wide
+            label="Recipe"
+            value={recipe.name}
+            options={recipeOptions}
+            onChange={(v) => v !== recipe.name && notWired(`Load the "${v}" recipe`, "milestone 2")}
+          />
+          <button className="btn icon-only" title="Save recipe (Ctrl+S)" aria-label="Save recipe" onClick={() => notWired("Save recipe", "milestone 2")}>
+            <Save size={14} />
+          </button>
+        </div>
+      </div>
+
+      <div className="right-body">
+        <section className={recipe.video.enabled ? "part" : "part part-off"}>
+          <PartHeader
+            kind="kind-video"
+            label="VIDEO LAYERS"
+            onOpen={() => onSelect(PREVIEW)}
+            active={selection.part === "video"}
+            openTitle="Show the preview"
+            on={recipe.video.enabled}
+            onToggle={(on) => onChange((r) => ({ ...r, video: { ...r.video, enabled: on } }))}
+          />
+          <div className="layer-list" ref={listRef}>
+          {drag?.moved && drag.target !== layers.findIndex((l) => l.id === drag.id) && (
+            <div className="drop-line" style={{ top: drag.lineY }} aria-hidden="true" />
+          )}
+          {layers.map((layer, index) => {
+            const open = openId === layer.id;
+            const isDragged = drag?.moved && drag.id === layer.id;
+            const value = layer.settings[0]?.value;
+            const summary = layer.type === "recover" ? String(value) : layer.summary;
+            return (
+              <Card
+                key={layer.id}
+                grip
+                selected={selection.part === "video" && selection.id === layer.id}
+                open={open}
+                off={!layer.enabled}
+                title={layer.title}
+                summary={summary}
+                onClick={() => {
+                  if (justDragged.current) return;
+                  onSelect({ part: "video", id: layer.id });
+                  setOpenId(open ? null : layer.id);
+                }}
+                layerId={layer.id}
+                dragging={isDragged}
+                dragStyle={isDragged ? { transform: `translateY(${drag!.dy}px)` } : undefined}
+                onDragHandle={(e) => startDrag(layer.id, e)}
+                onOpen={() => editLayer(layer)}
+                onMenu={(e) => {
+                  onSelect({ part: "video", id: layer.id });
+                  openMenu(e, layerMenu(layer, index));
+                }}
+                toggle={
+                  <Switch
+                    on={layer.enabled}
+                    onChange={(on) => setLayer(layer.id, { enabled: on })}
+                    label={`${layer.enabled ? "Turn off" : "Turn on"} ${layer.title}`}
+                  />
+                }
+              >
+                {layer.settings.map((s) => (
+                  <Slider
+                    key={s.id}
+                    label={s.label}
+                    min={s.min}
+                    max={s.max}
+                    step={s.step}
+                    value={s.value}
+                    onChange={(v) =>
+                      setLayer(layer.id, { settings: layer.settings.map((x) => (x.id === s.id ? { ...x, value: v } : x)) })
+                    }
+                  />
+                ))}
+                {layer.type === "model" && (
+                  <div className="field-row">
+                    <span>Model</span>
+                    <span className="muted">{layer.summary}</span>
+                  </div>
+                )}
+                <p className="help">{layer.help}</p>
+              </Card>
+            );
+          })}
+          </div>
+          <button className="add-btn" onClick={() => notWired("Add layer", "milestone 2")}>
+            <Plus size={13} /> Add layer
+          </button>
+        </section>
+
+        <section className={recipe.encode.enabled ? "part" : "part part-off"}>
+          <PartHeader
+            kind="kind-encode"
+            label="ENCODE"
+            onOpen={() => onSelect(selection.part === "encode" ? PREVIEW : { part: "encode" })}
+            active={selection.part === "encode"}
+            openTitle="Open the encode settings"
+            on={recipe.encode.enabled}
+            onToggle={(on) => onChange((r) => ({ ...r, encode: { ...r.encode, enabled: on } }))}
+          />
+          <Card
+            selected={selection.part === "encode"}
+            title={recipe.encode.enabled ? recipe.encode.title : "Copy video as it is"}
+            summary={recipe.encode.enabled ? recipe.encode.summary : undefined}
+            onClick={() => onSelect(selection.part === "encode" ? PREVIEW : { part: "encode" })}
+          />
+          {copyBlocked && (
+            <div className="msg msg-warn">
+              <CircleAlert size={14} />
+              <span>Video can only be copied as it is when no video layers are on. Turn the layers off, or turn encoding back on.</span>
+            </div>
+          )}
+        </section>
+
+        <section className={recipe.tracks.enabled ? "part" : "part part-off"}>
+          <PartHeader
+            kind="kind-tracks"
+            label="TRACKS & NAMES"
+            onOpen={() =>
+              onSelect(
+                selection.part === "tracks" || !recipe.tracks.items.length
+                  ? PREVIEW
+                  : { part: "tracks", id: recipe.tracks.items[0].id },
+              )
+            }
+            active={selection.part === "tracks"}
+            openTitle="Open tracks and names"
+            on={recipe.tracks.enabled}
+            onToggle={(on) => onChange((r) => ({ ...r, tracks: { ...r.tracks, enabled: on } }))}
+          />
+          {recipe.tracks.items.map((item) => (
+            <Card
+              key={item.id}
+              selected={selection.part === "tracks" && selection.id === item.id}
+              off={!item.enabled}
+              title={item.title}
+              summary={item.summary}
+              onClick={() =>
+                onSelect(selection.part === "tracks" && selection.id === item.id ? PREVIEW : { part: "tracks", id: item.id })
+              }
+              toggle={
+                <Switch
+                  on={item.enabled}
+                  label={`${item.enabled ? "Turn off" : "Turn on"} ${item.title}`}
+                  onChange={(on) =>
+                    onChange((r) => ({
+                      ...r,
+                      tracks: { ...r.tracks, items: r.tracks.items.map((x) => (x.id === item.id ? { ...x, enabled: on } : x)) },
+                    }))
+                  }
+                />
+              }
+            />
+          ))}
+        </section>
+
+        <section className="part">
+          <PartHeader
+            kind="muted"
+            label="OUTPUT"
+            onOpen={() => onSelect(selection.part === "output" ? PREVIEW : { part: "output" })}
+            active={selection.part === "output"}
+            openTitle="Open the output settings"
+          />
+          <Card
+            selected={selection.part === "output"}
+            title={recipe.output.container}
+            summary={recipe.output.folder}
+            onClick={() => onSelect(selection.part === "output" ? PREVIEW : { part: "output" })}
+          />
+        </section>
+      </div>
+
+      <div className="right-foot">
+        <Dot kind={engine.state === "ready" ? "ok" : "warn"} />
+        <span>{engine.text}</span>
+      </div>
+    </aside>
+  );
+});

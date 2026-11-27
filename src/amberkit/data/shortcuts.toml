@@ -1,0 +1,134 @@
+# Keyboard shortcuts. Each one can be rebound in Settings > Keyboard.
+# Keys use the names Ctrl, Shift, Alt, plus a key name, joined with "+".
+
+[[shortcut]]
+id = "open_folder"
+label = "Open folder"
+keys = "Ctrl+O"
+group = "Project"
+
+[[shortcut]]
+id = "rescan"
+label = "Rescan folder"
+keys = "F5"
+group = "Project"
+
+[[shortcut]]
+id = "section_work"
+label = "Go to Work"
+keys = "1"
+group = "App"
+
+[[shortcut]]
+id = "section_library"
+label = "Go to Library"
+keys = "2"
+group = "App"
+
+[[shortcut]]
+id = "settings"
+label = "Settings"
+keys = "Ctrl+,"
+group = "App"
+
+[[shortcut]]
+id = "start_queue"
+label = "Start queue"
+keys = "Ctrl+Enter"
+group = "Queue"
+
+[[shortcut]]
+id = "save_recipe"
+label = "Save recipe"
+keys = "Ctrl+S"
+group = "Recipe"
+
+[[shortcut]]
+id = "undo"
+label = "Undo"
+keys = "Ctrl+Z"
+group = "App"
+
+[[shortcut]]
+id = "redo"
+label = "Redo"
+keys = "Ctrl+Shift+Z"
+group = "App"
+
+[[shortcut]]
+id = "toggle_sources"
+label = "Tick or untick selected sources"
+keys = "Space"
+group = "Sources"
+
+[[shortcut]]
+id = "remove_selected"
+label = "Remove selected"
+keys = "Delete"
+group = "Sources"
+
+[[shortcut]]
+id = "frame_back"
+label = "Step one frame back"
+keys = "Left"
+group = "Preview"
+
+[[shortcut]]
+id = "frame_forward"
+label = "Step one frame forward"
+keys = "Right"
+group = "Preview"
+
+[[shortcut]]
+id = "zoom_in"
+label = "Zoom in"
+keys = "Ctrl+="
+group = "Preview"
+
+[[shortcut]]
+id = "zoom_out"
+label = "Zoom out"
+keys = "Ctrl+-"
+group = "Preview"
+
+[[shortcut]]
+id = "zoom_reset"
+label = "Zoom to 100%"
+keys = "Ctrl+0"
+group = "Preview"
+
+[[shortcut]]
+id = "trim_start"
+label = "Set trim start"
+keys = "I"
+group = "Preview"
+
+[[shortcut]]
+id = "trim_end"
+label = "Set trim end"
+keys = "O"
+group = "Preview"
+
+[[shortcut]]
+id = "compare_mode"
+label = "Switch compare mode"
+keys = "C"
+group = "Preview"
+
+[[shortcut]]
+id = "toggle_layer"
+label = "Turn selected layer on or off"
+keys = "E"
+group = "Recipe"
+
+[[shortcut]]
+id = "layer_up"
+label = "Move selected layer up"
+keys = "Alt+Up"
+group = "Recipe"
+
+[[shortcut]]
+id = "layer_down"
+label = "Move selected layer down"
+keys = "Alt+Down"
+group = "Recipe"

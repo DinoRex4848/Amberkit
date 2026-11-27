@@ -1,0 +1,528 @@
+# Every standing preference Amberkit has, as data.
+#
+# The Settings window is drawn from this file, the saved settings file is
+# checked against it, and the reference docs can be generated from it.
+#
+# Each setting has a `kind`:
+#   choice   one of `options`
+#   toggle   on or off
+#   number   between `min` and `max`, in steps of `step`
+#   text     free text
+#   folder   a folder path; empty means "use the default"
+#   secret   kept in the system credential store, never in the settings file
+#   shortcuts / prompts   special lists drawn from their own data files
+#
+# `wired = true` marks settings that already change how the app behaves.
+# Everything else is saved but does nothing yet, and the window says so.
+
+[[category]]
+id = "general"
+label = "General"
+icon = "sliders"
+
+  [[category.setting]]
+  key = "on_start"
+  label = "When Amberkit opens"
+  kind = "choice"
+  default = "last"
+  options = [
+    { value = "last", label = "Reopen the last project" },
+    { value = "empty", label = "Start with an empty project" },
+  ]
+
+  [[category.setting]]
+  key = "working_folder"
+  label = "Default working folder"
+  kind = "folder"
+  default = ""
+  help = "Where Open folder starts browsing. Empty uses your home folder."
+
+  [[category.setting]]
+  key = "output_folder"
+  label = "Default output folder"
+  kind = "folder"
+  default = ""
+  help = "Empty writes outputs next to their sources, in a subfolder named by the recipe."
+
+  [[category.setting]]
+  key = "notify_when_done"
+  label = "Notify me when the queue finishes"
+  kind = "toggle"
+  default = true
+
+  [[category.setting]]
+  key = "when_done"
+  label = "When the queue finishes"
+  kind = "choice"
+  default = "nothing"
+  options = [
+    { value = "nothing", label = "Do nothing" },
+    { value = "sleep", label = "Put the computer to sleep" },
+    { value = "shutdown", label = "Shut down the computer" },
+  ]
+
+  [[category.setting]]
+  key = "check_updates"
+  label = "Check for updates"
+  kind = "toggle"
+  default = true
+
+[[category]]
+id = "appearance"
+label = "Appearance"
+icon = "palette"
+
+  [[category.setting]]
+  key = "interface_size"
+  label = "Interface size"
+  kind = "choice"
+  default = "100"
+  wired = true
+  options = [
+    { value = "85", label = "85%" },
+    { value = "100", label = "100%" },
+    { value = "115", label = "115%" },
+    { value = "130", label = "130%" },
+    { value = "150", label = "150%" },
+  ]
+  help = "Scales everything: text, controls and spacing."
+
+  [[category.setting]]
+  key = "text_size"
+  label = "Text size"
+  kind = "choice"
+  default = "normal"
+  wired = true
+  options = [
+    { value = "small", label = "Small" },
+    { value = "normal", label = "Normal" },
+    { value = "large", label = "Large" },
+    { value = "larger", label = "Larger" },
+  ]
+  help = "Scales text only, on top of the interface size."
+
+  [[category.setting]]
+  key = "reduced_motion"
+  label = "Reduce motion"
+  kind = "toggle"
+  default = false
+  wired = true
+  help = "Turns off animations and transitions."
+
+  # Last on purpose: the theme list grows as people add themes, and it should
+  # never push the other appearance settings off screen.
+  [[category.setting]]
+  key = "theme"
+  label = "Colour scheme"
+  kind = "theme"
+  default = "amber"
+  wired = true
+  help = "New theme copies the current one into your themes folder, where you can change its colours."
+
+[[category]]
+id = "keyboard"
+label = "Keyboard"
+icon = "keyboard"
+
+  [[category.setting]]
+  key = "shortcuts"
+  label = "Shortcuts"
+  kind = "shortcuts"
+  default = ""
+
+[[category]]
+id = "defaults"
+label = "Defaults"
+icon = "file-cog"
+
+  [[category.setting]]
+  key = "new_project_recipe"
+  label = "Recipe for new projects"
+  kind = "choice"
+  default = "upscale-finish"
+  options = [
+    { value = "upscale-2x", label = "Upscale 2×" },
+    { value = "upscale-finish", label = "Upscale and finish a season" },
+    { value = "light-denoise", label = "Clean up: light denoise" },
+    { value = "shrink-av1", label = "Shrink: AV1" },
+    { value = "shrink-hevc", label = "Shrink: HEVC" },
+    { value = "remux-languages", label = "Remux: keep chosen languages" },
+    { value = "fix-names", label = "Fix names and metadata" },
+  ]
+
+  [[category.setting]]
+  key = "encoder_profile"
+  label = "Default encoder profile"
+  kind = "choice"
+  default = "av1-10bit"
+  options = [
+    { value = "av1-10bit", label = "AV1 · 10-bit" },
+    { value = "hevc-10bit", label = "HEVC · 10-bit" },
+    { value = "h264-8bit", label = "H.264 · 8-bit" },
+    { value = "ffv1", label = "FFV1 · lossless" },
+  ]
+
+  [[category.setting]]
+  key = "container"
+  label = "Default container"
+  kind = "choice"
+  default = "mkv"
+  options = [
+    { value = "mkv", label = "MKV" },
+    { value = "mp4", label = "MP4" },
+  ]
+
+  [[category.setting]]
+  key = "output_name"
+  label = "Output naming pattern"
+  kind = "text"
+  default = "{name}"
+  help = "{name} is the source file name without its extension."
+
+  [[category.setting]]
+  key = "existing_output"
+  label = "When an output already exists"
+  kind = "choice"
+  default = "ask"
+  options = [
+    { value = "ask", label = "Ask me" },
+    { value = "skip", label = "Skip the job" },
+    { value = "overwrite", label = "Overwrite it" },
+    { value = "rename", label = "Write a new file beside it" },
+  ]
+
+  [[category.setting]]
+  key = "keep_modified_time"
+  label = "Keep the source's modified time on outputs"
+  kind = "toggle"
+  default = false
+
+[[category]]
+id = "tracks"
+label = "Tracks & names"
+icon = "languages"
+
+  [[category.setting]]
+  key = "audio_languages"
+  label = "Preferred audio languages"
+  kind = "text"
+  default = "jpn, eng"
+  help = "In order of preference, as language codes separated by commas."
+
+  [[category.setting]]
+  key = "subtitle_languages"
+  label = "Preferred subtitle languages"
+  kind = "text"
+  default = "eng"
+
+  [[category.setting]]
+  key = "audio_per_language"
+  label = "Audio tracks to keep per language"
+  kind = "choice"
+  default = "best"
+  options = [
+    { value = "best", label = "The best one" },
+    { value = "all", label = "All of them" },
+  ]
+
+  [[category.setting]]
+  key = "audio_conversion"
+  label = "Default audio conversion"
+  kind = "choice"
+  default = "copy"
+  options = [
+    { value = "copy", label = "Keep as it is" },
+    { value = "opus", label = "Opus" },
+    { value = "flac", label = "FLAC" },
+    { value = "aac", label = "AAC" },
+  ]
+
+  [[category.setting]]
+  key = "track_naming"
+  label = "Track naming style"
+  kind = "choice"
+  default = "language-format"
+  options = [
+    { value = "language-format", label = "Language and format (Japanese · FLAC 2.0)" },
+    { value = "language", label = "Language only" },
+    { value = "keep", label = "Keep the source's names" },
+  ]
+
+  [[category.setting]]
+  key = "episode_pattern"
+  label = "Episode naming pattern"
+  kind = "text"
+  default = "{show} S{season:02}E{episode:02}"
+
+  [[category.setting]]
+  key = "title_service"
+  label = "Title lookup service"
+  kind = "choice"
+  default = "none"
+  options = [
+    { value = "none", label = "None" },
+    { value = "tmdb", label = "TMDB" },
+    { value = "tvdb", label = "TheTVDB" },
+  ]
+
+  [[category.setting]]
+  key = "title_service_key"
+  label = "Title lookup key"
+  kind = "secret"
+  default = ""
+  help = "Stored in your system's credential store, never in the settings file."
+
+[[category]]
+id = "preview"
+label = "Preview"
+icon = "eye"
+
+  [[category.setting]]
+  key = "compare_mode"
+  label = "Default compare mode"
+  kind = "choice"
+  default = "split"
+  options = [
+    { value = "split", label = "Split" },
+    { value = "side", label = "Side by side" },
+    { value = "source", label = "Source" },
+    { value = "result", label = "Result" },
+  ]
+
+  [[category.setting]]
+  key = "resolution"
+  label = "Preview resolution"
+  kind = "choice"
+  default = "full"
+  options = [
+    { value = "full", label = "Full" },
+    { value = "half", label = "Half" },
+    { value = "quarter", label = "Quarter" },
+  ]
+
+  [[category.setting]]
+  key = "cache_mb"
+  label = "Preview cache size"
+  kind = "number"
+  default = 1024
+  min = 128
+  max = 16384
+  step = 128
+  unit = "MB"
+
+[[category]]
+id = "queue"
+label = "Queue & performance"
+icon = "gauge"
+
+  [[category.setting]]
+  key = "jobs_at_once"
+  label = "Jobs at once"
+  kind = "number"
+  default = 1
+  min = 1
+  max = 8
+  step = 1
+
+  [[category.setting]]
+  key = "gpu"
+  label = "GPU"
+  kind = "choice"
+  default = "auto"
+  options = [{ value = "auto", label = "Pick automatically" }]
+  help = "The list of GPUs fills in once the runtime is installed."
+
+  [[category.setting]]
+  key = "vram_limit"
+  label = "GPU memory limit"
+  kind = "number"
+  default = 0
+  min = 0
+  max = 48
+  step = 1
+  unit = "GB"
+  help = "0 means no limit."
+
+  [[category.setting]]
+  key = "tile_size"
+  label = "Tile size"
+  kind = "choice"
+  default = "auto"
+  options = [
+    { value = "auto", label = "Automatic" },
+    { value = "512", label = "512" },
+    { value = "768", label = "768" },
+    { value = "1024", label = "1024" },
+    { value = "off", label = "No tiling" },
+  ]
+
+  [[category.setting]]
+  key = "priority"
+  label = "Process priority"
+  kind = "choice"
+  default = "normal"
+  options = [
+    { value = "low", label = "Low" },
+    { value = "normal", label = "Normal" },
+  ]
+
+[[category]]
+id = "models"
+label = "Models & engines"
+icon = "box"
+
+  [[category.setting]]
+  key = "models_folder"
+  label = "Models folder"
+  kind = "folder"
+  default = ""
+
+  [[category.setting]]
+  key = "engine_cache"
+  label = "Engine cache folder"
+  kind = "folder"
+  default = ""
+  help = "Engines are built from models on your machine and rebuilt when the GPU or runtime changes."
+
+  [[category.setting]]
+  key = "precision"
+  label = "Default precision"
+  kind = "choice"
+  default = "fp16"
+  options = [
+    { value = "fp16", label = "FP16" },
+    { value = "bf16", label = "BF16" },
+    { value = "fp32", label = "FP32" },
+  ]
+
+  [[category.setting]]
+  key = "engine_shape"
+  label = "Engine shapes"
+  kind = "choice"
+  default = "static"
+  options = [
+    { value = "static", label = "Static: one size, fastest" },
+    { value = "dynamic", label = "Dynamic: a range of sizes" },
+  ]
+
+  [[category.setting]]
+  key = "catalogs"
+  label = "Catalog addresses"
+  kind = "text"
+  default = ""
+  help = "One address per line. Catalogs list models you can download."
+
+[[category]]
+id = "runtime"
+label = "Tools & runtime"
+icon = "wrench"
+
+  [[category.setting]]
+  key = "ffmpeg"
+  label = "FFmpeg"
+  kind = "choice"
+  default = "managed"
+  options = [
+    { value = "managed", label = "Managed by Amberkit" },
+    { value = "system", label = "Use my own" },
+  ]
+
+  [[category.setting]]
+  key = "ffmpeg_path"
+  label = "FFmpeg folder"
+  kind = "folder"
+  default = ""
+  help = "Only used with Use my own."
+
+  [[category.setting]]
+  key = "mkvtoolnix"
+  label = "MKVToolNix"
+  kind = "choice"
+  default = "managed"
+  options = [
+    { value = "managed", label = "Managed by Amberkit" },
+    { value = "system", label = "Use my own" },
+  ]
+
+  [[category.setting]]
+  key = "mkvtoolnix_path"
+  label = "MKVToolNix folder"
+  kind = "folder"
+  default = ""
+
+  [[category.setting]]
+  key = "portable"
+  label = "Portable mode"
+  kind = "toggle"
+  default = false
+  help = "Keeps settings, models and caches in a folder beside the app."
+
+[[category]]
+id = "storage"
+label = "Storage"
+icon = "hard-drive"
+
+  [[category.setting]]
+  key = "data_folder"
+  label = "Data folder"
+  kind = "folder"
+  default = ""
+
+  [[category.setting]]
+  key = "temp_folder"
+  label = "Temporary folder"
+  kind = "folder"
+  default = ""
+  help = "Used for the short-lived file between encode and mux. Pick a fast drive with room for one episode."
+
+  [[category.setting]]
+  key = "log_folder"
+  label = "Log folder"
+  kind = "folder"
+  default = ""
+
+  [[category.setting]]
+  key = "log_days"
+  label = "Keep logs for"
+  kind = "number"
+  default = 30
+  min = 1
+  max = 365
+  step = 1
+  unit = "days"
+
+[[category]]
+id = "prompts"
+label = "Prompts"
+icon = "message-circle-question"
+
+  [[category.setting]]
+  key = "prompts"
+  label = "Questions Amberkit asks"
+  kind = "prompts"
+  default = ""
+
+[[category]]
+id = "advanced"
+label = "Advanced"
+icon = "flask-conical"
+
+  [[category.setting]]
+  key = "show_commands"
+  label = "Show scripts and commands for each job"
+  kind = "toggle"
+  default = false
+
+  [[category.setting]]
+  key = "encode_rules"
+  label = "Explain the rules when opening Advanced encoding"
+  kind = "toggle"
+  default = true
+  wired = true
+  help = "Shows which FFmpeg options are allowed the first time you switch Encode to Advanced. Turns itself off when you press I understand."
+
+  [[category.setting]]
+  key = "developer"
+  label = "Developer options"
+  kind = "toggle"
+  default = false

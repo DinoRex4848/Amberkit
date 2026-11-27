@@ -1,0 +1,128 @@
+# Video encoders offered in the Encode part's Simple mode.
+#
+# Each entry says which FFmpeg encoder it uses and how its quality, speed and
+# bit depth options are written. Amberkit turns the choices into FFmpeg video
+# arguments from this file; adding an encoder means adding an entry here.
+#
+#   quality_flag    the FFmpeg option for constant quality (-crf, -cq, ...)
+#   quality_*       its range and default; lower numbers mean better quality
+#   presets         speed presets, fastest first; preset_flag writes them
+#   pix_fmt         pixel format per bit depth
+#   bitrate         whether an average bitrate (-b:v) mode is offered
+
+[[encoder]]
+id = "av1"
+label = "AV1 (SVT-AV1)"
+ffmpeg = "libsvtav1"
+quality_flag = "-crf"
+quality_min = 1
+quality_max = 63
+quality_default = 24
+quality_hint = "18 to 30 suits most video"
+preset_flag = "-preset"
+presets = ["12", "11", "10", "9", "8", "7", "6", "5", "4", "3", "2", "1", "0"]
+preset_default = "6"
+depths = [8, 10]
+depth_default = 10
+pix_fmt = { 8 = "yuv420p", 10 = "yuv420p10le" }
+tunes = []
+bitrate = true
+hdr = true
+
+[[encoder]]
+id = "hevc"
+label = "HEVC (x265)"
+ffmpeg = "libx265"
+quality_flag = "-crf"
+quality_min = 0
+quality_max = 51
+quality_default = 20
+quality_hint = "16 to 24 suits most video"
+preset_flag = "-preset"
+presets = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"]
+preset_default = "slow"
+depths = [8, 10]
+depth_default = 10
+pix_fmt = { 8 = "yuv420p", 10 = "yuv420p10le" }
+tunes = ["animation", "grain", "fastdecode"]
+bitrate = true
+hdr = true
+
+[[encoder]]
+id = "h264"
+label = "H.264 (x264)"
+ffmpeg = "libx264"
+quality_flag = "-crf"
+quality_min = 0
+quality_max = 51
+quality_default = 19
+quality_hint = "17 to 23 suits most video"
+preset_flag = "-preset"
+presets = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"]
+preset_default = "slow"
+depths = [8, 10]
+depth_default = 8
+pix_fmt = { 8 = "yuv420p", 10 = "yuv420p10le" }
+tunes = ["film", "animation", "grain", "fastdecode"]
+bitrate = true
+hdr = false
+
+[[encoder]]
+id = "hevc_nvenc"
+label = "HEVC (NVIDIA NVENC)"
+ffmpeg = "hevc_nvenc"
+quality_flag = "-cq"
+quality_min = 1
+quality_max = 51
+quality_default = 22
+quality_hint = "Fast, on the graphics card. Larger files than x265 at the same quality"
+preset_flag = "-preset"
+presets = ["p1", "p2", "p3", "p4", "p5", "p6", "p7"]
+preset_default = "p5"
+depths = [8, 10]
+depth_default = 10
+pix_fmt = { 8 = "yuv420p", 10 = "p010le" }
+tunes = []
+bitrate = true
+hdr = true
+extra = ["-rc", "vbr"]
+
+[[encoder]]
+id = "av1_nvenc"
+label = "AV1 (NVIDIA NVENC)"
+ffmpeg = "av1_nvenc"
+quality_flag = "-cq"
+quality_min = 1
+quality_max = 51
+quality_default = 26
+quality_hint = "Needs an RTX 40-series card or newer"
+preset_flag = "-preset"
+presets = ["p1", "p2", "p3", "p4", "p5", "p6", "p7"]
+preset_default = "p5"
+depths = [8, 10]
+depth_default = 10
+pix_fmt = { 8 = "yuv420p", 10 = "p010le" }
+tunes = []
+bitrate = true
+hdr = true
+extra = ["-rc", "vbr"]
+
+[[encoder]]
+id = "ffv1"
+label = "FFV1 (lossless)"
+ffmpeg = "ffv1"
+quality_flag = ""
+quality_min = 0
+quality_max = 0
+quality_default = 0
+quality_hint = "Lossless: no quality setting. Files are very large"
+preset_flag = ""
+presets = []
+preset_default = ""
+depths = [8, 10]
+depth_default = 10
+pix_fmt = { 8 = "yuv420p", 10 = "yuv420p10le" }
+tunes = []
+bitrate = false
+hdr = true
+extra = ["-level", "3", "-slicecrc", "1"]

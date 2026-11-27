@@ -1,0 +1,77 @@
+# Finding your way around
+
+Amberkit's window has two sections along the top: **Work**, where jobs are set up and run, and **Library**, which holds recipes, VS filters, encoder profiles and models. Press **1** for Work and **2** for Library. Settings opens over the window with the gear button or **Ctrl+,**.
+
+Much of what is described here is still a placeholder in this early version. Controls whose feature has not arrived yet say "Not wired yet" when you use them.
+
+## Work
+
+Three columns: **Sources** on the left, the **editor** in the middle with the queue below it, and the **Recipe** on the right.
+
+### Selecting sources
+
+The tick box decides whether a file is included when the queue starts. Selecting decides which files an action applies to. The two are separate.
+
+| To | Do |
+| --- | --- |
+| Select one file | Click it |
+| Add or remove a file | Ctrl+click |
+| Select a run of files | Shift+click the last one, or click and drag down the list |
+| Select everything | Ctrl+A in the list |
+| Move through the list | Up and Down arrows, with Shift to extend the selection |
+| Tick or untick the selected files | Space, or click a tick box inside the selection |
+
+The preview and the recipe follow the file you clicked last.
+
+### Right-click menus
+
+Right-click (or press the Menu key, or Shift+F10) for actions on what is under the pointer:
+
+- **Sources**: tick, select all, unlink into a new group, move to a group, show in file manager, remove from the project. Right-clicking a file outside the selection selects it first.
+- **Recipe layers**: edit, turn on or off, move up or down, duplicate, save as a new VS filter, remove.
+- **Queue items**: pause, reorder, show in the log, run again, cancel.
+- **Library items**: open or edit, duplicate, export, delete. Built-in items cannot be deleted; duplicate one to make your own.
+
+### The recipe
+
+A recipe has four parts in a fixed order: video layers, encode, tracks & names, and output. Each part can be switched off with the switch beside its heading. Clicking a card, or a part's heading, opens its editor in the middle, and the heading of the open part turns amber. To get back to the preview, click the **Video layers** heading, or click the open card or heading again.
+
+- **Video layers** run in the order shown. To reorder, drag a layer by its top strip (the grip and name) up or down. The layer turns see-through and a line shows where it will land; Esc cancels. Alt+Up and Alt+Down will also move the selected layer.
+- Click a layer to open its settings in place. **Double-click** to edit it fully: for a VS filter, that opens its script in the editor.
+
+### Tracks & names
+
+Click a Tracks & names card to edit tracks and episode names in the middle. Files in the selected file's group whose audio and subtitle tracks match share a **layout**. Each layout gets its own pair of lists, Tracks on the left and Episodes on the right, one layout below the other. A season's episodes might share one layout while the creditless opening and ending, with Japanese audio only, get a second. Tick **Keep** for each track to carry into the output. With many layouts or long lists the panel scrolls. Files in other groups are not shown here, because they follow their own recipe.
+
+### Encoding
+
+Click the Encode card in the recipe to open its settings in the middle. A toggle at the top switches between two modes:
+
+- **Simple**, laid out in two columns: on the left, choose a video encoder (AV1, HEVC, H.264, the NVIDIA hardware encoders, or lossless FFV1), then constant quality or an average bitrate and a speed preset; on the right, the bit depth, a tune where the encoder has them, and whether to keep HDR (not wired yet: the switch remembers its setting, but HDR is not carried until milestone 2). The FFmpeg arguments these choices produce are shown underneath, so you always know exactly what will run. **Edit in Advanced** copies them over as a starting point.
+- **Advanced**: type FFmpeg arguments yourself. **These are for the video stream only.** Audio, subtitles, fonts and chapters are handled in Tracks & names, so options such as `-c:a`, `-c:s`, `-map`, `-an` or `-metadata` are refused, and so are `-i`, `-y` and file names, because Amberkit supplies the input and output. A bare `-c` is refused too because it applies to every stream: write `-c:v`. Problems are listed above the box as you type, and a job cannot start until they are fixed. The check catches the usual mistakes rather than knowing every FFmpeg option, so "no problems found" is not a promise that every option is a video option. The first time you open Advanced, a short explanation of these rules appears; after **I understand** it stays away, and the **Rules** button at the top right shows it again. Settings > Advanced > *Explain the rules when opening Advanced encoding* turns the first-time explanation back on.
+
+Turning Encode off in the recipe copies the video as it is, which is only possible when no video layers are on.
+
+### Comparing before and after
+
+The buttons above the preview pick a compare mode:
+
+| Mode | Shows |
+| --- | --- |
+| Split | Source on the left, result on the right. Drag the divider. |
+| Side by side | Both frames next to each other at their real shape |
+| Source / Result | One frame at a time. **Click and hold** on the picture to see the other one, and let go to come back. |
+
+**Zoom** with the mouse wheel over the picture, the − and + buttons, or the zoom menu above the preview. The percentage is of the source's real pixels: 100% is one source pixel per screen pixel, and the most is 800%. The farthest out is 100% or **Fit** (the whole frame in view), whichever is smaller, so a large frame in a small panel, such as each half of Side by side, can still be seen whole. Zooming never jumps over Fit or 100%: a scroll that would pass one stops there first, and the next one carries on. The whole panel is the viewing area, so zooming in grows the frame until it fills the panel; in Side by side the two halves become tall crops of the same spot. When the frame is bigger than the panel, drag to move around, or use the middle mouse button; in Source and Result, a quick drag moves while holding still shows the other image. Double-click to go from the farthest-out view to 100% (or 200%) at the pointer, and again to come back. All compare modes share one zoom and position. Shortcuts: Ctrl+= zoom in, Ctrl+- zoom out, Ctrl+0 to 100%.
+
+The queue panel below can be dragged taller or shorter by its top edge, or collapsed to its tabs. It always leaves room for the preview.
+
+## Library
+
+Recipes, **VS Filters** (VapourSynth filters), encoder profiles and **Models** (the AI models used for upscaling; only needed if you upscale). The buttons at the top right switch between tiles and a list. Double-click an item to open it; right-click for more.
+
+## Settings
+
+Categories run down the left; the search box finds any setting by name. Settings opens on **General** and remembers the last category you looked at until Amberkit is closed.
+
+Colour themes are at the bottom of **Appearance**. See [Adding a colour theme](themes.md).

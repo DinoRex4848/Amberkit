@@ -1,0 +1,30 @@
+# Amberkit theme file. See amber.toml for what each token is used for.
+
+[theme]
+id = "dino"
+name = "Dino"
+description = "The original Dino green on green-tinted greys."
+
+[tokens]
+bg = "#161918"
+panel = "#202421"
+panel-2 = "#222722"
+stage = "#171c18"
+raised = "#262e26"
+input = "#181c19"
+line = "#363d37"
+line-2 = "#434d43"
+text = "#eeeedd"
+label = "#cbd3c5"
+muted = "#9baba0"
+dim = "#84947f"
+accent = "#d1ec89"
+accent-hover = "#e0f9a5"
+on-accent = "#20281b"
+ok = "#9fc8a5"
+danger = "#ee9a8d"
+warn = "#e8c17b"
+kind-video = "#90b9dc"
+kind-encode = "#bb9bde"
+kind-tracks = "#7ad7bd"
+shade = "#000000"

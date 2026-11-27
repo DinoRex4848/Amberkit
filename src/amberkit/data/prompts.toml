@@ -1,0 +1,54 @@
+# Every question Amberkit can ask about your work (rule 16, "ask, don't assume").
+# Each can be set to keep asking, or to always give one remembered answer.
+
+[[prompt]]
+id = "filter_updated"
+label = "A saved filter was updated in another project"
+example = "The Denoise (Strong) filter has been updated in another project. Do you want to import the new version?"
+answers = [
+  { value = "import", label = "Always import the new version" },
+  { value = "keep", label = "Always keep the old version" },
+]
+
+[[prompt]]
+id = "queue_uses_edit"
+label = "Waiting queue items use an edited filter or recipe"
+example = "3 items in your queue use the Denoise (Strong) filter. Want them to use the new version as well?"
+answers = [
+  { value = "update", label = "Always update them" },
+  { value = "leave", label = "Always leave them" },
+]
+
+[[prompt]]
+id = "output_exists"
+label = "An output file already exists"
+example = "S01E02.mkv already exists in the output folder."
+answers = [
+  { value = "skip", label = "Always skip" },
+  { value = "overwrite", label = "Always overwrite" },
+  { value = "rename", label = "Always write beside it" },
+]
+
+[[prompt]]
+id = "would_lose"
+label = "A job would lose HDR, tracks or dynamic metadata"
+example = "This job would drop Dolby Vision metadata. HDR10 is kept."
+answers = [
+  { value = "continue", label = "Always continue" },
+]
+
+[[prompt]]
+id = "engine_build"
+label = "An engine has to be built before a job can start"
+example = "PLKSR Mini V2 needs an engine for 1920×1080. Building takes a few minutes."
+answers = [
+  { value = "build", label = "Always build it" },
+]
+
+[[prompt]]
+id = "reuse_mismatch"
+label = "A reused output's video no longer matches the recipe"
+example = "The video in S01E02.mkv was made with different settings and will be redone."
+answers = [
+  { value = "redo", label = "Always redo the video" },
+]

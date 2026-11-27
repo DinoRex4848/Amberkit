@@ -53,6 +53,15 @@ Any part can be switched off. Amberkit picks the lightest way to do the job: an 
 5. Model management and conversion (`.pth` / `.safetensors` to ONNX to engine)
 6. Installer and first public release
 
+## Development
+
+Milestone 0, the app shell, is underway: the window, both colour themes, the Work view with placeholder data, and a Settings panel where Appearance already works.
+
+- [Development setup](docs/developer/setup.md) for Linux and Windows. In short, run `scripts/dev-setup.sh` and then `scripts/run.sh`.
+- [Architecture overview](docs/developer/architecture.md)
+- [All documentation](docs/README.md)
+- [Contributor and AI agent rules](AGENTS.md)
+
 ## License
 
 [GPL-3.0](LICENSE)

@@ -1,0 +1,32 @@
+# Amberkit theme file. Every colour in the app is one of these tokens.
+# To make your own theme, copy this file into your themes folder,
+# change the id, name and values, and pick it in Settings > Appearance.
+
+[theme]
+id = "amber"
+name = "Amber"
+description = "Amber gold on neutral dark greys. The default."
+
+[tokens]
+bg = "#161616"            # Page background
+panel = "#1e1e1e"         # Top bar, left panel, bottom panel
+panel-2 = "#212121"       # Right inspector
+stage = "#111111"         # Centre stage
+raised = "#282828"        # Cards, layers
+input = "#181818"         # Input background
+line = "#333333"          # Borders, dividers
+line-2 = "#454545"        # Input and hover borders
+text = "#f0eee9"          # Main text
+label = "#d2d0cb"         # Field labels
+muted = "#a09e99"         # Secondary text, section labels
+dim = "#7a7873"           # Help text, placeholders
+accent = "#f0b24a"        # Primary action, selection
+accent-hover = "#f7c76f"
+on-accent = "#2b1d06"     # Text on the accent colour
+ok = "#a8cc8f"            # Success
+danger = "#ef958a"        # Errors
+warn = "#e98f5c"          # Warnings (distinct orange, since amber is the accent)
+kind-video = "#8fb8de"    # Recipe part and job kind dots
+kind-encode = "#b9a0e0"
+kind-tracks = "#7fcfc0"
+shade = "#000000"         # Shadows and the dim layer behind dialogs (optional)

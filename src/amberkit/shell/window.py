@@ -1,0 +1,172 @@
+from __future__ import annotations
+
+import secrets
+import sys
+import threading
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from .. import __version__
+from ..core import paths
+
+try:
+    from PySide6.QtCore import QObject, Qt, QUrl, Signal, Slot
+    from PySide6.QtGui import QColor, QDesktopServices, QIcon
+    from PySide6.QtWebEngineCore import (
+        QWebEnginePage,
+        QWebEngineProfile,
+        QWebEngineSettings,
+        QWebEngineUrlRequestInterceptor,
+    )
+    from PySide6.QtWebEngineWidgets import QWebEngineView
+    from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow
+except ImportError as exc:  # pragma: no cover - depends on the environment
+    raise RuntimeError(
+        "The Amberkit window needs PySide6. Install it with `uv sync --extra desktop`, "
+        "or run `amberkit serve` to use a browser instead."
+    ) from exc
+
+import shiboken6
+
+from ..server.app import create_app
+from ..server.runner import LoopbackServer
+
+WINDOW_BG = "#161616"
+
+
+def same_origin(url: str, origin: str) -> bool:
+    """True for our own loopback server, over HTTP or its WebSocket."""
+    # Everything that can raise is inside the try, so a strange URL is refused.
+    try:
+        a, b = urlsplit(url), urlsplit(origin)
+        scheme = {"ws": "http", "wss": "https"}.get(a.scheme, a.scheme)
+        return (scheme, a.hostname, a.port) == (b.scheme, b.hostname, b.port) and a.username is None
+    except ValueError:
+        return False
+
+
+class Bridge(QObject):
+    """Runs native dialogs on the Qt thread for requests from server threads."""
+
+    _pick = Signal(object)
+    _reveal = Signal(str)
+
+    def __init__(self, window: QMainWindow):
+        super().__init__()
+        self.window = window
+        self._pick.connect(self._do_pick, Qt.ConnectionType.QueuedConnection)
+        self._reveal.connect(self._do_reveal, Qt.ConnectionType.QueuedConnection)
+
+    # Called from server worker threads.
+    def pick_folder(self, title: str, start: str) -> str | None:
+        job = {"title": title, "start": start, "result": None, "done": threading.Event()}
+        self._pick.emit(job)
+        job["done"].wait()
+        return job["result"]
+
+    def reveal(self, path: Path) -> None:
+        self._reveal.emit(str(path))
+
+    @Slot(object)
+    def _do_pick(self, job: dict) -> None:
+        try:
+            chosen = QFileDialog.getExistingDirectory(self.window, job["title"], job["start"] or str(Path.home()))
+            job["result"] = chosen or None
+        finally:
+            job["done"].set()
+
+    @Slot(str)
+    def _do_reveal(self, path: str) -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+
+class LocalOnly(QWebEngineUrlRequestInterceptor):
+    def __init__(self, origin: str, parent=None):
+        super().__init__(parent)
+        self.origin = origin
+
+    def interceptRequest(self, info):  # noqa: N802 (Qt name)
+        url = info.requestUrl().toString()
+        if not (same_origin(url, self.origin) or url.startswith(("data:", "blob:"))):
+            info.block(True)
+
+
+class Page(QWebEnginePage):
+    def __init__(self, profile, origin: str, parent=None):
+        super().__init__(profile, parent)
+        self.origin = origin
+
+    def acceptNavigationRequest(self, url, nav_type, is_main_frame):  # noqa: N802
+        text = url.toString()
+        if same_origin(text, self.origin):
+            return True
+        # Links to docs and the like open in the system browser, never in the app.
+        if url.scheme() in ("http", "https") and nav_type == QWebEnginePage.NavigationType.NavigationTypeLinkClicked:
+            QDesktopServices.openUrl(url)
+        return False
+
+    def createWindow(self, _type):  # noqa: N802
+        return None
+
+
+class Window(QMainWindow):
+    def __init__(self, server: LoopbackServer, token: str):
+        super().__init__()
+        self.server = server
+        self.setWindowTitle("Amberkit")
+        self.resize(1480, 920)
+        self.setMinimumSize(1000, 640)
+
+        self.profile = QWebEngineProfile(self)  # off the record: nothing stored on disk
+        self.interceptor = LocalOnly(server.origin, self)
+        self.profile.setUrlRequestInterceptor(self.interceptor)
+        self.page = Page(self.profile, server.origin, self)
+        self.page.setBackgroundColor(QColor(WINDOW_BG))
+        settings = self.page.settings()
+        for name in ("JavascriptCanOpenWindows", "LocalContentCanAccessFileUrls", "LocalContentCanAccessRemoteUrls",
+                     "NavigateOnDropEnabled", "PluginsEnabled", "ScreenCaptureEnabled"):
+            settings.setAttribute(getattr(QWebEngineSettings.WebAttribute, name), False)
+        self.page.permissionRequested.connect(lambda permission: permission.deny())
+
+        self.view = QWebEngineView(self)
+        self.view.setPage(self.page)
+        self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        self.setCentralWidget(self.view)
+        self.view.setUrl(QUrl(f"{server.origin}/?token={token}"))
+
+    def closeEvent(self, event):  # noqa: N802
+        self.server.stop()
+        super().closeEvent(event)
+        # The page must go before its profile, or Qt WebEngine warns at exit.
+        # Children are deleted in creation order (profile first), so do it here.
+        shiboken6.delete(self.view)
+        shiboken6.delete(self.page)
+
+
+def run(port: int = 0) -> int:
+    QApplication.setApplicationName("Amberkit")
+    QApplication.setApplicationVersion(__version__)
+    QApplication.setDesktopFileName("amberkit")
+    app = QApplication(sys.argv[:1])
+    icon = paths.builtin_data() / "icon.svg"
+    if icon.is_file():
+        app.setWindowIcon(QIcon(str(icon)))
+
+    token = secrets.token_urlsafe(24)
+    holder: dict = {}
+
+    class LateBridge:
+        """The bridge needs the window, the window needs the server: resolve lazily."""
+
+        def pick_folder(self, title, start):
+            return holder["bridge"].pick_folder(title, start)
+
+        def reveal(self, path):
+            holder["bridge"].reveal(path)
+
+    server = LoopbackServer(create_app(token, shell=LateBridge()), port)
+    server.start()
+    window = Window(server, token)
+    holder["bridge"] = Bridge(window)
+    window.show()
+    return app.exec()
