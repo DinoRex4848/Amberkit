@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, CircleAlert, CircleCheck, Cpu, FileCode, FolderOpen, Pause, RotateCcw, ScrollText, X } from "lucide-react";
+import { Box, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Cpu, FileCode, FolderOpen, Pause, RotateCcw, ScrollText, X } from "lucide-react";
 import { api } from "../lib/api";
 import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
 import { useNotify } from "../lib/notify";
@@ -111,7 +111,7 @@ export function BottomPanel({
               >
                 <div className="q-name">
                   <span className="q-title">
-                    {q.engine ? <Cpu size={12} className="accent-text" /> : <Dot kind={`kind-${q.kind}`} />}
+                    {q.engine ? <Cpu size={12} className="accent-text" /> : q.convert ? <Box size={12} className="accent-text" /> : <Dot kind={`kind-${q.kind}`} />}
                     {q.name}
                   </span>
                   <QueueDetail q={q} />
@@ -174,7 +174,12 @@ function JobReport({ q, onJob, showCommands }: { q: QueueItem; onJob: (action: J
       {details && details.log.length > 0 && (
         <pre className="report-log">{details.log.slice(-12).join("\n")}</pre>
       )}
-      {open && details && (
+      {open && details && (q.engine || q.convert) && (
+        <p className="muted small">
+          {q.engine ? "Engine builds" : "Conversions"} run inside Amberkit; there is no script or command to show. The log above says what was done.
+        </p>
+      )}
+      {open && details && !q.engine && !q.convert && (
         <>
           {details.script ? (
             <>
@@ -182,7 +187,7 @@ function JobReport({ q, onJob, showCommands }: { q: QueueItem; onJob: (action: J
               <pre className="code-block">{details.script}</pre>
             </>
           ) : (
-            <p className="muted small">This job runs no VapourSynth script{q.engine ? "." : ": FFmpeg does all of it."}</p>
+            <p className="muted small">This job runs no VapourSynth script: FFmpeg does all of it.</p>
           )}
           {details.commands && (
             <>

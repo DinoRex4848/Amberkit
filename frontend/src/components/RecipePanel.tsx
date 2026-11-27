@@ -375,7 +375,7 @@ export const RecipePanel = memo(function RecipePanel({
                     />
                     <button
                       className="btn icon-only"
-                      title="Add a model (.onnx)"
+                      title="Add a model (.onnx, .pth or .safetensors)"
                       aria-label="Add a model"
                       onClick={async () => {
                         const id = await onAddModel();

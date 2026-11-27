@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 from typing import Any, Callable
 
-from . import engines, models, paths, pipeline, project, tools
+from . import convert, engines, models, paths, pipeline, project, tools
 from .models import Model
 from .queue import Context, Queue, cleanup_jobs_dir
 from .settings import SettingsStore
@@ -58,6 +58,7 @@ class Session:
             settings=self.settings(), ffmpeg=self.tool("ffmpeg"), ffprobe=self.tool("ffprobe"),
             find_model=lambda model_id: models.find(self.models_folder(), model_id),
             engine_path=self.engine_path, engine_cache=self.engine_cache(), jobs_dir=self.jobs_dir(),
+            models_folder=self.models_folder(),
         )
 
     def _state(self) -> dict:
@@ -127,8 +128,31 @@ class Session:
         return {"models": [m.to_dict() for m in found], "problems": problems, "folder": str(self.models_folder())}
 
     def add_model(self, path: Path) -> dict[str, Any]:
+        """Add an .onnx model, or queue converting .pth / .safetensors weights into one."""
+        if convert.is_weights(path):
+            if not path.is_file():
+                raise SessionError(f"{path.name} is not there any more.")
+            if not convert.available():
+                raise SessionError("Converting weights needs PyTorch, which is not installed. Run the setup script "
+                                   "again (it installs the convert extra).")
+            job = self.queue.add_convert(path)
+            self.queue.changed()
+            return {"converting": job, **self.list_models()}
         model = models.add(self.models_folder(), path)
         return {"added": model.to_dict(), **self.list_models()}
+
+    def build_engine(self, model_id: str, width: int, height: int) -> dict[str, Any]:
+        """Queue an engine build by hand, ahead of any job needing it."""
+        if not (16 <= width <= 8192 and 16 <= height <= 8192):
+            raise SessionError("Choose a picture size between 16 and 8192 pixels.")
+        model = models.find(self.models_folder(), model_id)
+        values = self.settings()
+        precision = "fp16" if model.graph_precision == "fp16" or values.get("models.precision") != "fp32" else "fp32"
+        if self.engine_path(model, width, height, precision):
+            return {"queued": False, "message": f"The engine for {model.name} at {width}×{height} is already built."}
+        self.queue.add_engine(pipeline.EngineNeed(model, width, height, precision))
+        self.queue.changed()
+        return {"queued": True, "message": ""}
 
     def new_recipe(self) -> dict[str, Any]:
         values = self.settings()

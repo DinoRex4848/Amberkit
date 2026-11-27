@@ -9,6 +9,7 @@ type Tab = "recipes" | "filters" | "profiles" | "models";
 type View = "grid" | "list";
 
 interface Entry {
+  id?: string;
   name: string;
   tag: string;
   description: string;
@@ -68,7 +69,7 @@ const KIND: Record<Tab, { one: string; icon: ReactNode; milestone: string; banne
     icon: <Box size={22} />,
     milestone: "milestone 5",
     banner:
-      "AI models for upscaling: .onnx files in your models folder. Add one with New model or by dropping it into the folder. Model details, conversion from .pth and the catalog arrive in milestone 5.",
+      "AI models for upscaling. Add an .onnx model, or .pth / .safetensors weights, which are converted to ONNX. Right-click a model to build its engine ahead of time. The catalog arrives in milestone 5.",
   },
 };
 
@@ -82,11 +83,16 @@ export function LibraryView({
   models,
   onAddModel,
   onOpenModels,
+  onBuildEngine,
+  sizes,
 }: {
   recipes: string[];
   models: ModelsInfo;
   onAddModel: () => void;
   onOpenModels: () => void;
+  onBuildEngine: (model: string, width: number, height: number) => void;
+  /** Picture sizes of the open project's files, as "1920×1080". */
+  sizes: string[];
 }) {
   const { notWired } = useNotify();
   const { openMenu } = useMenu();
@@ -100,6 +106,7 @@ export function LibraryView({
     filters: FILTERS,
     profiles: PROFILES,
     models: models.models.map((m) => ({
+      id: m.id,
       name: m.name,
       tag: `${m.scale}×`,
       description: `${m.file} · ${m.precision.toUpperCase()}${m.islands ? ` · ${m.islands} kept in 32-bit` : ""}`,
@@ -115,7 +122,14 @@ export function LibraryView({
     ...(tab === "models"
       ? [
           { label: "Open models folder", icon: <FolderOpen size={14} />, onSelect: onOpenModels },
-          { label: "Build engine", icon: <RefreshCw size={14} />, onSelect: () => notWired("Building an engine by hand", "milestone 5. Engines are built automatically the first time a job needs one") },
+          ...[...new Set([...sizes, "1920×1080"])].map((size) => ({
+            label: `Build engine for ${size}`,
+            icon: <RefreshCw size={14} />,
+            onSelect: () => {
+              const [w, h] = size.split("×").map(Number);
+              if (e.id) onBuildEngine(e.id, w, h);
+            },
+          })),
           { label: "Benchmark", icon: <Gauge size={14} />, onSelect: () => notWired("Benchmark a model", "milestone 5") },
           { separator: true } as MenuItem,
         ]

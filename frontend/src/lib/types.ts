@@ -203,6 +203,8 @@ export interface QueueItem {
   detail: string;
   /** An engine build, queued ahead of the jobs that need it. */
   engine?: boolean;
+  /** Converting model weights to ONNX. */
+  convert?: boolean;
   fps?: number;
   /** Where the finished file was saved. */
   output?: string;

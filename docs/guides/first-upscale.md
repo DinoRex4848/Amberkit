@@ -6,7 +6,7 @@ From a folder of videos to finished, upscaled files.
 
 - Amberkit is set up ([development setup](../developer/setup.md)) and FFmpeg is installed.
 - You have an NVIDIA GPU, and the line at the bottom of the recipe shows its name and the TensorRT version. If it shows a problem instead, it says what to do.
-- You have an upscaling model as an `.onnx` file.
+- You have an upscaling model: an `.onnx` file, or the `.pth` / `.safetensors` weights from training, which Amberkit converts.
 
 ## 1. Open the folder
 
@@ -16,7 +16,7 @@ To add single files instead, use **Add files or a folder** at the bottom of the 
 
 ## 2. Choose the model
 
-The recipe on the right starts with a **Model** layer, **Recover Detail**, and an AV1 encode. Click the Model layer to open it, then pick a model from the list, or press **+** to add an `.onnx` file. It is copied into your models folder, so it is there next time.
+The recipe on the right starts with a **Model** layer, **Recover Detail**, and an AV1 encode. Click the Model layer to open it, then pick a model from the list, or press **+** to add one. An `.onnx` file is copied into your models folder. A `.pth` or `.safetensors` file is converted to ONNX first: the conversion shows in the queue, takes a few seconds, and the new model is picked for you when it is done. Either way it is there next time.
 
 ## 3. Adjust the recipe
 

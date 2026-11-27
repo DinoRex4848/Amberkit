@@ -25,9 +25,11 @@ from typing import Any, Callable
 from . import paths
 from .models import Model, file_hash
 
-#: Builder effort: 3 is TensorRT's default. Higher can be a little faster and takes much longer.
-OPTIMIZATION_LEVEL = 3
-WORKSPACE_GIB = 4
+#: Builder effort, 0 to 5. Level 5 searches the most kernels: for PLKSR Mini at 1080p it gives
+#: engines twice as fast as TensorRT's default of 3 (16 fps against 8 on an RTX 4080 Super).
+#: The timing cache keeps later builds quick.
+OPTIMIZATION_LEVEL = 5
+WORKSPACE_GIB = 8
 
 
 class EngineError(RuntimeError):

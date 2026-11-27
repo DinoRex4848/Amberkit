@@ -104,6 +104,56 @@ export function App() {
   }, []);
   const onLog = useCallback((line: LogLine) => setLog((l) => [...l.slice(-999), line]), []);
 
+  const modelsRef = useRef(models);
+  modelsRef.current = models;
+
+  // When a conversion finishes, its model joins the list.
+  const convertsDone = useRef(new Set<string>());
+  const onQueue = useCallback(
+    (q: QueueItem[]) => {
+      setQueue(q);
+      const fresh = q.filter((j) => j.convert && j.state === "done" && !convertsDone.current.has(j.id));
+      if (!fresh.length) return;
+      fresh.forEach((j) => convertsDone.current.add(j.id));
+      api
+        .models()
+        .then((m) => {
+          // A Model layer with no model chosen yet takes the new one.
+          const known = new Set(modelsRef.current.models.map((x) => x.id));
+          const added = m.models.find((x) => !known.has(x.id));
+          setModels(m);
+          if (added)
+            setProjectState((p) =>
+              p && {
+                ...p,
+                groups: p.groups.map((g) => ({
+                  ...g,
+                  recipe: {
+                    ...g.recipe,
+                    video: {
+                      ...g.recipe.video,
+                      layers: g.recipe.video.layers.map((l) => (l.type === "model" && !l.model ? { ...l, model: added.id } : l)),
+                    },
+                  },
+                })),
+              },
+            );
+          notify.push("ok", "Model converted", `${fresh.map((j) => j.name.replace(/^Convert: /, "")).join(", ")} is ready. Pick it in the Model layer.`);
+        })
+        .catch(() => undefined);
+    },
+    [notify],
+  );
+
+  const buildEngine = useCallback(
+    (model: string, width: number, height: number) =>
+      api
+        .buildEngine(model, width, height)
+        .then((r) => (r.queued ? undefined : notify.push("info", "Nothing to build", r.message)))
+        .catch((e: ApiError) => notify.push("danger", "Could not queue the engine build", e.message)),
+    [notify],
+  );
+
   // No browser menu on right-click (it shows in browser mode). Our own menus open
   // where they make sense; text boxes keep the normal copy and paste menu.
   useEffect(() => {
@@ -210,6 +260,11 @@ export function App() {
       if (!paths.length) return null;
       const r = await api.addModel(paths[0]);
       setModels(r);
+      if (!r.added) {
+        const name = paths[0].split(/[\\/]/).pop();
+        notify.push("info", `Converting ${name} to ONNX`, "It is in the queue, and appears in the model list when it is done. This takes a few seconds.");
+        return null;
+      }
       notify.push("ok", `Added the model “${r.added.name}”`, `${r.added.scale}× · ${r.added.precision}. Its engine is built the first time a job uses it.`);
       return r.added.id;
     } catch (e) {
@@ -398,7 +453,7 @@ export function App() {
   if (!boot || !shown) return null;
 
   return (
-    <ProgressProvider enabled onConnection={onConnection} onQueue={setQueue} onLog={onLog}>
+    <ProgressProvider enabled onConnection={onConnection} onQueue={onQueue} onLog={onLog}>
     <div className="app">
       <TopBar section={section} onSection={setSection} onOpenFolder={openFolder} onSettings={() => setSettingsOpen(true)} onStart={start} jobs={jobs} />
       {!connected && everConnected.current && (
@@ -428,7 +483,12 @@ export function App() {
           />
         )}
         {section === "library" && (
-          <LibraryView recipes={shown.recipes} models={models} onAddModel={addModel} onOpenModels={() => api.reveal("models").then((r) => !r.opened && notify.push("info", "Your models folder", r.path)).catch(() => undefined)} />
+          <LibraryView
+            recipes={shown.recipes}
+            models={models}
+            onAddModel={addModel}
+            onBuildEngine={buildEngine}
+            sizes={[...new Set(shown.sources.filter((s) => s.size?.[0]).map((s) => `${s.size![0]}×${s.size![1]}`))]} onOpenModels={() => api.reveal("models").then((r) => !r.opened && notify.push("info", "Your models folder", r.path)).catch(() => undefined)} />
         )}
       </main>
       {startCheck && (

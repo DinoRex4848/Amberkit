@@ -68,7 +68,7 @@ The queue panel below can be dragged taller or shorter by its top edge, or colla
 
 ### The queue, log and report
 
-- **Queue** lists every job: engine builds first, then each file, with its speed and time left while it runs. **Clear finished** removes jobs that are done, failed or cancelled. Double-click a job to open its report.
+- **Queue** lists every job: model conversions and engine builds first, then each file, with its speed and time left while it runs. **Clear finished** removes jobs that are done, failed or cancelled. Double-click a job to open its report.
 - **Log** is the running record of what happened, newest at the bottom.
 - **Report** shows one job: its route, how long it took, where its output went, its last log lines, and the exact VapourSynth script and FFmpeg command (rule 2). Settings > Advanced > Show scripts and commands opens them by default.
 

@@ -44,6 +44,7 @@ So far:
 | `project.py` | Opens a folder or adds files, probes them in parallel, groups files with matching tracks into layouts, and gives the interface its project data. The starting recipe lives here. |
 | `models.py` | Lists `.onnx` models in the models folder and reads their scale, precision and fp32 islands; adds a model by copying it in. |
 | `engines.py` | Builds TensorRT engines from ONNX (fixing the size, converting to FP16 with fp32 islands), checks them on a test picture, and keeps them in a cache named by model checksum, size, precision, GPU and TensorRT version. |
+| `convert.py` | Converts `.pth` / `.safetensors` weights to an ONNX model package: rebuilds the network with an adapter (`src/amberkit/adapters`) or spandrel, exports it, checks it against PyTorch with ONNX Runtime. |
 | `trt_runtime.py` | Runs an engine on pictures with TensorRT's Python API and the CUDA bindings: one execution context, stream and pinned buffers per session. |
 | `vs_layers.py` | The video layers as VapourSynth functions (`model`, `recover_detail`), imported by job scripts. |
 | `pipeline.py` | Plans a job without running anything: the route, the VapourSynth script, the FFmpeg command, engines needed, and problems to warn about. Pure data, so it is tested without a GPU. |
@@ -88,7 +89,8 @@ A FastAPI app (`app.py`), run by Uvicorn in a background thread (`runner.py`).
 | `POST /api/shell/reveal` | Open the themes or settings folder in the file manager |
 | `POST /api/project/open` | Open a folder: `{"folder": "…"}` |
 | `POST /api/project/add` | Add files: `{"files": ["…"]}` |
-| `GET /api/models`, `POST /api/models/add` | List models; copy an `.onnx` into the models folder |
+| `GET /api/models`, `POST /api/models/add` | List models; add an `.onnx`, or queue converting weights |
+| `POST /api/models/engine` | Queue an engine build by hand: `{"model": "…", "width": 1920, "height": 1080}` |
 | `GET /api/runtime` | FFmpeg, VapourSynth, TensorRT and GPU, with plain-language problems |
 | `POST /api/queue/check` | What starting jobs involves: problems, warnings, existing outputs, engines to build |
 | `POST /api/queue/start` | Queue jobs: `{"sources": […], "recipe": {…}, "existing": "skip"}` |

@@ -4,6 +4,8 @@
 
 A model is an `.onnx` file in your models folder (rule 5: ONNX is the model format). Add one from the **Model** layer's **+** button, from **Library > Models > Add a model**, or by copying the file into the folder. **Open folder** in Library > Models shows where it is; Settings > Models & engines > Models folder moves it.
 
+Weights straight from training (`.pth`, `.pt`, `.safetensors`, `.ckpt`) can be added the same way: they are converted to ONNX first (see [Converting weights](#converting-weights)).
+
 Amberkit reads what it needs from the file itself:
 
 - **Scale**, from the model's last DepthToSpace block or from fixed sizes in the graph.
@@ -24,13 +26,32 @@ fp32_islands = "mish"   # "softplus" (default for Mish models), "mish", or "" fo
 multiple_of = 1          # width and height must be a multiple of this
 ```
 
-Converting `.pth` and `.safetensors` weights to ONNX, the model catalog and full model packages arrive in milestone 5.
+The model catalog arrives in milestone 5.
+
+## Converting weights
+
+Adding a `.pth`, `.pt`, `.safetensors` or `.ckpt` file queues a **conversion**. It takes a few seconds and runs on the CPU:
+
+1. The weights are read. Checkpoints from trainers such as neosr and traiNNer keep them under `params_ema` or `params`; Amberkit finds them. `.pth` files are read in PyTorch's safe mode, which loads data only and never runs code from the file.
+2. The network is rebuilt. An **architecture adapter** handles architectures that need special care; everything else goes through [spandrel](https://github.com/chaiNNer-org/spandrel), which knows most published upscaling architectures (ESRGAN, Compact, SPAN, PLKSR, DAT, SwinIR and many more).
+3. It is exported to ONNX (opset 17, 32-bit, any picture size).
+4. The export is run through ONNX Runtime and compared with PyTorch on a test picture. One that does not match is refused.
+5. It is saved as a model package: a folder in the models folder holding `model.onnx` and a `model.toml` that records the name, scale, the blocks to keep in 32-bit, and which weights file it came from (with its checksum).
+
+Your weights file is only read; it stays where it is.
+
+### Architecture adapters
+
+An adapter is one small Python file in `src/amberkit/adapters` that recognises an architecture from its weights and builds the network. The first is **PLKSR_Mini**: RealPLKSR without normalisation layers or attention. spandrel would add a GroupNorm layer these weights do not have, so it cannot load them. The adapter builds the network from the weights' own shapes, and replaces one in-place step (which exports as an operator TensorRT handles poorly) with an equivalent split and join.
+
+To add an adapter, write a module with `NAME`, `matches(state_dict)` and `build(state_dict)`, and list it in `adapters/__init__.py`. Adapters are tried before spandrel.
 
 ## Engines
 
 The GPU does not run the ONNX file directly. TensorRT turns it into an **engine**: a version optimised for your exact GPU, TensorRT version, picture size and precision. Building one takes from a few seconds to a few minutes.
 
-- Engines are a **cache** (rule 5). The first job that needs a model at a picture size queues an engine build ahead of itself; later jobs at that size reuse it.
+- Engines are a **cache** (rule 5). The first job that needs a model at a picture size queues an engine build ahead of itself; later jobs at that size reuse it. To build one ahead of time, right-click the model in **Library > Models** and choose **Build engine for** a size: the sizes of the open folder's videos are listed, and 1920×1080.
+- Engines are built at TensorRT's highest optimisation level, 5. For PLKSR Mini at 1080p this gives an engine twice as fast as the default level (16 fps against 8 on an RTX 4080 Super). The first build takes about a minute; later builds reuse a timing cache and take seconds.
 - The engine's file name records the model's checksum, the size, the precision, the GPU and the TensorRT version. A new GPU, driver-bundled TensorRT or edited model simply builds a new engine; nothing has to be cleared by hand.
 - Every new engine is checked on a test picture before it is used. One that gives invalid numbers (NaN or infinity) is refused, with advice on keeping more blocks in 32-bit.
 - Engines are kept in Amberkit's data folder under `engines`, or in Settings > Models & engines > Engine cache folder. Deleting them is safe.

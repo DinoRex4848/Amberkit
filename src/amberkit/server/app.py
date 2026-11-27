@@ -174,7 +174,7 @@ def create_app(
         if shell is None:
             raise HTTPException(501, "File pickers need the Amberkit window. Browser mode cannot open them.")
         filters = {"videos": "Videos (*.mkv *.mp4 *.m4v *.mov *.avi *.webm *.ts *.m2ts);;All files (*)",
-                   "models": "ONNX models (*.onnx)"}
+                   "models": "Models (*.onnx *.pth *.pt *.safetensors *.ckpt);;All files (*)"}
         return {"paths": shell.pick_files(title, start, filters.get(kind, "All files (*)"))}
 
     @app.post("/api/shell/reveal")
@@ -219,6 +219,11 @@ def create_app(
     @app.post("/api/models/add")
     def add_model(path: str = Body(..., embed=True)) -> dict:
         return plain(session.add_model, Path(path))
+
+    @app.post("/api/models/engine")
+    def build_engine(model: str = Body(..., embed=True), width: int = Body(..., embed=True),
+                     height: int = Body(..., embed=True)) -> dict:
+        return plain(session.build_engine, model, width, height)
 
     @app.get("/api/runtime")
     def runtime(refresh: bool = False) -> dict:

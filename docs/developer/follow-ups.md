@@ -65,6 +65,12 @@ Frames go to FFmpeg as Y4M, which has one frame rate. A variable-frame-rate sour
 - **MP4** output and **video only**: outputs are MKV with all tracks.
 - The project is not saved beside the videos yet (milestone 2, with recipes). Reopening the folder starts from the default recipe.
 
+### Weight conversion
+
+- Tested with PLKSR_Mini (through its adapter), and in the test suite with spandrel's Compact. Try other architectures you use (SPAN, ESRGAN, DAT, SwinIR): spandrel loads them, but some export to ONNX with operators TensorRT handles slowly or not at all. When one fails, the fix is an adapter.
+- Transformer models (DAT, SwinIR, HAT) may need a fixed export size or `multiple_of` in their manifest; Amberkit does not set it yet.
+- The installer should fetch the convert extra (about 1 GB) only when someone first adds weights (milestone 6).
+
 ### Windows
 
 Run a model job on Windows: the TensorRT and CUDA wheels, BestSource, FFmpeg found from `PATH`, the process-tree cancel (`taskkill`), and paths with spaces and non-ASCII characters.

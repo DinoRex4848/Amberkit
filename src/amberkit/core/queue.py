@@ -33,13 +33,14 @@ LOG_LIMIT = 2000
 @dataclass
 class Job:
     id: str
-    kind: str  # "engine" or "video"
+    kind: str  # "engine", "convert" or "video"
     name: str
     source: str = ""
     path: Path | None = None
     info: MediaInfo | None = None
     recipe: dict | None = None
     need: EngineNeed | None = None
+    weights: Path | None = None
     depends: list[str] = field(default_factory=list)
     existing: str = "overwrite"  # what to do if the output appears meanwhile: "overwrite" or "rename"
     route: str = ""
@@ -57,7 +58,7 @@ class Job:
     def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id, "source": self.source, "name": self.name,
-            "kind": "video", "engine": self.kind == "engine",
+            "kind": "video", "engine": self.kind == "engine", "convert": self.kind == "convert",
             "route": self.route, "state": self.state, "progress": round(self.progress, 2), "detail": self.detail,
             "fps": self.fps, "output": self.output,
         }
@@ -74,6 +75,7 @@ class Context:
     engine_path: Callable
     engine_cache: Path
     jobs_dir: Path
+    models_folder: Path
 
 
 def _clock() -> str:
@@ -155,6 +157,19 @@ class Queue:
                       name=f"Engine: {need.model.name} · {need.width}×{need.height}", route="Engine build")
             self._jobs.append(job)
         self.log(f"Queued an engine build for {need.model.name} at {need.width}×{need.height}.")
+        return job.id
+
+    def add_convert(self, weights: Path) -> str:
+        """Queue converting model weights to ONNX, unless the same file is already waiting."""
+        with self._lock:
+            for j in self._jobs:
+                if j.kind == "convert" and j.state in ACTIVE and j.weights == weights:
+                    return j.id
+            job = Job(id=f"j{next(self._ids)}", kind="convert", weights=weights, name=f"Convert: {weights.name}",
+                      route="Weights → ONNX")
+            self._jobs.append(job)
+            self._wake.notify_all()
+        self.log(f"Queued converting {weights.name} to ONNX.")
         return job.id
 
     def add_video(self, source_id: str, path: Path, info: MediaInfo, recipe: dict, route: str,
@@ -264,6 +279,8 @@ class Queue:
         job.folder.mkdir(parents=True, exist_ok=True)
         if job.kind == "engine":
             self._run_engine(job, ctx)
+        elif job.kind == "convert":
+            self._run_convert(job, ctx)
         else:
             self._run_video(job, ctx)
 
@@ -284,6 +301,14 @@ class Queue:
         if self._spawn(job, spec):
             job.state, job.progress, job.detail = "done", 100, f"Built in {_duration(time.time() - job.started)}"
             self.log(f"Engine ready for {m.name} at {need.width}×{need.height}.", "ok")
+
+    def _run_convert(self, job: Job, ctx: Context) -> None:
+        assert job.weights
+        spec = {"kind": "convert", "weights": str(job.weights), "models": str(ctx.models_folder)}
+        job.detail = "Converting"
+        self.changed()
+        if self._spawn(job, spec):
+            job.state, job.progress, job.detail = "done", 100, "Converted. Ready to use"
 
     def _run_video(self, job: Job, ctx: Context) -> None:
         assert job.path and job.recipe is not None
@@ -378,7 +403,7 @@ class Queue:
             elif msg.get("type") == "log":
                 job.log.append(msg["text"])
                 log_file.write(msg["text"] + "\n")
-                if job.kind == "engine" or msg.get("level") != "warn":
+                if job.kind != "video" or msg.get("level") != "warn":
                     self.log(f"{job.name}: {msg['text']}", msg.get("level", "info"))
         code = proc.wait()
         reader.join(timeout=5)

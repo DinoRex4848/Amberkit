@@ -79,7 +79,10 @@ export const api = {
   openProject: (folder: string) => call<{ project: Project; log: LogLine[] }>("POST", "/api/project/open", { folder }),
   addFiles: (files: string[]) => call<{ project: Project; log: LogLine[] }>("POST", "/api/project/add", { files }),
   models: () => call<ModelsInfo>("GET", "/api/models"),
-  addModel: (path: string) => call<ModelsInfo & { added: ModelsInfo["models"][number] }>("POST", "/api/models/add", { path }),
+  addModel: (path: string) =>
+    call<ModelsInfo & { added?: ModelsInfo["models"][number]; converting?: string }>("POST", "/api/models/add", { path }),
+  buildEngine: (model: string, width: number, height: number) =>
+    call<{ queued: boolean; message: string }>("POST", "/api/models/engine", { model, width, height }),
   runtime: (refresh = false) => call<RuntimeStatus>("GET", `/api/runtime${refresh ? "?refresh=true" : ""}`),
   checkStart: (sources: string[], recipe: Recipe) => call<StartCheck>("POST", "/api/queue/check", { sources, recipe }),
   start: (sources: string[], recipe: Recipe, existing: string) =>

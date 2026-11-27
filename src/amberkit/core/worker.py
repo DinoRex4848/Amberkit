@@ -13,6 +13,7 @@ and exits 0 on success. On failure the last lines of stderr explain why.
 Kinds of step:
 
 * ``engine``: build a TensorRT engine for a model at one picture size.
+* ``convert``: convert model weights (.pth, .safetensors) into an ONNX model package.
 * ``vapoursynth``: run a job script and pipe its frames into FFmpeg.
 * ``ffmpeg``: run FFmpeg alone, reading its ``-progress`` output.
 """
@@ -78,6 +79,13 @@ def run_engine(job: dict) -> int:
                   graph_precision=m["graph_precision"], fp32_islands=m["fp32_islands"],
                   multiple_of=m.get("multiple_of", 1))
     engines.build(model, job["width"], job["height"], job["precision"], Path(job["cache"]), log=log)
+    return 0
+
+
+def run_convert(job: dict) -> int:
+    from . import convert
+
+    convert.convert(Path(job["weights"]), Path(job["models"]), log=log)
     return 0
 
 
@@ -147,7 +155,8 @@ def main(argv: list[str]) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
     job = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
-    runner = {"engine": run_engine, "vapoursynth": run_vapoursynth, "ffmpeg": run_ffmpeg}[job["kind"]]
+    runner = {"engine": run_engine, "convert": run_convert, "vapoursynth": run_vapoursynth,
+              "ffmpeg": run_ffmpeg}[job["kind"]]
     try:
         return runner(job)
     except Exception as exc:  # report every failure in plain words, the full trace in the log file
