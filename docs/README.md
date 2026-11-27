@@ -20,8 +20,8 @@ More arrives with each feature: getting started, use cases, reference and troubl
 
 | Milestone | State |
 | --- | --- |
-| 0. App shell: window, local server, both themes, the Work view with placeholder data, Settings with Appearance working | In progress |
-| 1. First working path: model upscale plus encode, from a live queue | Not started |
+| 0. App shell: window, local server, both themes, the Work view with placeholder data, Settings with Appearance working | Done |
+| 1. First working path: model upscale plus encode, from a live queue | In progress |
 | 2. Recipes and routes | Not started |
 | 3. Preview | Not started |
 | 4. Tracks & names | Not started |

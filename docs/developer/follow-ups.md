@@ -2,6 +2,12 @@
 
 Known gaps that were found in review but cannot be finished or properly tested yet. Each one names the milestone where it should be settled. When you fix one, delete its entry in the same change.
 
+## Release checks
+
+### Run milestone 0 on Windows
+
+Milestone 0 has only been run on Linux. AGENTS.md asks for a Windows run as well: `scripts/dev-setup.ps1`, then `scripts/run.ps1`, then check the window, themes, Settings and the folder picker. Do this before milestone 1 is called done at the latest.
+
 ## Encode
 
 ### Replace the Advanced-arguments blocklist with an allowlist (milestone 2)
