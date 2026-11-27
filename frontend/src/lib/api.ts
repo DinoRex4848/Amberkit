@@ -1,4 +1,7 @@
-import type { ArgProblem, Bootstrap, EncodeSimple, Theme, Values } from "./types";
+import type {
+  ArgProblem, Bootstrap, EncodeSimple, JobDetails, LogLine, ModelsInfo, Project, QueueItem, Recipe, RuntimeStatus,
+  StartCheck, Theme, Values,
+} from "./types";
 
 const TOKEN_KEY = "amberkit-token";
 
@@ -68,13 +71,30 @@ export const api = {
   resetSettings: (category: string) => call<{ values: Values }>("POST", "/api/settings/reset", { category }),
   pickFolder: (title: string, start = "") =>
     call<{ path: string | null }>("POST", "/api/shell/pick-folder", { title, start }),
-  reveal: (target: "themes" | "settings") =>
+  reveal: (target: "themes" | "settings" | "models" | "engines") =>
     call<{ opened: boolean; path: string }>("POST", "/api/shell/reveal", { target }),
+  pickFiles: (title: string, kind: "videos" | "models", start = "") =>
+    call<{ paths: string[] }>("POST", "/api/shell/pick-files", { title, kind, start }),
+  showFile: (path: string) => call<{ opened: boolean; path: string }>("POST", "/api/shell/show-file", { path }),
+  openProject: (folder: string) => call<{ project: Project; log: LogLine[] }>("POST", "/api/project/open", { folder }),
+  addFiles: (files: string[]) => call<{ project: Project; log: LogLine[] }>("POST", "/api/project/add", { files }),
+  models: () => call<ModelsInfo>("GET", "/api/models"),
+  addModel: (path: string) => call<ModelsInfo & { added: ModelsInfo["models"][number] }>("POST", "/api/models/add", { path }),
+  runtime: (refresh = false) => call<RuntimeStatus>("GET", `/api/runtime${refresh ? "?refresh=true" : ""}`),
+  checkStart: (sources: string[], recipe: Recipe) => call<StartCheck>("POST", "/api/queue/check", { sources, recipe }),
+  start: (sources: string[], recipe: Recipe, existing: string) =>
+    call<{ queued: number; skipped: string[]; queue: QueueItem[] }>("POST", "/api/queue/start", { sources, recipe, existing }),
+  cancelJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/cancel", { job }),
+  removeJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/remove", { job }),
+  clearFinished: () => call<{ queue: QueueItem[] }>("POST", "/api/queue/clear", {}),
+  jobDetails: (job: string) => call<JobDetails>("GET", `/api/queue/${encodeURIComponent(job)}`),
 };
 
 export type CoreEvent =
   | { type: "hello"; version: string }
-  | { type: "progress"; job: string; source: string; progress: number };
+  | { type: "progress"; job: string; source: string; progress: number; detail: string }
+  | { type: "queue"; queue: QueueItem[] }
+  | { type: "log"; line: LogLine };
 
 /** Keeps a WebSocket to the core open, reconnecting with backoff. Returns a closer. */
 export function connectEvents(onEvent: (e: CoreEvent) => void, onState: (open: boolean) => void): () => void {

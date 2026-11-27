@@ -1,4 +1,6 @@
-import { Info } from "lucide-react";
+import { FolderOpen, Info } from "lucide-react";
+import { api } from "../lib/api";
+import { useNotify } from "../lib/notify";
 import type { Project, Recipe, Track } from "../lib/types";
 import { Checkbox, Eyebrow, Tag } from "./controls";
 
@@ -49,7 +51,7 @@ export function TracksEditor({
         </div>
       </div>
       <div className="editor-body">
-        <Banner text="Placeholder data. The tracks and names editor arrives in milestone 4. Files whose tracks differ get their own layout below." />
+        <Banner text="These are the tracks in your files. For now every track, attachment and chapter is carried across unchanged; choosing tracks and names arrives in milestone 4. Files whose tracks differ get their own layout below." />
         {layouts.map((layout, i) => (
           <section key={layout.id} className="layout-block">
             <div className="layout-head">
@@ -103,17 +105,13 @@ export function TracksEditor({
                     </tr>
                   </thead>
                   <tbody>
-                    {layout.files.map((src) => {
-                      const ep = src.name.match(/E(\d+)/)?.[1];
-                      const base = src.name.replace(/\.[^.]+$/, "");
-                      return (
-                        <tr key={src.id}>
-                          <td>{src.name}</td>
-                          <td>{ep ? `Example Show S01E${ep}.mkv` : `Example Show ${base}.mkv`}</td>
-                          <td className="muted">{ep ? `Episode ${Number(ep)}` : base === "NCOP" ? "Opening (creditless)" : "Ending (creditless)"}</td>
-                        </tr>
-                      );
-                    })}
+                    {layout.files.map((src) => (
+                      <tr key={src.id}>
+                        <td>{src.name}</td>
+                        <td>{src.name.replace(/\.[^.]+$/, "")}.mkv</td>
+                        <td className="muted">Unchanged</td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </section>
@@ -125,7 +123,16 @@ export function TracksEditor({
   );
 }
 
-export function OutputEditor({ recipe }: { recipe: Recipe }) {
+export function OutputEditor({ recipe, onFolder }: { recipe: Recipe; onFolder: (folder: string) => void }) {
+  const { push } = useNotify();
+  const choose = async () => {
+    try {
+      const { path } = await api.pickFolder("Where finished files go", recipe.output.folder);
+      if (path) onFolder(path);
+    } catch (e) {
+      push("warn", "Could not open a folder picker", (e as Error).message);
+    }
+  };
   return (
     <div className="editor">
       <div className="bar">
@@ -135,15 +142,33 @@ export function OutputEditor({ recipe }: { recipe: Recipe }) {
         </div>
       </div>
       <div className="editor-body">
-        <Banner text="Output options arrive in milestone 2. Outputs are written as .partial, verified, then renamed into place." />
+        <Banner text="Outputs are written as .partial, checked, then renamed into place. The source is never changed. MP4 and video-only output arrive in milestone 2." />
         <section className="surface narrow">
+          <div className="form-row">
+            <label>
+              Folder
+              <span className="help">
+                {recipe.output.folder
+                  ? recipe.output.folder
+                  : "Not set: Settings > General > Output folder, or else an Amberkit folder beside each source."}
+              </span>
+            </label>
+            <div className="row-actions">
+              {recipe.output.folder && (
+                <button className="btn small" onClick={() => onFolder("")}>
+                  Use the default
+                </button>
+              )}
+              <button className="btn small" onClick={choose}>
+                <FolderOpen size={13} /> Choose…
+              </button>
+            </div>
+          </div>
           <dl className="facts">
             <dt>Container</dt>
             <dd>{recipe.output.container}</dd>
-            <dt>Folder</dt>
-            <dd>{recipe.output.folder}</dd>
-            <dt>Video only</dt>
-            <dd>{recipe.output.video_only ? "Yes" : "No"}</dd>
+            <dt>File name</dt>
+            <dd>The source's name (Settings &gt; Defaults &gt; Output file name)</dd>
           </dl>
         </section>
       </div>

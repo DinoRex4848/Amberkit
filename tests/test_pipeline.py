@@ -1,0 +1,108 @@
+from fractions import Fraction
+from pathlib import Path
+
+import pytest
+
+from amberkit.core import pipeline, project
+from amberkit.core.models import Model
+from amberkit.core.probe import MediaInfo
+
+MODEL = Model(id="m", name="Test Model", path=Path("/models/m.onnx"), scale=2, graph_precision="fp32",
+              fp32_islands="softplus")
+
+
+def info(**kw):
+    base = dict(path=Path("/videos/E01.mkv"), width=1920, height=1080, fps=Fraction(24000, 1001), frames=100,
+                duration=4.2, pix_fmt="yuv420p", codec="h264", color_space="bt709", color_primaries="bt709",
+                color_transfer="bt709", color_range="tv", hdr="")
+    base.update(kw)
+    return MediaInfo(**base)
+
+
+def plan(recipe, media=None, engine=Path("/cache/e.engine"), settings=None):
+    return pipeline.plan_job(Path("/videos/E01.mkv"), media or info(), recipe, settings or {},
+                             ffmpeg=Path("/bin/ffmpeg"), find_model=lambda i: MODEL,
+                             engine_path=lambda m, w, h, p: engine)
+
+
+def test_model_route_script_and_command():
+    p = plan(project.new_recipe(model="m"))
+    assert p.route == pipeline.ROUTE_VS and not p.problems and not p.engines
+    assert "model(rgb, '/cache/e.engine')" in p.script
+    assert "recover_detail(clip, before, 20.0)" in p.script
+    assert "matrix_in_s='709'" in p.script and "YUV420P10" in p.script
+    cmd = p.ffmpeg
+    assert cmd[cmd.index("-f") + 1] == "yuv4mpegpipe"
+    assert "-c:a" in cmd and cmd[cmd.index("-c:a") + 1] == "copy"
+    assert cmd[-1] == "/videos/Amberkit/E01.partial.mkv" and p.output == Path("/videos/Amberkit/E01.mkv")
+
+
+def test_missing_engine_is_queued_not_an_error():
+    p = plan(project.new_recipe(model="m"), engine=None)
+    assert [(e.width, e.height, e.precision) for e in p.engines] == [(1920, 1080, "fp16")]
+    assert not p.errors
+
+
+def test_zero_and_off_layers_are_left_out():
+    recipe = project.new_recipe(model="m")
+    recipe["video"]["layers"][1]["settings"][0]["value"] = 0
+    assert "recover_detail(clip" not in plan(recipe).script
+    recipe["video"]["layers"][0]["enabled"] = False
+    p = plan(recipe)
+    assert p.route == pipeline.ROUTE_FFMPEG and not p.script and "-progress" in p.ffmpeg
+
+
+def test_remux_route_copies_video():
+    recipe = project.new_recipe(model="m")
+    recipe["video"]["enabled"] = False
+    recipe["encode"]["enabled"] = False
+    p = plan(recipe)
+    assert p.route == pipeline.ROUTE_REMUX
+    assert p.ffmpeg[p.ffmpeg.index("-c:v") + 1] == "copy"
+
+
+@pytest.mark.parametrize("change,message", [
+    (lambda r: r["video"]["layers"][0].update(model=""), "no model chosen"),
+    (lambda r: r["encode"].update(enabled=False), "Encode must be on"),
+    (lambda r: r["video"]["layers"].pop(0), "needs a Model layer"),
+    (lambda r: r["video"]["layers"].append({"type": "filter", "title": "Denoise", "enabled": True,
+                                            "settings": [{"value": 2}]}), "milestone 2"),
+])
+def test_problems(change, message):
+    recipe = project.new_recipe(model="m")
+    change(recipe)
+    assert any(message in e.message for e in plan(recipe).errors)
+
+
+def test_hdr_warns_before_start():
+    p = plan(project.new_recipe(model="m"), media=info(hdr="HDR10", color_transfer="smpte2084",
+                                                        dynamic_hdr=["Dolby Vision"]))
+    warnings = [w.message for w in p.problems if w.level == "warn"]
+    assert any("mastering" in w for w in warnings) and any("Dolby Vision" in w for w in warnings)
+    assert any("experimental" in w for w in warnings)
+    assert p.ffmpeg[p.ffmpeg.index("-color_trc") + 1] == "smpte2084"
+
+
+def test_output_folder_and_name_settings():
+    p = plan(project.new_recipe(model="m"), settings={"general.output_folder": "/out", "defaults.output_name": "{name} 4K"})
+    assert p.output == Path("/out/E01 4K.mkv")
+
+
+def test_output_never_replaces_source():
+    recipe = project.new_recipe(model="m")
+    recipe["output"]["folder"] = "/videos"
+    p = pipeline.plan_job(Path("/videos/E01.mkv"), info(), recipe, {"defaults.output_name": "{name}"},
+                          ffmpeg=Path("/bin/ffmpeg"), find_model=lambda i: MODEL, engine_path=lambda *a: None)
+    assert any("replace the source" in e.message for e in p.errors)
+
+
+def test_untagged_sd_uses_bt601():
+    assert pipeline.matrix_of(info(color_space="unknown", height=480)) == "170m"
+    assert pipeline.matrix_of(info(color_space="unknown", height=1080)) == "709"
+
+
+def test_rgb_source_becomes_bt709_yuv():
+    p = plan(project.new_recipe(model="m"), media=info(color_space="gbr", pix_fmt="gbrp", color_range="pc"))
+    assert "matrix_in_s" not in p.script.split("# Model")[1].split("\n")[2]
+    assert p.ffmpeg[p.ffmpeg.index("-colorspace") + 1] == "bt709"
+    assert p.ffmpeg[p.ffmpeg.index("-color_range") + 1] == "tv"

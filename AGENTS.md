@@ -40,7 +40,7 @@ Start with [docs/developer/architecture.md](docs/developer/architecture.md) and 
 ## Layout
 
 ```
-src/amberkit/core      core logic, no UI (settings, themes, paths, demo data for now)
+src/amberkit/core      core logic, no UI: settings, themes, project, models, engines, job planning, queue, worker
 src/amberkit/server    FastAPI loopback server: HTTP API + WebSocket
 src/amberkit/shell     PySide6 window around the web UI
 src/amberkit/data      shipped data files: themes, settings schema, shortcuts, prompts, encoders

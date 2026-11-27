@@ -597,3 +597,77 @@ body.dragging-layer * {
   font-size: var(--fs-11);
   color: var(--muted);
 }
+.right-foot span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-pick {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.model-pick > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 40px;
+  text-align: center;
+  background: var(--stage);
+}
+.empty-state h2 {
+  font-size: var(--fs-15);
+  font-weight: 600;
+}
+.empty-state p {
+  max-width: 440px;
+  line-height: 1.6;
+}
+.empty-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+/* Job report: what happened, and the exact script and commands (rule 2). */
+.job-report {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.job-report .report {
+  align-items: flex-start;
+}
+.block {
+  display: block;
+}
+.pad {
+  padding: 4px 2px;
+}
+.code-block,
+.report-log {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-input);
+  background: var(--input);
+  color: var(--label);
+  font-family: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: var(--fs-11);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.report-log {
+  color: var(--muted);
+}
+.meter i.failed {
+  background: var(--danger);
+}

@@ -7,7 +7,8 @@ import { RecipePanel, type RecipeSel } from "../components/RecipePanel";
 import { SourcesPanel, type SourceSelection } from "../components/SourcesPanel";
 import { uiZoom } from "../lib/appearance";
 import { trackPointer } from "../lib/pointer";
-import type { EncodePart, Encoder, Project, Recipe } from "../lib/types";
+import { FilePlus2, FolderOpen } from "lucide-react";
+import type { EncodePart, Encoder, ModelsInfo, Project, QueueItem, Recipe, RuntimeStatus } from "../lib/types";
 
 /** The preview keeps at least this much height; the bottom panel gives way first. */
 const PREVIEW_MIN = 260;
@@ -16,7 +17,13 @@ export function WorkView({
   project,
   setProject,
   defaultCompare,
-  onAddSources,
+  onOpenFolder,
+  onAddFiles,
+  models,
+  onAddModel,
+  runtime,
+  onJob,
+  showCommands,
   selection,
   onSelection,
   onTick,
@@ -27,7 +34,13 @@ export function WorkView({
   project: Project;
   setProject: (fn: (p: Project) => Project) => void;
   defaultCompare: CompareMode;
-  onAddSources: () => void;
+  onOpenFolder: () => void;
+  onAddFiles: () => void;
+  models: ModelsInfo;
+  onAddModel: () => Promise<string | null>;
+  runtime: RuntimeStatus | null;
+  onJob: (action: "cancel" | "remove" | "clear" | "show", job?: QueueItem) => void;
+  showCommands: boolean;
   selection: SourceSelection;
   onSelection: (s: SourceSelection) => void;
   onTick: (ids: string[], on: boolean) => void;
@@ -46,7 +59,7 @@ export function WorkView({
   const [collapsed, setCollapsed] = useState(false);
 
   const source = project.sources.find((s) => s.id === selection.focus) ?? project.sources[0];
-  const group = project.groups.find((g) => g.id === source.group) ?? project.groups[0];
+  const group = project.groups.find((g) => g.id === source?.group) ?? project.groups[0];
   const fileCount = project.sources.filter((s) => s.group === group.id).length;
 
   // Edits are functions of the latest recipe, so a slow reply or two quick
@@ -88,7 +101,8 @@ export function WorkView({
         }
       />
     );
-  else if (sel.part === "output") editor = <OutputEditor recipe={group.recipe} />;
+  else if (sel.part === "output")
+    editor = <OutputEditor recipe={group.recipe} onFolder={(folder) => setRecipe((r) => ({ ...r, output: { ...r.output, folder } }))} />;
   else if (sel.part === "encode")
     editor = (
       <EncodeEditor
@@ -99,18 +113,33 @@ export function WorkView({
         onRulesSeen={onEncodeRulesSeen}
       />
     );
+  else if (!source)
+    editor = (
+      <div className="empty-state">
+        <h2>Open a folder of videos to start</h2>
+        <p className="muted">Every video in it is listed on the left. Tick the ones to process, set the recipe on the right, then press Start.</p>
+        <div className="empty-actions">
+          <button className="btn primary" onClick={onOpenFolder}>
+            <FolderOpen size={14} /> Open folder
+          </button>
+          <button className="btn" onClick={onAddFiles}>
+            <FilePlus2 size={14} /> Add files
+          </button>
+        </div>
+      </div>
+    );
   else editor = <PreviewStage preview={project.preview} sourceName={source.name} mode={mode} onMode={setMode} />;
 
   return (
     <div className="work">
-      <SourcesPanel project={project} selection={selection} onSelection={onSelection} onTick={onTick} onAdd={onAddSources} />
+      <SourcesPanel project={project} selection={selection} onSelection={onSelection} onTick={onTick} onAdd={onAddFiles} />
       <section
         className="centre"
         ref={centre}
         style={{ gridTemplateRows: `minmax(${PREVIEW_MIN}px, 1fr) ${collapsed ? "auto" : `minmax(43px, ${bottomHeight}px)`}` }}
       >
         {editor}
-        <BottomPanel project={project} collapsed={collapsed} onCollapse={setCollapsed} onResizeStart={startResize} />
+        <BottomPanel project={project} collapsed={collapsed} onCollapse={setCollapsed} onResizeStart={startResize} onJob={onJob} showCommands={showCommands} />
       </section>
       <RecipePanel
         group={group}
@@ -120,7 +149,9 @@ export function WorkView({
         selection={sel}
         onSelect={setSel}
         onChange={setRecipe}
-        engine={project.engine}
+        models={models}
+        onAddModel={onAddModel}
+        runtime={runtime}
       />
     </div>
   );

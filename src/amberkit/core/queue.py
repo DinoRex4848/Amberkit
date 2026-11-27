@@ -1,0 +1,412 @@
+"""The queue: every kind of work, run one job at a time in a worker process.
+
+Engine builds queue themselves ahead of the jobs that need them. A job is
+planned again just before it runs, so it uses the engine that was built for
+it and the files as they are at that moment.
+
+Outputs are written as ``.partial``, checked, then renamed into place
+(rule 9). The source is never touched.
+"""
+from __future__ import annotations
+
+import itertools
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+from . import pipeline, tools
+from .pipeline import EngineNeed, Plan
+from .probe import MediaInfo, ProbeError, probe
+
+ACTIVE = {"queued", "running"}
+LOG_LIMIT = 2000
+
+
+@dataclass
+class Job:
+    id: str
+    kind: str  # "engine" or "video"
+    name: str
+    source: str = ""
+    path: Path | None = None
+    info: MediaInfo | None = None
+    recipe: dict | None = None
+    need: EngineNeed | None = None
+    depends: list[str] = field(default_factory=list)
+    existing: str = "overwrite"  # what to do if the output appears meanwhile: "overwrite" or "rename"
+    route: str = ""
+    state: str = "queued"
+    progress: float = 0.0
+    detail: str = "Waiting"
+    fps: float = 0.0
+    folder: Path | None = None
+    plan: Plan | None = None
+    output: str = ""
+    started: float = 0.0
+    finished: float = 0.0
+    log: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id, "source": self.source, "name": self.name,
+            "kind": "video", "engine": self.kind == "engine",
+            "route": self.route, "state": self.state, "progress": round(self.progress, 2), "detail": self.detail,
+            "fps": self.fps, "output": self.output,
+        }
+
+
+@dataclass
+class Context:
+    """What the queue needs from the rest of the app, read fresh for every job."""
+
+    settings: dict
+    ffmpeg: Path
+    ffprobe: Path
+    find_model: Callable
+    engine_path: Callable
+    engine_cache: Path
+    jobs_dir: Path
+
+
+def _clock() -> str:
+    return time.strftime("%H:%M:%S")
+
+
+def _duration(seconds: float) -> str:
+    seconds = int(seconds)
+    h, rest = divmod(seconds, 3600)
+    m, s = divmod(rest, 60)
+    return f"{h} h {m} min" if h else f"{m} min {s} s" if m else f"{s} s"
+
+
+def free_name(path: Path) -> Path:
+    """``name (2).mkv``, ``name (3).mkv``: the first name not taken."""
+    for n in itertools.count(2):
+        candidate = path.with_name(f"{path.stem} ({n}){path.suffix}")
+        if not candidate.exists():
+            return candidate
+    raise AssertionError("unreachable")
+
+
+class Queue:
+    def __init__(self, context: Callable[[], Context], emit: Callable[[dict], None]):
+        self._context = context
+        self._emit = emit
+        self._jobs: list[Job] = []
+        self._log: deque[dict] = deque(maxlen=LOG_LIMIT)
+        self._lock = threading.RLock()
+        self._wake = threading.Condition(self._lock)
+        self._proc: subprocess.Popen | None = None
+        self._cancelled: set[str] = set()
+        self._ids = itertools.count(1)
+        self._stopping = False
+        self._session = time.strftime("%Y%m%d-%H%M%S")
+        self._thread = threading.Thread(target=self._run, name="amberkit-queue", daemon=True)
+        self._thread.start()
+
+    # ------------------------------------------------------------ reading
+
+    def snapshot(self) -> list[dict]:
+        with self._lock:
+            return [j.to_dict() for j in self._jobs]
+
+    def log_lines(self) -> list[dict]:
+        with self._lock:
+            return list(self._log)
+
+    def details(self, job_id: str) -> dict:
+        with self._lock:
+            job = self._get(job_id)
+            plan = job.plan
+            script_path = str(job.folder / "job.vpy") if job.folder else "job.vpy"
+            return {
+                "id": job.id, "name": job.name, "route": job.route, "state": job.state,
+                "script": plan.script if plan else "",
+                "commands": plan.commands_text(script_path) if plan else "",
+                "output": str(plan.output) if plan else "",
+                "log": list(job.log),
+            }
+
+    # ------------------------------------------------------------ changing
+
+    def log(self, text: str, level: str = "info") -> None:
+        line = {"time": _clock(), "level": level, "text": text}
+        with self._lock:
+            self._log.append(line)
+        self._emit({"type": "log", "line": line})
+
+    def add_engine(self, need: EngineNeed) -> str:
+        """Queue an engine build unless the same one is already waiting. Returns its job id."""
+        with self._lock:
+            for j in self._jobs:
+                n = j.need
+                if (j.kind == "engine" and j.state in ACTIVE and n and n.model.path == need.model.path
+                        and (n.width, n.height, n.precision) == (need.width, need.height, need.precision)):
+                    return j.id
+            job = Job(id=f"j{next(self._ids)}", kind="engine", need=need,
+                      name=f"Engine: {need.model.name} · {need.width}×{need.height}", route="Engine build")
+            self._jobs.append(job)
+        self.log(f"Queued an engine build for {need.model.name} at {need.width}×{need.height}.")
+        return job.id
+
+    def add_video(self, source_id: str, path: Path, info: MediaInfo, recipe: dict, route: str,
+                  depends: list[str], existing: str) -> str:
+        with self._lock:
+            job = Job(id=f"j{next(self._ids)}", kind="video", name=path.name, source=source_id, path=path, info=info,
+                      recipe=json.loads(json.dumps(recipe)), depends=depends, existing=existing, route=route)
+            self._jobs.append(job)
+            self._wake.notify_all()
+        return job.id
+
+    def changed(self) -> None:
+        with self._lock:
+            self._wake.notify_all()
+        self._emit({"type": "queue", "queue": self.snapshot()})
+
+    def cancel(self, job_id: str) -> None:
+        with self._lock:
+            job = self._get(job_id)
+            if job.state == "queued":
+                job.state, job.detail = "cancelled", "Cancelled"
+            elif job.state == "running":
+                self._cancelled.add(job.id)
+                if self._proc:
+                    tools.kill_tree(self._proc)
+        self.changed()
+
+    def remove(self, job_id: str) -> None:
+        with self._lock:
+            job = self._get(job_id)
+            if job.state == "running":
+                raise ValueError("Cancel the job before removing it.")
+            self._jobs.remove(job)
+        self.changed()
+
+    def clear_finished(self) -> None:
+        with self._lock:
+            self._jobs = [j for j in self._jobs if j.state in ACTIVE]
+        self.changed()
+
+    def stop(self) -> None:
+        """Stop for good (the app is closing): end the running job and delete its unfinished output."""
+        with self._lock:
+            self._stopping = True
+            running = [j for j in self._jobs if j.state == "running"]
+            self._cancelled.update(j.id for j in running)
+            proc = self._proc
+            self._wake.notify_all()
+        if proc and proc.poll() is None:
+            tools.kill_tree(proc)
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        for job in running:
+            if job.plan:
+                job.plan.partial.unlink(missing_ok=True)
+
+    def _get(self, job_id: str) -> Job:
+        for j in self._jobs:
+            if j.id == job_id:
+                return j
+        raise KeyError(job_id)
+
+    # ------------------------------------------------------------ running
+
+    def _next(self) -> Job | None:
+        by_id = {j.id: j for j in self._jobs}
+        for job in self._jobs:
+            if job.state != "queued":
+                continue
+            deps = [by_id.get(d) for d in job.depends]
+            if any(d and d.state in ("failed", "cancelled") for d in deps):
+                job.state, job.detail = "failed", "Its engine could not be built"
+                self.log(f"{job.name}: not started, because the engine it needs could not be built.", "danger")
+                continue
+            if all(d is None or d.state == "done" for d in deps):
+                return job
+        return None
+
+    def _run(self) -> None:
+        while True:
+            with self._lock:
+                job = self._next()
+                while job is None and not self._stopping:
+                    self._wake.wait()
+                    job = self._next()
+                if self._stopping:
+                    return
+                job.state, job.detail, job.started = "running", "Starting", time.time()
+            self.changed()
+            try:
+                self._run_job(job)
+            except Exception as exc:  # a planning or file error: say what happened, keep the queue going
+                with self._lock:
+                    job.state, job.detail = "failed", str(exc)
+                self.log(f"{job.name}: {exc}", "danger")
+            finally:
+                with self._lock:
+                    self._proc = None
+                    job.finished = time.time()
+                self.changed()
+
+    def _run_job(self, job: Job) -> None:
+        ctx = self._context()
+        job.folder = ctx.jobs_dir / f"{self._session}-{job.id}"
+        job.folder.mkdir(parents=True, exist_ok=True)
+        if job.kind == "engine":
+            self._run_engine(job, ctx)
+        else:
+            self._run_video(job, ctx)
+
+    def _run_engine(self, job: Job, ctx: Context) -> None:
+        need = job.need
+        assert need is not None
+        if ctx.engine_path(need.model, need.width, need.height, need.precision):
+            job.state, job.progress, job.detail = "done", 100, "Already built"
+            return
+        m = need.model
+        spec = {"kind": "engine", "width": need.width, "height": need.height, "precision": need.precision,
+                "cache": str(ctx.engine_cache),
+                "model": {"id": m.id, "name": m.name, "path": str(m.path), "scale": m.scale,
+                          "graph_precision": m.graph_precision, "fp32_islands": m.fp32_islands,
+                          "multiple_of": m.multiple_of}}
+        job.detail = "Building. This takes a few minutes"
+        self.changed()
+        if self._spawn(job, spec):
+            job.state, job.progress, job.detail = "done", 100, f"Built in {_duration(time.time() - job.started)}"
+            self.log(f"Engine ready for {m.name} at {need.width}×{need.height}.", "ok")
+
+    def _run_video(self, job: Job, ctx: Context) -> None:
+        assert job.path and job.recipe is not None
+        if not job.path.is_file():
+            raise FileNotFoundError(f"The source file is gone: {job.path}")
+        info = job.info or probe(job.path, ctx.ffprobe)
+        plan = pipeline.plan_job(job.path, info, job.recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
+                                 find_model=ctx.find_model, engine_path=ctx.engine_path)
+        job.plan, job.route = plan, plan.route
+        if plan.errors:
+            raise RuntimeError(plan.errors[0].message)
+        if plan.engines:
+            raise RuntimeError("The engine for this job is missing. Start the job again to build it.")
+        plan.output.parent.mkdir(parents=True, exist_ok=True)
+        plan.partial.unlink(missing_ok=True)
+        spec: dict[str, Any] = {"kind": "vapoursynth" if plan.script else "ffmpeg", "ffmpeg": plan.ffmpeg,
+                                "frames": plan.frames}
+        if plan.script:
+            script = job.folder / "job.vpy"
+            script.write_text(plan.script, encoding="utf-8")
+            spec["script"] = str(script)
+        self.log(f"{job.name}: started ({plan.route}).")
+        job.detail = "Running"
+        self.changed()
+        if not self._spawn(job, spec):
+            plan.partial.unlink(missing_ok=True)
+            return
+
+        job.detail = "Checking the output"
+        self.changed()
+        problem = self._verify(plan.partial, info, ctx.ffprobe)
+        if problem:
+            raise RuntimeError(f"The output did not pass its check: {problem}. It was kept as {plan.partial.name}.")
+        final = plan.output
+        if final.exists() and job.existing == "rename":
+            final = free_name(final)
+        os.replace(plan.partial, final)
+        job.output = str(final)
+        job.state, job.progress = "done", 100
+        job.detail = f"Finished in {_duration(time.time() - job.started)}"
+        self.log(f"{job.name}: finished. Output checked and saved as {final.name}.", "ok")
+
+    def _verify(self, path: Path, source: MediaInfo, ffprobe: Path) -> str:
+        if not path.is_file() or path.stat().st_size == 0:
+            return "no file was written"
+        try:
+            out = probe(path, ffprobe)
+        except ProbeError as exc:
+            return str(exc)
+        if source.duration and abs(out.duration - source.duration) > max(1.0, source.duration * 0.01):
+            return f"it is {out.duration_text} long, the source is {source.duration_text}"
+        return ""
+
+    def _spawn(self, job: Job, spec: dict) -> bool:
+        """Run a worker for ``job``. Returns True on success; on failure sets the job's state."""
+        assert job.folder
+        spec_path = job.folder / "job.json"
+        spec_path.write_text(json.dumps(spec, indent=2), encoding="utf-8")
+        log_file = (job.folder / "worker.log").open("w", encoding="utf-8")
+        errors: deque[str] = deque(maxlen=30)
+        with self._lock:
+            if job.id in self._cancelled:
+                return self._was_cancelled(job)
+            self._proc = subprocess.Popen(
+                [sys.executable, "-m", "amberkit.core.worker", str(spec_path)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=tools.python_env(), **tools.popen_group(),
+            )
+            proc = self._proc
+
+        def read_err() -> None:
+            for raw in iter(proc.stderr.readline, b""):
+                text = raw.decode("utf-8", errors="replace").rstrip()
+                log_file.write(text + "\n")
+                if text:
+                    errors.append(text)
+
+        reader = threading.Thread(target=read_err, daemon=True)
+        reader.start()
+        for raw in iter(proc.stdout.readline, b""):
+            try:
+                msg = json.loads(raw.decode("utf-8", errors="replace"))
+            except json.JSONDecodeError:
+                continue
+            if msg.get("type") == "progress":
+                total = msg.get("total") or 0
+                job.progress = min(99.9, 100 * msg["frame"] / total) if total else 0
+                job.fps = msg.get("fps", 0.0)
+                left = (total - msg["frame"]) / job.fps if job.fps and total else 0
+                job.detail = f"{job.fps:.1f} fps · {_duration(left)} left" if left else f"{job.fps:.1f} fps"
+                self._emit({"type": "progress", "job": job.id, "source": job.source, "progress": job.progress,
+                            "detail": job.detail})
+            elif msg.get("type") == "log":
+                job.log.append(msg["text"])
+                log_file.write(msg["text"] + "\n")
+                if job.kind == "engine" or msg.get("level") != "warn":
+                    self.log(f"{job.name}: {msg['text']}", msg.get("level", "info"))
+        code = proc.wait()
+        reader.join(timeout=5)
+        log_file.close()
+        if job.id in self._cancelled:
+            return self._was_cancelled(job)
+        if code != 0:
+            reason = errors[-1] if errors else f"the worker stopped with code {code}"
+            job.state, job.detail = "failed", reason
+            job.log += list(errors)
+            self.log(f"{job.name}: failed. {reason} (full log: {job.folder / 'worker.log'})", "danger")
+            return False
+        return True
+
+    def _was_cancelled(self, job: Job) -> bool:
+        self._cancelled.discard(job.id)
+        job.state, job.detail = "cancelled", "Cancelled"
+        if job.plan:
+            job.plan.partial.unlink(missing_ok=True)
+        self.log(f"{job.name}: cancelled.", "warn")
+        return False
+
+
+def cleanup_jobs_dir(folder: Path, keep_days: int = 7) -> None:
+    """Remove job folders older than ``keep_days``: they hold scripts and logs for finished jobs."""
+    if not folder.is_dir():
+        return
+    cutoff = time.time() - keep_days * 86400
+    for sub in folder.iterdir():
+        if sub.is_dir() and sub.stat().st_mtime < cutoff:
+            shutil.rmtree(sub, ignore_errors=True)

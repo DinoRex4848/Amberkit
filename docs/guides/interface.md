@@ -29,7 +29,7 @@ Right-click (or press the Menu key, or Shift+F10) for actions on what is under t
 
 - **Sources**: tick, select all, unlink into a new group, move to a group, show in file manager, remove from the project. Right-clicking a file outside the selection selects it first.
 - **Recipe layers**: edit, turn on or off, move up or down, duplicate, save as a new VS filter, remove.
-- **Queue items**: pause, reorder, show in the log, run again, cancel.
+- **Queue items**: open the output folder, show the job's script and commands, show in the log, cancel, or remove a finished job from the list.
 - **Library items**: open or edit, duplicate, export, delete. Built-in items cannot be deleted; duplicate one to make your own.
 
 ### The recipe
@@ -65,6 +65,14 @@ The buttons above the preview pick a compare mode:
 **Zoom** with the mouse wheel over the picture, the − and + buttons, or the zoom menu above the preview. The percentage is of the source's real pixels: 100% is one source pixel per screen pixel, and the most is 800%. The farthest out is 100% or **Fit** (the whole frame in view), whichever is smaller, so a large frame in a small panel, such as each half of Side by side, can still be seen whole. Zooming never jumps over Fit or 100%: a scroll that would pass one stops there first, and the next one carries on. The whole panel is the viewing area, so zooming in grows the frame until it fills the panel; in Side by side the two halves become tall crops of the same spot. When the frame is bigger than the panel, drag to move around, or use the middle mouse button; in Source and Result, a quick drag moves while holding still shows the other image. Double-click to go from the farthest-out view to 100% (or 200%) at the pointer, and again to come back. All compare modes share one zoom and position. Shortcuts: Ctrl+= zoom in, Ctrl+- zoom out, Ctrl+0 to 100%.
 
 The queue panel below can be dragged taller or shorter by its top edge, or collapsed to its tabs. It always leaves room for the preview.
+
+### The queue, log and report
+
+- **Queue** lists every job: engine builds first, then each file, with its speed and time left while it runs. **Clear finished** removes jobs that are done, failed or cancelled. Double-click a job to open its report.
+- **Log** is the running record of what happened, newest at the bottom.
+- **Report** shows one job: its route, how long it took, where its output went, its last log lines, and the exact VapourSynth script and FFmpeg command (rule 2). Settings > Advanced > Show scripts and commands opens them by default.
+
+How a job runs is described in [the video pipeline](../how-it-works/video-pipeline.md); the [first upscale](first-upscale.md) walkthrough goes through it from start to finish.
 
 ## Library
 

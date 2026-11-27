@@ -10,7 +10,9 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .. import __version__
-from ..core import demo, encode, paths, themes
+from ..core import encode, paths, themes, tools
+from ..core.models import ModelError
+from ..core.session import Session, SessionError
 from ..core.settings import SettingsError, SettingsStore
 
 TOKEN_HEADER = "x-amberkit-token"
@@ -28,7 +30,24 @@ class ShellHooks(Protocol):
 
     def pick_folder(self, title: str, start: str) -> str | None: ...
 
+    def pick_files(self, title: str, start: str, filter: str) -> list[str]: ...
+
     def reveal(self, path: Path) -> None: ...
+
+
+class Broadcaster:
+    """Sends core events to every open WebSocket, from any thread."""
+
+    def __init__(self) -> None:
+        self.loop: asyncio.AbstractEventLoop | None = None
+        self.queues: set[asyncio.Queue] = set()
+
+    def emit(self, event: dict) -> None:
+        loop = self.loop
+        if loop is None or loop.is_closed():
+            return
+        for q in list(self.queues):
+            loop.call_soon_threadsafe(q.put_nowait, event)
 
 
 def default_web_dir() -> Path:
@@ -48,11 +67,22 @@ def create_app(
     web_dir: Path | None = None,
     shell: ShellHooks | None = None,
     store: SettingsStore | None = None,
-    demo_ticks: bool = True,
+    session: Session | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Amberkit", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     store = store or SettingsStore()
     web_dir = web_dir or default_web_dir()
+    events = Broadcaster()
+    session = session or Session(store, events.emit)
+    session.queue._emit = events.emit
+    session.open_last()
+
+    def plain(fn, *args):
+        """Run a core call, turning its plain-language errors into 400 answers."""
+        try:
+            return fn(*args)
+        except (SessionError, ModelError, tools.ToolError, FileNotFoundError, ValueError) as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     def token_ok(value: str | None) -> bool:
         # Compare bytes: compare_digest raises on non-ASCII str, which would be a 500.
@@ -81,7 +111,10 @@ def create_app(
             "themes": theme_payload(),
             "schema": store.schema.to_dict(),
             "settings": {"values": store.values(), "problems": store.problems},
-            "project": demo.demo_project(),
+            "project": session.project.to_dict(),
+            "queue": session.queue.snapshot(),
+            "log": session.queue.log_lines(),
+            "models": session.list_models(),
             "encoders": list(encode.encoders()),
             "shell": {"native": shell is not None},
             "paths": {"themes": str(paths.user_themes_dir()), "settings": str(store.path)},
@@ -135,9 +168,19 @@ def create_app(
             raise HTTPException(501, "Folder pickers need the Amberkit window. Browser mode cannot open them.")
         return {"path": shell.pick_folder(title, start)}
 
+    @app.post("/api/shell/pick-files")
+    def pick_files(title: str = Body("Choose files", embed=True), start: str = Body("", embed=True),
+                   kind: str = Body("videos", embed=True)) -> dict:
+        if shell is None:
+            raise HTTPException(501, "File pickers need the Amberkit window. Browser mode cannot open them.")
+        filters = {"videos": "Videos (*.mkv *.mp4 *.m4v *.mov *.avi *.webm *.ts *.m2ts);;All files (*)",
+                   "models": "ONNX models (*.onnx)"}
+        return {"paths": shell.pick_files(title, start, filters.get(kind, "All files (*)"))}
+
     @app.post("/api/shell/reveal")
     def reveal(target: str = Body(..., embed=True)) -> dict:
-        targets = {"themes": paths.user_themes_dir(), "settings": store.directory}
+        targets = {"themes": paths.user_themes_dir(), "settings": store.directory, "models": session.models_folder(),
+                   "engines": session.engine_cache()}
         if target not in targets:
             raise HTTPException(400, f"Unknown folder {target!r}.")
         folder = targets[target]
@@ -147,38 +190,101 @@ def create_app(
         shell.reveal(folder)
         return {"opened": True, "path": str(folder)}
 
+    @app.post("/api/shell/show-file")
+    def show_file(path: str = Body(..., embed=True)) -> dict:
+        """Open the folder holding a finished output. Only outputs of this session's jobs."""
+        outputs = {j["output"] for j in session.queue.snapshot() if j["output"]}
+        if path not in outputs:
+            raise HTTPException(400, "Amberkit only opens folders of outputs it wrote.")
+        folder = Path(path).parent
+        if shell is None:
+            return {"opened": False, "path": str(folder)}
+        shell.reveal(folder)
+        return {"opened": True, "path": str(folder)}
+
+    # ---------------------------------------------------------------- project, models, queue
+
+    @app.post("/api/project/open")
+    def open_project(folder: str = Body(..., embed=True)) -> dict:
+        return {"project": plain(session.open_folder, Path(folder)), "log": session.queue.log_lines()}
+
+    @app.post("/api/project/add")
+    def add_files(files: list[str] = Body(..., embed=True)) -> dict:
+        return {"project": plain(session.add_files, [Path(f) for f in files]), "log": session.queue.log_lines()}
+
+    @app.get("/api/models")
+    def get_models() -> dict:
+        return session.list_models()
+
+    @app.post("/api/models/add")
+    def add_model(path: str = Body(..., embed=True)) -> dict:
+        return plain(session.add_model, Path(path))
+
+    @app.get("/api/runtime")
+    def runtime(refresh: bool = False) -> dict:
+        return session.runtime(refresh)
+
+    @app.post("/api/queue/check")
+    def check(sources: list[str] = Body(..., embed=True), recipe: dict[str, Any] = Body(..., embed=True)) -> dict:
+        return plain(session.check, sources, recipe)
+
+    @app.post("/api/queue/start")
+    def start(sources: list[str] = Body(..., embed=True), recipe: dict[str, Any] = Body(..., embed=True),
+              existing: str = Body("overwrite", embed=True)) -> dict:
+        return plain(session.start, sources, recipe, existing)
+
+    @app.post("/api/queue/cancel")
+    def cancel(job: str = Body(..., embed=True)) -> dict:
+        plain(session.queue.cancel, job)
+        return {"queue": session.queue.snapshot()}
+
+    @app.post("/api/queue/remove")
+    def remove(job: str = Body(..., embed=True)) -> dict:
+        plain(session.queue.remove, job)
+        return {"queue": session.queue.snapshot()}
+
+    @app.post("/api/queue/clear")
+    def clear() -> dict:
+        session.queue.clear_finished()
+        return {"queue": session.queue.snapshot()}
+
+    @app.get("/api/queue/{job}")
+    def job_details(job: str) -> dict:
+        try:
+            return session.queue.details(job)
+        except KeyError:
+            raise HTTPException(404, "There is no such job.") from None
+
     @app.websocket("/ws")
-    async def events(ws: WebSocket):
+    async def ws_events(ws: WebSocket):
         if not _host_ok(ws.headers.get("host")) or not token_ok(ws.query_params.get("token")):
             await ws.close(code=4401)
             return
         await ws.accept()
+        events.loop = asyncio.get_running_loop()
+        inbox: asyncio.Queue = asyncio.Queue()
+        events.queues.add(inbox)
         await ws.send_json({"type": "hello", "version": __version__})
 
-        async def ticker() -> None:
-            # Milestone 0: a placeholder job creeps forward so the progress
-            # channel is exercised end to end. Real jobs replace this in M1.
-            progress = 61.0
+        async def sender() -> None:
             while True:
-                await asyncio.sleep(1.0)
-                progress = 61.0 if progress >= 99.5 else progress + 0.25
-                await ws.send_json({"type": "progress", "job": "q2", "source": "s2", "progress": round(progress, 2)})
+                await ws.send_json(await inbox.get())
 
         async def listener() -> None:
             # Notices a closed connection right away, not on the next send.
             while (await ws.receive())["type"] != "websocket.disconnect":
                 pass
 
-        tasks = [asyncio.create_task(listener())]
-        if demo_ticks:
-            tasks.append(asyncio.create_task(ticker()))
+        tasks = [asyncio.create_task(listener()), asyncio.create_task(sender())]
         try:
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         finally:
+            events.queues.discard(inbox)
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
 
+    app.state.session = session
     if (web_dir / "index.html").is_file():
         app.mount("/", StaticFiles(directory=web_dir, html=True), name="web")
     else:

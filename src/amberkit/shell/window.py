@@ -19,7 +19,7 @@ try:
         QWebEngineUrlRequestInterceptor,
     )
     from PySide6.QtWebEngineWidgets import QWebEngineView
-    from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow
+    from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox
 except ImportError as exc:  # pragma: no cover - depends on the environment
     raise RuntimeError(
         "The Amberkit window needs PySide6. Install it with `uv sync --extra desktop`, "
@@ -64,14 +64,26 @@ class Bridge(QObject):
         job["done"].wait()
         return job["result"]
 
+    def pick_files(self, title: str, start: str, filter: str) -> list[str]:
+        job = {"title": title, "start": start, "filter": filter, "files": True, "result": [],
+               "done": threading.Event()}
+        self._pick.emit(job)
+        job["done"].wait()
+        return job["result"]
+
     def reveal(self, path: Path) -> None:
         self._reveal.emit(str(path))
 
     @Slot(object)
     def _do_pick(self, job: dict) -> None:
         try:
-            chosen = QFileDialog.getExistingDirectory(self.window, job["title"], job["start"] or str(Path.home()))
-            job["result"] = chosen or None
+            start = job["start"] or str(Path.home())
+            if job.get("files"):
+                chosen, _ = QFileDialog.getOpenFileNames(self.window, job["title"], start, job["filter"])
+                job["result"] = chosen
+            else:
+                chosen = QFileDialog.getExistingDirectory(self.window, job["title"], start)
+                job["result"] = chosen or None
         finally:
             job["done"].set()
 
@@ -135,6 +147,18 @@ class Window(QMainWindow):
         self.view.setUrl(QUrl(f"{server.origin}/?token={token}"))
 
     def closeEvent(self, event):  # noqa: N802
+        session = self.server.server.config.app.state.session
+        running = [j for j in session.queue.snapshot() if j["state"] == "running"]
+        if running:
+            answer = QMessageBox.question(
+                self, "A job is running",
+                f"{running[0]['name']} is still running. Closing Amberkit stops it, and its unfinished output is "
+                "deleted. Close anyway?",
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
+        session.queue.stop()
         self.server.stop()
         super().closeEvent(event)
         # The page must go before its profile, or Qt WebEngine warns at exit.
@@ -160,6 +184,9 @@ def run(port: int = 0) -> int:
 
         def pick_folder(self, title, start):
             return holder["bridge"].pick_folder(title, start)
+
+        def pick_files(self, title, start, filter):
+            return holder["bridge"].pick_files(title, start, filter)
 
         def reveal(self, path):
             holder["bridge"].reveal(path)

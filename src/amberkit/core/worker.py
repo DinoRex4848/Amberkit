@@ -1,0 +1,162 @@
+"""Runs one job step in its own process: ``python -m amberkit.core.worker <job.json>``.
+
+A separate process keeps a crash in TensorRT, VapourSynth or a plugin away
+from the app, and lets the queue cancel a job by ending the process.
+
+It reports on stdout, one JSON object per line:
+
+    {"type": "progress", "frame": 120, "total": 34000, "fps": 13.4}
+    {"type": "log", "level": "info", "text": "..."}
+
+and exits 0 on success. On failure the last lines of stderr explain why.
+
+Kinds of step:
+
+* ``engine``: build a TensorRT engine for a model at one picture size.
+* ``vapoursynth``: run a job script and pipe its frames into FFmpeg.
+* ``ffmpeg``: run FFmpeg alone, reading its ``-progress`` output.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+from pathlib import Path
+
+from .tools import CREATE_FLAGS
+
+PROGRESS_EVERY = 0.5  # seconds
+
+
+def emit(kind: str, **payload) -> None:
+    sys.stdout.write(json.dumps({"type": kind, **payload}) + "\n")
+    sys.stdout.flush()
+
+
+def log(text: str, level: str = "info") -> None:
+    emit("log", level=level, text=text)
+
+
+class Rate:
+    """Frames per second over the last few seconds."""
+
+    def __init__(self) -> None:
+        self.samples: deque[tuple[float, int]] = deque(maxlen=20)
+        self.last = 0.0
+
+    def update(self, frame: int, total: int, force: bool = False) -> None:
+        now = time.monotonic()
+        self.samples.append((now, frame))
+        if not force and now - self.last < PROGRESS_EVERY:
+            return
+        self.last = now
+        t0, f0 = self.samples[0]
+        fps = (frame - f0) / (now - t0) if now > t0 else 0.0
+        emit("progress", frame=frame, total=total, fps=round(fps, 2))
+
+
+#: Encoder chatter FFmpeg prints even at -loglevel warning.
+NOISE = ("Svt[info]", "x265 [info]", "x264 [info]")
+
+
+def _drain(stream, keep: deque) -> None:
+    for line in iter(stream.readline, b""):
+        text = line.decode("utf-8", errors="replace").rstrip()
+        if text and not text.startswith(NOISE):
+            keep.append(text)
+
+
+def run_engine(job: dict) -> int:
+    from . import engines
+    from .models import Model
+
+    m = job["model"]
+    model = Model(id=m["id"], name=m["name"], path=Path(m["path"]), scale=m["scale"],
+                  graph_precision=m["graph_precision"], fp32_islands=m["fp32_islands"],
+                  multiple_of=m.get("multiple_of", 1))
+    engines.build(model, job["width"], job["height"], job["precision"], Path(job["cache"]), log=log)
+    return 0
+
+
+def run_vapoursynth(job: dict) -> int:
+    import vapoursynth as vs
+
+    script = Path(job["script"])
+    namespace = {"__file__": str(script), "__name__": "__vapoursynth__"}
+    exec(compile(script.read_text(encoding="utf-8"), str(script), "exec"), namespace)
+    clip = vs.get_output(0)
+    if isinstance(clip, vs.VideoOutputTuple):
+        clip = clip.clip
+    total = clip.num_frames
+    log(f"Script ready: {clip.width}×{clip.height}, {total} frames.")
+
+    errors: deque[str] = deque(maxlen=40)
+    proc = subprocess.Popen(job["ffmpeg"], stdin=subprocess.PIPE, stderr=subprocess.PIPE,
+                            stdout=subprocess.DEVNULL, creationflags=CREATE_FLAGS)
+    reader = threading.Thread(target=_drain, args=(proc.stderr, errors), daemon=True)
+    reader.start()
+    rate = Rate()
+    try:
+        clip.output(proc.stdin, y4m=True, progress_update=lambda done, all_: rate.update(done, all_))
+        proc.stdin.close()
+    except (BrokenPipeError, OSError, vs.Error) as exc:
+        proc.kill()
+        proc.wait()
+        reader.join(timeout=2)
+        detail = "\n".join(errors) or str(exc)
+        print(f"The encode stopped: {detail}", file=sys.stderr)
+        return 1
+    code = proc.wait()
+    reader.join(timeout=5)
+    rate.update(total, total, force=True)
+    for line in errors:
+        log(line, "warn")
+    if code != 0:
+        print("FFmpeg failed:\n" + "\n".join(errors), file=sys.stderr)
+        return code or 1
+    return 0
+
+
+def run_ffmpeg(job: dict) -> int:
+    total = int(job.get("frames") or 0)
+    errors: deque[str] = deque(maxlen=40)
+    proc = subprocess.Popen(job["ffmpeg"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            creationflags=CREATE_FLAGS)
+    reader = threading.Thread(target=_drain, args=(proc.stderr, errors), daemon=True)
+    reader.start()
+    rate = Rate()
+    for raw in iter(proc.stdout.readline, b""):
+        key, _, value = raw.decode("utf-8", errors="replace").strip().partition("=")
+        if key == "frame" and value.isdigit():
+            rate.update(int(value), total)
+    code = proc.wait()
+    reader.join(timeout=5)
+    for line in errors:
+        log(line, "warn")
+    if code != 0:
+        print("FFmpeg failed:\n" + "\n".join(errors), file=sys.stderr)
+        return code or 1
+    rate.update(total, total, force=True)
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    job = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
+    runner = {"engine": run_engine, "vapoursynth": run_vapoursynth, "ffmpeg": run_ffmpeg}[job["kind"]]
+    try:
+        return runner(job)
+    except Exception as exc:  # report every failure in plain words, the full trace in the log file
+        import traceback
+
+        traceback.print_exc()
+        print(f"{exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

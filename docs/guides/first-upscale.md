@@ -1,0 +1,54 @@
+# Your first upscale
+
+From a folder of videos to finished, upscaled files.
+
+## Before you start
+
+- Amberkit is set up ([development setup](../developer/setup.md)) and FFmpeg is installed.
+- You have an NVIDIA GPU, and the line at the bottom of the recipe shows its name and the TensorRT version. If it shows a problem instead, it says what to do.
+- You have an upscaling model as an `.onnx` file.
+
+## 1. Open the folder
+
+Press **Open folder** (Ctrl+O) and choose the folder. Every video in it is listed on the left, in episode order, ticked. Amberkit reads each one with ffprobe: hover a file for its size, frame rate and length, and HDR files carry an HDR badge. A file that cannot be read is listed unticked with the reason.
+
+To add single files instead, use **Add files or a folder** at the bottom of the list. Amberkit reopens the last folder the next time it starts (Settings > General > When Amberkit opens).
+
+## 2. Choose the model
+
+The recipe on the right starts with a **Model** layer, **Recover Detail**, and an AV1 encode. Click the Model layer to open it, then pick a model from the list, or press **+** to add an `.onnx` file. It is copied into your models folder, so it is there next time.
+
+## 3. Adjust the recipe
+
+- **Recover Detail**: 20 is a light touch. 0 switches it off. See [Recover Detail](../how-it-works/recover-detail.md).
+- **Encode**: click it to choose the encoder, quality and speed. The FFmpeg arguments it will use are shown underneath.
+- **Output**: click it to choose where finished files go. By default they go in an `Amberkit` folder beside the sources.
+
+## 4. Start
+
+Tick the files to process and press **Start**. If anything needs your say first, a short dialog lists it:
+
+- files that cannot run, and why;
+- anything that would be lost, such as HDR metadata;
+- outputs that already exist: skip, replace or keep both;
+- an engine that has to be built first.
+
+Each can be remembered with **Remember my answers**, and changed later in Settings > Prompts.
+
+## 5. Watch the queue
+
+The queue below the preview shows each job with its speed and time left. The first job for a model at a new picture size is preceded by an **engine build**, which takes from seconds to a few minutes and happens once.
+
+- The **Log** tab lists what happened.
+- The **Report** tab shows where each output went, and the exact VapourSynth script and FFmpeg command it ran. Double-click a job to open its report.
+- Right-click a job to cancel it, open its output folder, or see its script and commands.
+
+When a job finishes, its output has been checked and renamed into place, and the file shows **Done**. Files already done are left alone the next time you press Start.
+
+## What is carried across
+
+Every audio track, subtitle, font attachment and chapter, and the file's title, are copied unchanged. Choosing tracks and names arrives in milestone 4.
+
+## How fast is it?
+
+The model sets the pace. On an RTX 4080 Super, a PLKSR Mini model takes 1080p to 4K at about 13 fps, so a 24-minute episode takes around 45 minutes, plus the encode if it is slower than that.

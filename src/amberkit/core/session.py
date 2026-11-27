@@ -1,0 +1,239 @@
+"""One running Amberkit: the open project, the models, the engines and the queue.
+
+The server is a thin layer over this (rule 1): everything the window can do
+goes through a ``Session``, so a command line can do it too.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Callable
+
+from . import engines, models, paths, pipeline, project, tools
+from .models import Model
+from .queue import Context, Queue, cleanup_jobs_dir
+from .settings import SettingsStore
+
+STATE_FILE = "state.json"
+
+
+class SessionError(ValueError):
+    pass
+
+
+class Session:
+    def __init__(self, store: SettingsStore, emit: Callable[[dict], None] = lambda e: None):
+        self.store = store
+        self._runtime: dict | None = None
+        self._gpu: tuple[str, str] | None = None
+        self._hashes: dict[tuple[str, float], str] = {}
+        self._last_id = 0
+        self.project = project.Project(name="", folder=None, recipe=self.new_recipe())
+        self.queue = Queue(self.context, emit)
+        cleanup_jobs_dir(self.jobs_dir())
+
+    # ------------------------------------------------------------ settings and places
+
+    def settings(self) -> dict[str, Any]:
+        return self.store.values()
+
+    def models_folder(self) -> Path:
+        return models.models_dir(str(self.settings().get("models.models_folder") or ""))
+
+    def engine_cache(self) -> Path:
+        return engines.cache_dir(str(self.settings().get("models.engine_cache") or ""))
+
+    def jobs_dir(self) -> Path:
+        temp = str(self.settings().get("storage.temp_folder") or "")
+        return Path(temp) / "Amberkit jobs" if temp else paths.data_dir() / "jobs"
+
+    def tool(self, name: str) -> Path:
+        """FFmpeg and ffprobe. "Managed" copies arrive with the installer; until then the system's are used."""
+        values = self.settings()
+        folder = str(values.get("runtime.ffmpeg_path") or "") if values.get("runtime.ffmpeg") == "system" else ""
+        return tools.find(name, folder or None)
+
+    def context(self) -> Context:
+        return Context(
+            settings=self.settings(), ffmpeg=self.tool("ffmpeg"), ffprobe=self.tool("ffprobe"),
+            find_model=lambda model_id: models.find(self.models_folder(), model_id),
+            engine_path=self.engine_path, engine_cache=self.engine_cache(), jobs_dir=self.jobs_dir(),
+        )
+
+    def _state(self) -> dict:
+        try:
+            return json.loads((paths.data_dir() / STATE_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def _save_state(self, **changes: Any) -> None:
+        state = {**self._state(), **changes}
+        target = paths.data_dir() / STATE_FILE
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        except OSError:
+            pass  # only a convenience: the next start opens nothing
+
+    # ------------------------------------------------------------ runtime
+
+    def runtime(self, refresh: bool = False) -> dict[str, Any]:
+        """Which parts of the processing runtime are present, in plain words."""
+        if self._runtime is not None and not refresh:
+            return self._runtime
+        status: dict[str, Any] = {"ffmpeg": "", "vapoursynth": "", "tensorrt": "", "gpu": "", "problems": []}
+        problems: list[str] = status["problems"]
+        try:
+            ffmpeg = self.tool("ffmpeg")
+            first = tools.run([ffmpeg, "-version"], timeout=10).stdout.splitlines()[:1]
+            status["ffmpeg"] = first[0].split(" Copyright")[0].replace("ffmpeg version ", "") if first else "found"
+        except (tools.ToolError, OSError) as exc:
+            problems.append(str(exc))
+        try:
+            import vapoursynth as vs
+
+            status["vapoursynth"] = f"R{vs.core.core_version.release_major}"
+            if not hasattr(vs.core, "bs"):
+                problems.append("The BestSource plugin for VapourSynth is missing. Run the setup script again.")
+        except Exception:  # ImportError, or a broken install
+            problems.append("VapourSynth is not installed. Run the setup script again (scripts/dev-setup).")
+        try:
+            status["tensorrt"] = engines.trt_version()
+            status["gpu"] = self._gpu_and_trt()[0]
+        except Exception as exc:
+            problems.append(str(exc) if isinstance(exc, engines.EngineError)
+                            else "TensorRT is not installed, so model layers cannot run. Run the setup script again.")
+        self._runtime = status
+        return status
+
+    def _gpu_and_trt(self) -> tuple[str, str]:
+        if self._gpu is None:
+            self._gpu = (engines.gpu_name(), engines.trt_version())
+        return self._gpu
+
+    def engine_path(self, model: Model, width: int, height: int, precision: str) -> Path | None:
+        stat = model.path.stat()
+        key = (str(model.path), stat.st_mtime)
+        if key not in self._hashes:
+            self._hashes[key] = models.file_hash(model.path)
+        gpu, trt = self._gpu_and_trt()
+        return engines.find(self.engine_cache(), engines.EngineKey(self._hashes[key], width, height, precision, gpu,
+                                                                   trt))
+
+    # ------------------------------------------------------------ models
+
+    def list_models(self) -> dict[str, Any]:
+        found, problems = models.list_models(self.models_folder())
+        return {"models": [m.to_dict() for m in found], "problems": problems, "folder": str(self.models_folder())}
+
+    def add_model(self, path: Path) -> dict[str, Any]:
+        model = models.add(self.models_folder(), path)
+        return {"added": model.to_dict(), **self.list_models()}
+
+    def new_recipe(self) -> dict[str, Any]:
+        values = self.settings()
+        try:
+            found = models.list_models(self.models_folder())[0]
+        except Exception:  # no onnx package yet: start without a model
+            found = []
+        return project.new_recipe(model=found[0].id if found else "",
+                                  encoder_profile=str(values.get("defaults.encoder_profile", "av1-10bit")))
+
+    # ------------------------------------------------------------ project
+
+    def open_last(self) -> None:
+        if self.settings().get("general.on_start") != "last":
+            return
+        last = self._state().get("last_folder")
+        if last and Path(last).is_dir():
+            try:
+                self.open_folder(Path(last))
+            except (OSError, tools.ToolError):
+                pass
+
+    def open_folder(self, folder: Path) -> dict[str, Any]:
+        # Number files after every file seen so far: queued jobs keep pointing at the right source.
+        start = max([self._last_id, *(int(s.id[1:]) for s in self.project.sources)]) + 1
+        self.project = project.open_folder(folder, self.tool("ffprobe"), self.new_recipe(), start)
+        self._last_id = max((int(s.id[1:]) for s in self.project.sources), default=start - 1)
+        self._save_state(last_folder=str(folder))
+        n = len(self.project.sources)
+        self.queue.log(f"Opened {folder.name}: {n} video{'s' if n != 1 else ''}.")
+        for s in self.project.sources:
+            if s.problem:
+                self.queue.log(s.problem, "warn")
+        return self.project.to_dict()
+
+    def add_files(self, files: list[Path]) -> dict[str, Any]:
+        before = len(self.project.sources)
+        if not self.project.name:
+            self.project.name = "Loose files"
+        project.add_files(self.project, files, self.tool("ffprobe"))
+        self._last_id = max([self._last_id, *(int(s.id[1:]) for s in self.project.sources)])
+        added = len(self.project.sources) - before
+        self.queue.log(f"Added {added} file{'s' if added != 1 else ''}.")
+        return self.project.to_dict()
+
+    # ------------------------------------------------------------ jobs
+
+    def _plans(self, source_ids: list[str], recipe: dict) -> list[tuple[project.SourceFile, pipeline.Plan]]:
+        ctx = self.context()
+        out = []
+        for sid in source_ids:
+            try:
+                src = self.project.find(sid)
+            except KeyError:
+                raise SessionError("That file is no longer in the project. Open the folder again.") from None
+            if src.info is None:
+                continue
+            out.append((src, pipeline.plan_job(src.path, src.info, recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
+                                               find_model=ctx.find_model, engine_path=self.engine_path)))
+        return out
+
+    def check(self, source_ids: list[str], recipe: dict) -> dict[str, Any]:
+        """What starting these jobs involves, for the window to confirm: problems, existing outputs, engines."""
+        runtime = self.runtime()
+        plans = self._plans(source_ids, recipe)
+        errors, warnings, existing, engines_needed = [], [], [], {}
+        busy = {j["source"] for j in self.queue.snapshot() if j["state"] in ("queued", "running")}
+        for src, plan in plans:
+            if src.id in busy:
+                errors.append({"file": src.path.name, "message": "Already in the queue."})
+                continue
+            errors += [{"file": src.path.name, "message": p.message} for p in plan.errors]
+            for p in plan.problems:
+                if p.level == "warn" and p.message not in warnings:
+                    warnings.append(p.message)
+            if plan.output.exists():
+                existing.append(plan.output.name)
+            for need in plan.engines:
+                engines_needed[(need.model.name, need.width, need.height)] = (
+                    f"{need.model.name} at {need.width}×{need.height}")
+        if plans and any(p.route == pipeline.ROUTE_VS for _, p in plans):
+            for problem in runtime["problems"]:
+                errors.insert(0, {"file": "", "message": problem})
+        return {"jobs": len(plans), "errors": errors, "warnings": warnings, "existing": existing,
+                "engines": list(engines_needed.values())}
+
+    def start(self, source_ids: list[str], recipe: dict, existing: str = "overwrite") -> dict[str, Any]:
+        """Queue jobs. Files with problems, or whose output exists when ``existing`` is "skip", are left out."""
+        if existing not in ("skip", "overwrite", "rename"):
+            raise SessionError("Choose skip, overwrite or rename for outputs that already exist.")
+        busy = {j["source"] for j in self.queue.snapshot() if j["state"] in ("queued", "running")}
+        queued, skipped = 0, []
+        for src, plan in self._plans(source_ids, recipe):
+            if src.id in busy:
+                continue
+            if plan.errors:
+                skipped.append(src.path.name)
+                self.queue.log(f"{src.path.name}: not queued. {plan.errors[0].message}", "warn")
+                continue
+            if plan.output.exists() and existing == "skip":
+                skipped.append(src.path.name)
+                self.queue.log(f"{src.path.name}: skipped, its output already exists.")
+                continue
+            depends = [self.queue.add_engine(need) for need in plan.engines]
+            self.queue.add_video(src.id, src.path, src.info, recipe, plan.route, depends, existing)
+            queued += 1
+        self.queue.changed()
+        return {"queued": queued, "skipped": skipped, "queue": self.queue.snapshot()}

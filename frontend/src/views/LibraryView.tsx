@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { Box, Clapperboard, Copy, Download, FileCode, Gauge, Globe, LayoutGrid, List, Pencil, Plus, RefreshCw, ScrollText, Trash2, Upload } from "lucide-react";
+import { Box, Clapperboard, Copy, Download, FileCode, FolderOpen, Gauge, Globe, LayoutGrid, List, Pencil, Plus, RefreshCw, ScrollText, Trash2, Upload } from "lucide-react";
 import { Eyebrow, Segmented, Tag } from "../components/controls";
 import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
 import { useNotify } from "../lib/notify";
+import type { ModelsInfo } from "../lib/types";
 
 type Tab = "recipes" | "filters" | "profiles" | "models";
 type View = "grid" | "list";
@@ -42,12 +43,6 @@ const PROFILES: Entry[] = [
   { name: "FFV1 · lossless", tag: "FFV1", description: "Lossless, very large. For intermediates and archives.", builtin: true },
 ];
 
-const MODELS: Entry[] = [
-  { name: "PLKSR Mini V2", tag: "2×", description: "PLKSR architecture · engine ready for 1920×1080 FP16", builtin: false },
-  { name: "Compact Anime Clean", tag: "2×", description: "SRVGGNetCompact · no engine yet", builtin: true },
-  { name: "SPAN General", tag: "4×", description: "SPAN · no engine yet", builtin: true },
-];
-
 const KIND: Record<Tab, { one: string; icon: ReactNode; milestone: string; banner: string }> = {
   recipes: {
     one: "recipe",
@@ -73,7 +68,7 @@ const KIND: Record<Tab, { one: string; icon: ReactNode; milestone: string; banne
     icon: <Box size={22} />,
     milestone: "milestone 5",
     banner:
-      "AI models for upscaling. Only needed if you upscale. Double-click one for its details, engines and benchmark. Model packages, conversion and the catalog arrive in milestone 5.",
+      "AI models for upscaling: .onnx files in your models folder. Add one with New model or by dropping it into the folder. Model details, conversion from .pth and the catalog arrive in milestone 5.",
   },
 };
 
@@ -82,7 +77,17 @@ let lastTab: Tab = "recipes";
 let lastView: View = "grid";
 
 /** Library section: recipes, VS filters and encoder profiles. */
-export function LibraryView({ recipes }: { recipes: string[] }) {
+export function LibraryView({
+  recipes,
+  models,
+  onAddModel,
+  onOpenModels,
+}: {
+  recipes: string[];
+  models: ModelsInfo;
+  onAddModel: () => void;
+  onOpenModels: () => void;
+}) {
   const { notWired } = useNotify();
   const { openMenu } = useMenu();
   const [tab, setTabState] = useState<Tab>(lastTab);
@@ -94,7 +99,12 @@ export function LibraryView({ recipes }: { recipes: string[] }) {
     recipes: recipes.map((r) => ({ name: r, tag: "STARTER", description: RECIPE_TEXT[r] ?? "", builtin: true })),
     filters: FILTERS,
     profiles: PROFILES,
-    models: MODELS,
+    models: models.models.map((m) => ({
+      name: m.name,
+      tag: `${m.scale}×`,
+      description: `${m.file} · ${m.precision.toUpperCase()}${m.islands ? ` · ${m.islands} kept in 32-bit` : ""}`,
+      builtin: false,
+    })),
   };
   const kind = KIND[tab];
   const items = entries[tab];
@@ -104,7 +114,8 @@ export function LibraryView({ recipes }: { recipes: string[] }) {
     { heading: e.name },
     ...(tab === "models"
       ? [
-          { label: "Build engine", icon: <RefreshCw size={14} />, onSelect: () => notWired("Build an engine", "milestone 1") },
+          { label: "Open models folder", icon: <FolderOpen size={14} />, onSelect: onOpenModels },
+          { label: "Build engine", icon: <RefreshCw size={14} />, onSelect: () => notWired("Building an engine by hand", "milestone 5. Engines are built automatically the first time a job needs one") },
           { label: "Benchmark", icon: <Gauge size={14} />, onSelect: () => notWired("Benchmark a model", "milestone 5") },
           { separator: true } as MenuItem,
         ]
@@ -145,9 +156,14 @@ export function LibraryView({ recipes }: { recipes: string[] }) {
             <div className="msg msg-info">{kind.banner}</div>
             <span className="grow" />
             {tab === "models" && (
-              <button className="btn small" onClick={() => notWired("Model catalog", "milestone 5")}>
-                <Globe size={13} /> Catalog
-              </button>
+              <>
+                <button className="btn small" onClick={onOpenModels}>
+                  <FolderOpen size={13} /> Open folder
+                </button>
+                <button className="btn small" onClick={() => notWired("Model catalog", "milestone 5")}>
+                  <Globe size={13} /> Catalog
+                </button>
+              </>
             )}
             <button className="btn small" onClick={() => notWired(`Import a ${kind.one}`, kind.milestone)}>
               <Download size={13} /> Import
@@ -163,11 +179,11 @@ export function LibraryView({ recipes }: { recipes: string[] }) {
           </div>
 
           <div className={view === "grid" ? "lib-grid" : "lib-rows"}>
-            <button className="lib-item lib-new" onClick={() => notWired(`New ${kind.one}`, kind.milestone)}>
+            <button className="lib-item lib-new" onClick={() => (tab === "models" ? onAddModel() : notWired(`New ${kind.one}`, kind.milestone))}>
               <span className="lib-icon">
                 <Plus size={22} />
               </span>
-              <span className="lib-name">New {kind.one}</span>
+              <span className="lib-name">{tab === "models" ? "Add a model" : `New ${kind.one}`}</span>
             </button>
             {items.map((e) => (
               <div

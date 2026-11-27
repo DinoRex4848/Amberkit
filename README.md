@@ -55,7 +55,7 @@ Any part can be switched off. Amberkit picks the lightest way to do the job: an 
 
 ## Development
 
-Milestone 0, the app shell, is underway: the window, both colour themes, the Work view with placeholder data, and a Settings panel where Appearance already works.
+Milestone 0, the app shell, is done. Milestone 1, the first working path, is being tested: open a folder, choose an ONNX model, and run a model upscale with Recover Detail and an encode from a live queue. Engines are built on your machine the first time a model is used. Needs an NVIDIA GPU and FFmpeg; see the setup guide.
 
 - [Development setup](docs/developer/setup.md) for Linux and Windows. In short, run `scripts/dev-setup.sh` and then `scripts/run.sh`.
 - [Architecture overview](docs/developer/architecture.md)

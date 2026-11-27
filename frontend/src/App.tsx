@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CircleAlert, Unplug } from "lucide-react";
 import { SettingsPanel } from "./components/SettingsPanel";
+import { StartDialog, type ExistingAnswer } from "./components/StartDialog";
 import type { SourceSelection } from "./components/SourcesPanel";
 import { TopBar, type Section } from "./components/TopBar";
 import type { CompareMode } from "./components/PreviewStage";
@@ -9,12 +10,12 @@ import { applyAppearance } from "./lib/appearance";
 import { useNotify } from "./lib/notify";
 import { ProgressProvider } from "./lib/progress";
 import { findShortcut, isControl, isTyping } from "./lib/shortcuts";
-import type { Bootstrap, Project, Theme, Values } from "./lib/types";
+import type { Bootstrap, LogLine, ModelsInfo, Project, QueueItem, Recipe, RuntimeStatus, StartCheck, Theme, Values } from "./lib/types";
 import { LibraryView } from "./views/LibraryView";
 import { WorkView } from "./views/WorkView";
 
 /** Shortcuts that already do something in milestone 0. */
-const WIRED_SHORTCUTS = new Set(["section_work", "section_library", "settings", "open_folder", "start_queue", "toggle_sources", "zoom_in", "zoom_out", "zoom_reset"]);
+const WIRED_SHORTCUTS = new Set(["section_work", "section_library", "settings", "open_folder", "start_queue", "toggle_sources", "zoom_in", "zoom_out", "zoom_reset", "rescan"]);
 
 /** Keys a focused button, switch or slider uses itself; other plain keys still reach shortcuts. */
 const CONTROL_KEYS = new Set([" ", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
@@ -24,7 +25,6 @@ const VIEW_SHORTCUTS = new Set(["zoom_in", "zoom_out", "zoom_reset"]);
 
 /** When each unwired shortcut's feature arrives, for the "not wired" message. */
 const SHORTCUT_MILESTONE: Record<string, string> = {
-  rescan: "milestone 1",
   save_recipe: "milestone 2",
   undo: "milestone 2",
   redo: "milestone 2",
@@ -52,6 +52,11 @@ export function App() {
   const [settingsCategory, setSettingsCategory] = useState("general");
   const [selection, setSelection] = useState<SourceSelection>({ ids: [], focus: "", anchor: "" });
   const [connected, setConnected] = useState(true);
+  const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [log, setLog] = useState<LogLine[]>([]);
+  const [models, setModels] = useState<ModelsInfo>({ models: [], problems: [], folder: "" });
+  const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
+  const [startCheck, setStartCheck] = useState<{ check: StartCheck; ids: string[]; recipe: Recipe; ask: { lose: boolean; existing: boolean; engines: boolean }; existing: ExistingAnswer } | null>(null);
   const everConnected = useRef(false);
 
   useEffect(() => {
@@ -62,8 +67,12 @@ export function App() {
         setValues(b.settings.values);
         setThemes(b.themes.themes);
         setProjectState(b.project);
+        setQueue(b.queue);
+        setLog(b.log);
+        setModels(b.models);
         const first = b.project.preview.source;
-        setSelection({ ids: [first], focus: first, anchor: first });
+        setSelection({ ids: first ? [first] : [], focus: first, anchor: first });
+        api.runtime().then(setRuntime).catch(() => undefined);
         // One toast for all of them: separate toasts would push each other off screen.
         const problems = [...b.settings.problems, ...b.themes.problems];
         if (problems.length === 1) notify.push("warn", "Settings problem", problems[0]);
@@ -93,6 +102,7 @@ export function App() {
     if (open) everConnected.current = true;
     setConnected(open);
   }, []);
+  const onLog = useCallback((line: LogLine) => setLog((l) => [...l.slice(-999), line]), []);
 
   // No browser menu on right-click (it shows in browser mode). Our own menus open
   // where they make sense; text boxes keep the normal copy and paste menu.
@@ -161,10 +171,52 @@ export function App() {
     [notify],
   );
 
+  const showProject = useCallback((p: Project, lines: LogLine[]) => {
+    setProjectState(p);
+    setLog(lines);
+    const first = p.sources[0]?.id ?? "";
+    setSelection({ ids: first ? [first] : [], focus: first, anchor: first });
+  }, []);
+
+  const openPath = useCallback(
+    (path: string) =>
+      api
+        .openProject(path)
+        .then((r) => showProject(r.project, r.log))
+        .catch((e: ApiError) => notify.push("danger", "Could not open that folder", e.message)),
+    [showProject, notify],
+  );
+
   const openFolder = useCallback(async () => {
     const path = await pickFolder("Open a folder of videos", String(values["general.working_folder"] ?? ""));
-    if (path) notify.notWired(`Reading ${path}`, "milestone 1. The example project stays for now");
-  }, [pickFolder, values, notify]);
+    if (path) await openPath(path);
+  }, [pickFolder, values, openPath]);
+
+  const addFiles = useCallback(async () => {
+    try {
+      const { paths } = await api.pickFiles("Add videos", "videos", String(values["general.working_folder"] ?? ""));
+      if (!paths.length) return;
+      const r = await api.addFiles(paths);
+      setProjectState(r.project);
+      setLog(r.log);
+    } catch (e) {
+      notify.push("danger", "Could not add those files", (e as ApiError).message);
+    }
+  }, [values, notify]);
+
+  const addModel = useCallback(async (): Promise<string | null> => {
+    try {
+      const { paths } = await api.pickFiles("Add a model (.onnx)", "models");
+      if (!paths.length) return null;
+      const r = await api.addModel(paths[0]);
+      setModels(r);
+      notify.push("ok", `Added the model “${r.added.name}”`, `${r.added.scale}× · ${r.added.precision}. Its engine is built the first time a job uses it.`);
+      return r.added.id;
+    } catch (e) {
+      notify.push("danger", "Could not add that model", (e as ApiError).message);
+      return null;
+    }
+  }, [notify]);
 
   const openThemes = useCallback(() => {
     api
@@ -190,8 +242,115 @@ export function App() {
       .catch((e: ApiError) => notify.push("danger", "Could not create a theme", e.message));
   }, [values, changeSetting, notify, openThemes]);
 
-  const jobs = project ? project.sources.filter((s) => s.ticked && s.status !== "done").length : 0;
-  const start = useCallback(() => notify.notWired("Start queue", "milestone 1"), [notify]);
+  // A source's status comes from its latest job in the queue.
+  const shown = useMemo(() => {
+    if (!project) return null;
+    const latest: Record<string, QueueItem> = {};
+    for (const q of queue) if (q.source) latest[q.source] = q;
+    return {
+      ...project,
+      queue,
+      log,
+      sources: project.sources.map((s) => {
+        const q = latest[s.id];
+        if (!q || q.state === "cancelled") return s;
+        return { ...s, status: q.state, progress: q.progress };
+      }),
+    };
+  }, [project, queue, log]);
+
+  const startable = useMemo(
+    () => (shown ? shown.sources.filter((s) => s.ticked && !["done", "running", "queued"].includes(s.status) && s.size?.[0]) : []),
+    [shown],
+  );
+  const jobs = startable.length;
+
+  const runStart = useCallback(
+    (ids: string[], recipe: Recipe, existing: ExistingAnswer) =>
+      api
+        .start(ids, recipe, existing)
+        .then((r) => {
+          // The queue itself arrives over the event connection, which is always newest; a reply
+          // can be older than an event that overtook it.
+          if (r.skipped.length) notify.push("info", `${r.skipped.length} file${r.skipped.length === 1 ? "" : "s"} left out`, "The log says why.");
+        })
+        .catch((e: ApiError) => notify.push("danger", "Could not start", e.message)),
+    [notify],
+  );
+
+  const start = useCallback(async () => {
+    if (!shown) return;
+    if (!startable.length) {
+      notify.push("info", "Nothing to start", shown.sources.length ? "Tick the files to process. Files already done or in the queue are left as they are." : "Open a folder of videos first.");
+      return;
+    }
+    const group = shown.groups[0];
+    const ids = startable.filter((s) => s.group === group.id).map((s) => s.id);
+    try {
+      const check = await api.checkStart(ids, group.recipe);
+      const fatal = check.errors.filter((e) => !e.file);
+      if (fatal.length || check.errors.length >= check.jobs) {
+        notify.push("danger", "Cannot start", (fatal.length ? fatal : check.errors).map((e) => (e.file ? `${e.file}: ${e.message}` : e.message)).join("\n"));
+        return;
+      }
+      // Standing answers from Settings (rule 16): Defaults first, then a remembered prompt answer.
+      const standing = String(values["defaults.existing_output"] ?? "ask");
+      const remembered = String(values["prompts.output_exists"] ?? "ask");
+      const existing = (standing !== "ask" ? standing : remembered !== "ask" ? remembered : "") as ExistingAnswer | "";
+      const ask = {
+        lose: values["prompts.would_lose"] !== "continue",
+        existing: !existing,
+        engines: values["prompts.engine_build"] !== "build",
+      };
+      const needed =
+        check.errors.length > 0 ||
+        (ask.lose && check.warnings.length > 0) ||
+        (ask.existing && check.existing.length > 0) ||
+        (ask.engines && check.engines.length > 0);
+      if (needed) setStartCheck({ check, ids, recipe: group.recipe, ask, existing: existing || "skip" });
+      else await runStart(ids, group.recipe, existing || "overwrite");
+    } catch (e) {
+      notify.push("danger", "Could not start", (e as ApiError).message);
+    }
+  }, [shown, startable, values, notify, runStart]);
+
+  const confirmStart = useCallback(
+    (answer: ExistingAnswer, remember: boolean) => {
+      if (!startCheck) return;
+      const { check, ask, ids, recipe } = startCheck;
+      const existing = ask.existing ? answer : startCheck.existing;
+      setStartCheck(null);
+      if (remember) {
+        if (ask.lose && check.warnings.length) changeSetting("prompts.would_lose", "continue");
+        if (ask.existing && check.existing.length) changeSetting("prompts.output_exists", answer);
+        if (ask.engines && check.engines.length) changeSetting("prompts.engine_build", "build");
+      }
+      void runStart(ids, recipe, existing);
+    },
+    [startCheck, runStart, changeSetting],
+  );
+
+  // F5: read the open folder again, picking up new and changed files.
+  const rescan = useCallback(() => {
+    if (project?.path) void openPath(project.path);
+    else notify.push("info", "No folder to rescan", "Rescan reads an opened folder again. Loose files are not rescanned.");
+  }, [project, openPath, notify]);
+
+  const jobAction = useCallback(
+    (action: "cancel" | "remove" | "clear" | "show", job?: QueueItem) => {
+      const done = () => undefined; // the change arrives over the event connection
+      const fail = (e: ApiError) => notify.push("danger", "Could not do that", e.message);
+      if (action === "cancel" && job) api.cancelJob(job.id).then(done).catch(fail);
+      else if (action === "remove" && job) api.removeJob(job.id).then(done).catch(fail);
+      else if (action === "clear") api.clearFinished().then(done).catch(fail);
+      else if (action === "show" && job?.output)
+        api
+          .showFile(job.output)
+          .then((r) => !r.opened && notify.push("info", "The output is in", r.path))
+          .catch(fail);
+    },
+    [notify],
+  );
 
   // Keyboard shortcuts, read from shortcuts.toml.
   const shortcuts = boot?.schema.shortcuts;
@@ -212,7 +371,8 @@ export function App() {
       else if (sc.id === "section_work") setSection("work");
       else if (sc.id === "section_library") setSection("library");
       else if (sc.id === "open_folder") void openFolder();
-      else if (sc.id === "start_queue") start();
+      else if (sc.id === "start_queue") void start();
+      else if (sc.id === "rescan") rescan();
       else if (VIEW_SHORTCUTS.has(sc.id)) window.dispatchEvent(new CustomEvent("amberkit:shortcut", { detail: sc.id }));
       else if (sc.id === "toggle_sources" && section === "work" && project) {
         const chosen = project.sources.filter((s) => selection.ids.includes(s.id));
@@ -222,7 +382,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [shortcuts, settingsOpen, openFolder, start, notify, section, project, selection, tick]);
+  }, [shortcuts, settingsOpen, openFolder, start, rescan, notify, section, project, selection, tick]);
 
   const defaultCompare = useMemo(() => (values["preview.compare_mode"] as CompareMode) ?? "split", [values]);
 
@@ -235,10 +395,10 @@ export function App() {
       </div>
     );
   }
-  if (!boot || !project) return null;
+  if (!boot || !shown) return null;
 
   return (
-    <ProgressProvider enabled onConnection={onConnection}>
+    <ProgressProvider enabled onConnection={onConnection} onQueue={setQueue} onLog={onLog}>
     <div className="app">
       <TopBar section={section} onSection={setSection} onOpenFolder={openFolder} onSettings={() => setSettingsOpen(true)} onStart={start} jobs={jobs} />
       {!connected && everConnected.current && (
@@ -249,10 +409,16 @@ export function App() {
       <main className="main">
         {section === "work" && (
           <WorkView
-            project={project}
+            project={shown}
             setProject={setProject}
             defaultCompare={defaultCompare}
-            onAddSources={openFolder}
+            onOpenFolder={openFolder}
+            onAddFiles={addFiles}
+            models={models}
+            onAddModel={addModel}
+            runtime={runtime}
+            onJob={jobAction}
+            showCommands={values["advanced.show_commands"] === true}
             selection={selection}
             onSelection={setSelection}
             onTick={tick}
@@ -262,9 +428,12 @@ export function App() {
           />
         )}
         {section === "library" && (
-          <LibraryView recipes={project.recipes} />
+          <LibraryView recipes={shown.recipes} models={models} onAddModel={addModel} onOpenModels={() => api.reveal("models").then((r) => !r.opened && notify.push("info", "Your models folder", r.path)).catch(() => undefined)} />
         )}
       </main>
+      {startCheck && (
+        <StartDialog check={startCheck.check} ask={startCheck.ask} onStart={confirmStart} onClose={() => setStartCheck(null)} />
+      )}
       {settingsOpen && (
         <SettingsPanel
           schema={boot.schema}

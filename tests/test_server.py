@@ -38,8 +38,8 @@ def test_bootstrap(client):
     assert data["themes"]["themes"][0]["id"] == "amber"
     assert data["settings"]["values"]["appearance.theme"] == "amber"
     assert data["shell"]["native"] is False
-    assert len(data["project"]["sources"]) == 8
-    assert {s["layout"] for s in data["project"]["sources"]} == {l["id"] for l in data["project"]["layouts"]}
+    assert data["project"]["sources"] == []  # nothing open yet
+    assert data["queue"] == [] and data["models"]["models"] == []
 
 
 def test_settings_roundtrip(client):
@@ -114,3 +114,42 @@ def test_encode_endpoints(client):
     r = client.post("/api/encode/check", json={"args": "-c:v libx265 -c:a aac"}, headers=HDR)
     assert r.json()["ok"] is False and r.json()["problems"][0]["token"] == "-c:a"
     assert client.get("/api/bootstrap", headers=HDR).json()["encoders"][0]["id"] == "av1"
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="needs FFmpeg")
+def test_encode_job_end_to_end(tmp_path):
+    """Open a folder, check, start a job without layers, and get a verified output."""
+    import shutil
+    import subprocess
+    import time
+
+    videos = tmp_path / "videos"
+    videos.mkdir()
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=24:duration=2",
+                    "-f", "lavfi", "-i", "sine=duration=2", "-c:v", "ffv1", "-c:a", "flac", "-shortest",
+                    str(videos / "Clip 1.mkv")], check=True)
+    c = TestClient(create_app(TOKEN, web_dir=tmp_path / "noweb"), base_url="http://127.0.0.1:1")
+    proj = c.post("/api/project/open", json={"folder": str(videos)}, headers=HDR).json()["project"]
+    assert [s["name"] for s in proj["sources"]] == ["Clip 1.mkv"]
+    recipe = proj["groups"][0]["recipe"]
+    recipe["video"]["enabled"] = False
+    recipe["encode"]["simple"] = {**recipe["encode"]["simple"], "encoder": "ffv1", "depth": 8}
+    body = {"sources": ["s1"], "recipe": recipe}
+    check = c.post("/api/queue/check", json=body, headers=HDR).json()
+    assert check["errors"] == [] and check["existing"] == [] and check["engines"] == []
+    started = c.post("/api/queue/start", json=body, headers=HDR).json()
+    assert started["queued"] == 1
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        job = c.get("/api/bootstrap", headers=HDR).json()["queue"][0]
+        if job["state"] not in ("queued", "running"):
+            break
+        time.sleep(0.2)
+    assert job["state"] == "done", (job, c.get(f"/api/queue/{job['id']}", headers=HDR).json()["log"])
+    out = videos / "Amberkit" / "Clip 1.mkv"
+    assert out.is_file() and not (videos / "Amberkit" / "Clip 1.partial.mkv").exists()
+    details = c.get(f"/api/queue/{job['id']}", headers=HDR).json()
+    assert "ffv1" in details["commands"]
+    # Starting again finds the existing output.
+    assert c.post("/api/queue/check", json=body, headers=HDR).json()["existing"] == ["Clip 1.mkv"]
+    shutil.rmtree(videos)

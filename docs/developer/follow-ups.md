@@ -43,6 +43,32 @@ Until then, the interface no longer says the arguments "are all video options". 
 
 The Keep HDR switch remembers its state, but `simple_args` does not write any colour arguments yet. Using the switch shows a "not wired" message, and the recipe card no longer says "HDR kept". Wiring it means carrying `-color_primaries`, `-color_trc`, `-colorspace`, mastering display and content light level metadata (and the encoder-specific spellings such as `-x265-params hdr10=1:…` and the SVT-AV1 equivalents) from the probed source. HDR10+ and Dolby Vision dynamic metadata need their own handling (rule 8: never drop them silently).
 
+## Milestone 1 checks to finish
+
+### Compare with the current upscaler
+
+The plan asks milestone 1 to prove the new pipeline against the current upscaler. Speed is checked: the engine is the bottleneck, and the pipeline keeps 92% of its speed (see the decision in the [architecture overview](architecture.md)). Still to do with real episodes: encode the same file with both, at the same settings, and compare the pictures (and PSNR/SSIM between the two outputs). They should match apart from Recover Detail, which the old upscaler does not have (set it to 0 for the comparison).
+
+### One HDR clip through a model
+
+Run one HDR10 clip through a model and look at the result: highlights, banding, and whether the colour tags make players show it correctly. Record the result per model when model manifests arrive (milestone 5).
+
+### Variable frame rate sources
+
+Frames go to FFmpeg as Y4M, which has one frame rate. A variable-frame-rate source (some web and phone recordings) would drift out of sync with its audio. Before release: detect VFR in the probe and warn, or pass the source timestamps to the muxer (an MKV timestamps file through mkvmerge).
+
+### Not wired in milestone 1
+
+- **Jobs at once** (Settings > Queue & performance) is fixed at one job. Two GPU jobs at once rarely helps; an engine build next to an encode could.
+- **Pause** and **Run again** on queue items, and reordering the queue.
+- **Keep** ticks in Tracks & names: every track is carried across until milestone 4.
+- **MP4** output and **video only**: outputs are MKV with all tracks.
+- The project is not saved beside the videos yet (milestone 2, with recipes). Reopening the folder starts from the default recipe.
+
+### Windows
+
+Run a model job on Windows: the TensorRT and CUDA wheels, BestSource, FFmpeg found from `PATH`, the process-tree cancel (`taskkill`), and paths with spaces and non-ASCII characters.
+
 ## Interface
 
 ### Check the frontend with a real season (milestone 1)

@@ -52,6 +52,8 @@ def main(argv: list[str] | None = None) -> int:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            server.server.config.app.state.session.queue.stop()
         return 0
 
     from .shell.window import run
