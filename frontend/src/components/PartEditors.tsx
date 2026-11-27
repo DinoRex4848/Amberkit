@@ -143,8 +143,8 @@ export function OutputEditor({ recipe, onFolder }: { recipe: Recipe; onFolder: (
       </div>
       <div className="editor-body">
         <Banner text="Outputs are written as .partial, checked, then renamed into place. The source is never changed. MP4 and video-only output arrive in milestone 2." />
-        <section className="surface narrow">
-          <div className="form-row">
+        <section className="surface">
+          <div className="form-row padded">
             <label>
               Folder
               <span className="help">

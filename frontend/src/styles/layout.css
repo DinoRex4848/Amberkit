@@ -826,3 +826,7 @@
 .activity-name {
   font-weight: 500;
 }
+/* A form row inside a surface: lines up with the facts below it. */
+.form-row.padded {
+  padding: 11px 14px;
+}
