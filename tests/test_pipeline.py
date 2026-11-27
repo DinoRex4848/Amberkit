@@ -106,3 +106,13 @@ def test_rgb_source_becomes_bt709_yuv():
     assert "matrix_in_s" not in p.script.split("# Model")[1].split("\n")[2]
     assert p.ffmpeg[p.ffmpeg.index("-colorspace") + 1] == "bt709"
     assert p.ffmpeg[p.ffmpeg.index("-color_range") + 1] == "tv"
+
+
+def test_audio_and_subtitles_come_from_their_own_inputs():
+    """Seeking keeps working only if audio is muxed close to its video (see pipeline._source_inputs)."""
+    for recipe in (project.new_recipe(model="m"), {**project.new_recipe(model="m"), "video": {"enabled": False}}):
+        cmd = plan(recipe).ffmpeg
+        assert cmd.count("/videos/E01.mkv") == 2 + (cmd.count("-progress") == 1)
+        assert cmd[cmd.index("-max_interleave_delta") + 1] == "1000000"
+        assert "1:a?" in cmd and "2:s?" in cmd and "2:t?" in cmd
+        assert cmd[cmd.index("-fflags") + 1] == "+genpts"

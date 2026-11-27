@@ -85,6 +85,41 @@ class MediaInfo:
         return tuple((t.kind, t.lang, t.fmt, t.title) for t in self.tracks) + (self.attachments > 0, self.chapters > 0)
 
 
+def audio_lead(path: Path, ffprobe: Path) -> float:
+    """How far, in seconds, audio runs ahead of video at worst, reading the file in order.
+
+    A well-made file keeps audio within a second or so of its video. A file with
+    audio written far ahead seeks badly: the audio goes silent after a jump.
+    """
+    streams = tools.run([ffprobe, "-v", "error", "-show_entries", "stream=index,codec_type", "-of", "csv=p=0", path],
+                        timeout=60).stdout.split()
+    kind = {}
+    for line in streams:
+        index, _, codec_type = line.partition(",")
+        if index.isdigit():
+            kind[index] = codec_type
+    result = tools.run([ffprobe, "-v", "error", "-show_entries", "packet=stream_index,dts_time", "-of", "csv=p=0",
+                        path], timeout=600)
+    video = audio = None
+    worst = 0.0
+    for line in result.stdout.splitlines():
+        index, _, time = line.partition(",")
+        k = kind.get(index)
+        try:
+            t = float(time)
+        except ValueError:
+            continue
+        if k == "video":
+            video = t
+        elif k == "audio":
+            audio = t
+        else:
+            continue
+        if video is not None and audio is not None:
+            worst = max(worst, audio - video)
+    return worst
+
+
 def _fraction(text: str | None) -> Fraction:
     try:
         value = Fraction(text or "0")

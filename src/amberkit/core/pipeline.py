@@ -149,11 +149,32 @@ def _colour_tags(info: MediaInfo, video_args: list[str]) -> list[str]:
     return tags
 
 
-def _carry_streams(source_input: int) -> list[str]:
+#: The muxer may let one stream run at most this far ahead of another (microseconds).
+INTERLEAVE_DELTA = "1000000"
+
+
+def _source_inputs(source: Path) -> list[str]:
+    """The source opened twice more: once for audio, once for subtitles, fonts and chapters.
+
+    Two things keep audio next to its video in the file, so seeking works:
+
+    * Separate inputs. Read from one input, a long gap between subtitles holds the
+      audio back, then it all arrives at once.
+    * ``-max_interleave_delta 1s`` (see ``INTERLEAVE_DELTA``). By default FFmpeg lets
+      copied audio run up to 10 seconds ahead of video that arrives slowly (from a
+      model, or a slow encoder). A player that seeks to a keyframe then finds that
+      moment's audio already passed, and stays silent until it catches up.
+
+    This is what Dino Compile's compile step does, which is known to give files
+    that seek correctly. ``+genpts`` regenerates audio timestamps the source lacks.
+    """
+    return ["-fflags", "+genpts", "-i", str(source), "-i", str(source)]
+
+
+def _carry_streams(audio: int, other: int) -> list[str]:
     """Everything but the video, carried across unchanged (Tracks & names arrives in milestone 4)."""
-    i = source_input
-    return ["-map", f"{i}:a?", "-map", f"{i}:s?", "-map", f"{i}:t?", "-map_chapters", str(i),
-            "-map_metadata", str(i), "-c:a", "copy", "-c:s", "copy", "-c:t", "copy"]
+    return ["-map", f"{audio}:a?", "-map", f"{other}:s?", "-map", f"{other}:t?", "-map_chapters", str(other),
+            "-map_metadata", str(other), "-c:a", "copy", "-c:s", "copy", "-c:t", "copy"]
 
 
 def plan_job(
@@ -186,7 +207,7 @@ def plan_job(
 
     head = [str(ffmpeg), "-hide_banner", "-nostdin", "-loglevel", "warning", "-y"]
     tail = [*_colour_tags(info, video_args)] if encode_on else []
-    tail += ["-f", "matroska", str(plan.partial)]
+    tail += ["-max_interleave_delta", INTERLEAVE_DELTA, "-f", "matroska", str(plan.partial)]
 
     if info.hdr:
         problems.append(Problem("warn", f"{source.name} is {info.hdr}. Its colour tags are kept, but the mastering "
@@ -198,8 +219,8 @@ def plan_job(
 
     if not layers:
         plan.route = ROUTE_FFMPEG if encode_on else ROUTE_REMUX
-        plan.ffmpeg = [*head, "-progress", "pipe:1", "-i", str(source), "-map", "0:v:0", *_carry_streams(0),
-                       *video_args, *tail]
+        plan.ffmpeg = [*head, "-progress", "pipe:1", "-i", str(source), *_source_inputs(source), "-map", "0:v:0",
+                       *_carry_streams(1, 2), *video_args, *tail]
         return plan
 
     plan.route = ROUTE_VS
@@ -285,6 +306,6 @@ def plan_job(
     lines += ["", "# To the encoder", f"clip = core.resize.Bicubic(clip, format={out_fmt}, range_s={rng!r}, "
               "dither_type='error_diffusion')", "clip.set_output()", ""]
     plan.script = "\n".join(lines)
-    plan.ffmpeg = [*head, "-f", "yuv4mpegpipe", "-i", "-", "-i", str(source), "-map", "0:v:0", *_carry_streams(1),
-                   *video_args, *tail]
+    plan.ffmpeg = [*head, "-f", "yuv4mpegpipe", "-i", "-", *_source_inputs(source), "-map", "0:v:0",
+                   *_carry_streams(1, 2), *video_args, *tail]
     return plan

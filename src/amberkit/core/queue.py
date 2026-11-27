@@ -24,9 +24,11 @@ from typing import Any, Callable
 
 from . import pipeline, tools
 from .pipeline import EngineNeed, Plan
-from .probe import MediaInfo, ProbeError, probe
+from .probe import MediaInfo, ProbeError, audio_lead, probe
 
 ACTIVE = {"queued", "running"}
+#: Audio stored further ahead of its video than this makes seeking go silent (seconds).
+AUDIO_LEAD_LIMIT = 3.0
 LOG_LIMIT = 2000
 
 
@@ -365,6 +367,11 @@ class Queue:
             return str(exc)
         if source.duration and abs(out.duration - source.duration) > max(1.0, source.duration * 0.01):
             return f"it is {out.duration_text} long, the source is {source.duration_text}"
+        if any(t.kind == "Audio" for t in out.tracks):
+            lead = audio_lead(path, ffprobe)
+            if lead > AUDIO_LEAD_LIMIT:
+                return (f"its audio is stored up to {lead:.0f} seconds ahead of the video, so the sound would cut out "
+                        "after seeking")
         return ""
 
     def _spawn(self, job: Job, spec: dict) -> bool:

@@ -48,10 +48,21 @@ The script is a plain `.vpy` file. The **Report** tab shows it, with the FFmpeg 
 
 HDR files keep their colour tags (PQ or HLG, BT.2020), but in milestone 1 the mastering-display and light-level metadata is not passed to the encoder yet, and Dolby Vision and HDR10+ dynamic metadata is dropped. Amberkit says so before the job starts (rule 8). Running a model on an HDR picture is experimental: models are trained on standard-range pictures.
 
+## Keeping audio next to its video
+
+A video file stores its streams interleaved: a moment's audio sits near that moment's picture. Players seek by jumping to a video keyframe and reading on from there. If the audio was written far ahead of its video, the audio for that moment has already gone by, and the sound cuts out after every jump until it catches up, or for good.
+
+This happens easily when the picture arrives slowly (from a model at 13 fps, or a slow encoder) while the audio is copied straight from the source: by default FFmpeg lets copied audio run up to 10 seconds ahead. So every job:
+
+- reads the source three times, as separate inputs: once for the picture, once for audio (with timestamps regenerated), once for subtitles, fonts and chapters, so a long gap between subtitles cannot hold the audio back;
+- tells FFmpeg to keep streams within one second of each other (`-max_interleave_delta 1000000`).
+
+This is the method Dino Compile's compile step uses, which is known to give files that seek correctly. As a check, every output is read through before it is saved: if its audio is stored more than 3 seconds ahead of the video, the job fails with that reason and the file is kept as `.partial` instead of being saved.
+
 ## Outputs
 
 - By default, outputs go in a folder called `Amberkit` beside each source, named like the source. The recipe's **Output** part, and Settings > General > Default output folder, change the folder; Settings > Defaults > Output naming pattern changes the name.
-- Everything is written as `.partial` first. When FFmpeg finishes, Amberkit checks the file can be read and that its length matches the source, then renames it into place. A file that fails the check is kept as `.partial` so you can look at it; the source is never touched (rule 9).
+- Everything is written as `.partial` first. When FFmpeg finishes, Amberkit checks the file can be read, that its length matches the source, and that its audio is stored close to its video (above), then renames it into place. A file that fails the check is kept as `.partial` so you can look at it; the source is never touched (rule 9).
 - If the output already exists, Amberkit asks whether to skip the job, replace the file, or keep both (the new file gets ` (2)` in its name). Settings > Defaults > When an output already exists, or the remembered answer in Settings > Prompts, answers it for you.
 
 ## Tracks
