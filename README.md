@@ -1,0 +1,58 @@
+# Amberkit
+
+**An open-source media toolkit for Linux and Windows.** Amberkit upscales video with AI models, applies VapourSynth filters, re-encodes, remuxes and fixes metadata, on single files or whole season folders. Each step works alone or chained with the others.
+
+> **Status: early development.** Planning is done; the code is just getting started. Nothing is usable yet.
+
+## What it does
+
+- **AI upscaling** with TensorRT through vs-mlrt, including Recover Detail. Models are plain ONNX files; engines are built and cached on your machine automatically.
+- **VapourSynth filters** such as denoise, deband, sharpen, resize and deinterlace. You can also write your own scripts in the app and save them as reusable filters.
+- **Re-encoding** with FFmpeg, including HDR10 support.
+- **Remuxing and metadata.** Choose which audio, subtitle, font and chapter tracks to keep, and set track names, titles and filenames across a whole season at once.
+- **Batch everything.** Open a folder, tick the files, pick a recipe and queue it.
+
+## How it works: recipes
+
+Every job is a source file plus a **recipe** with four parts, always in this order:
+
+| Part | What it holds |
+| --- | --- |
+| **Video layers** | A stack of filters, models and custom scripts, in any order you like |
+| **Encode** | Codec, quality, bit depth, or raw FFmpeg arguments |
+| **Tracks & names** | Which tracks to keep, their order, flags and names |
+| **Output** | Container and destination |
+
+Any part can be switched off. Amberkit picks the lightest way to do the job: an in-place metadata edit before a remux, a remux before a re-encode, and FFmpeg alone before VapourSynth.
+
+## Principles
+
+- **Sources are never modified.** Outputs are written alongside the source, checked, and only then put in place.
+- **Nothing is lost silently.** If a job would drop HDR, a track or chapters, Amberkit tells you before it starts.
+- **Reproducible.** You can always see the exact VapourSynth script and commands a job will run.
+- **It just works.** The app installs and manages its own runtime: VapourSynth, vs-mlrt, TensorRT and FFmpeg.
+
+## Stack
+
+- Python core, with no UI code, so everything is also scriptable
+- VapourSynth + BestSource + vs-mlrt (TensorRT), piped to FFmpeg
+- Web frontend shown in a PySide6 (Qt WebEngine) window
+
+## Platform support
+
+- Linux and Windows
+- NVIDIA GPUs for now; other vendors may come later
+
+## Roadmap
+
+0. App shell: the window, both themes, Settings
+1. First working path: model upscale plus encode, run from a live queue
+2. Recipes and routes: filters, custom scripts, re-encode and remux
+3. Preview: before/after comparison and scrubbing
+4. Tracks & names editor, plus reusing already-upscaled video
+5. Model management and conversion (`.pth` / `.safetensors` to ONNX to engine)
+6. Installer and first public release
+
+## License
+
+[GPL-3.0](LICENSE)
