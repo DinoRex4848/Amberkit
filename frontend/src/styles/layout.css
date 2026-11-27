@@ -176,7 +176,7 @@
 }
 .editor-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
   gap: 14px;
   align-items: start;
 }
@@ -199,7 +199,15 @@
   border-collapse: collapse;
   font-size: var(--fs-11);
 }
+/* Wide tables scroll sideways inside their box instead of being cut off. */
+.table-scroll {
+  overflow-x: auto;
+}
+.editor-grid > * {
+  min-width: 0;
+}
 .table th {
+  white-space: nowrap;
   text-align: left;
   font-weight: 500;
   color: var(--muted);

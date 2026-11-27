@@ -65,6 +65,7 @@ export function TracksEditor({
                 <div className="surface-head">
                   <Eyebrow small>TRACKS</Eyebrow>
                 </div>
+                <div className="table-scroll">
                 <table className="table">
                   <thead>
                     <tr>
@@ -91,11 +92,13 @@ export function TracksEditor({
                     ))}
                   </tbody>
                 </table>
+                </div>
               </section>
               <section className="surface">
                 <div className="surface-head">
                   <Eyebrow small>EPISODES</Eyebrow>
                 </div>
+                <div className="table-scroll">
                 <table className="table">
                   <thead>
                     <tr>
@@ -114,6 +117,7 @@ export function TracksEditor({
                     ))}
                   </tbody>
                 </table>
+                </div>
               </section>
             </div>
           </section>
