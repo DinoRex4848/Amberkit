@@ -63,7 +63,7 @@ Frames go to FFmpeg as Y4M, which has one frame rate. A variable-frame-rate sour
 - **Pause** and **Run again** on queue items, and reordering the queue.
 - **Keep** ticks in Tracks & names: every track is carried across until milestone 4.
 - **MP4** output and **video only**: outputs are MKV with all tracks.
-- The project is not saved beside the videos yet (milestone 2, with recipes). Reopening the folder starts from the default recipe.
+- The project is not saved beside the videos yet (milestone 2, with recipes). Reopening the folder starts from the default recipe, and output names and titles typed in Tracks & names are lost.
 
 ### Weight conversion
 

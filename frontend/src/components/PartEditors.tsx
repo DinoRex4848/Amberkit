@@ -1,7 +1,17 @@
 import { FolderOpen, Info } from "lucide-react";
 import { api } from "../lib/api";
 import { useNotify } from "../lib/notify";
-import type { Project, Recipe, Track } from "../lib/types";
+import type { Project, Recipe, Source, Track } from "../lib/types";
+
+const stem = (name: string) => name.replace(/\.[^.]+$/, "");
+
+/** A title made safe as a file name on Windows and Linux. */
+const cleanName = (text: string) =>
+  text
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\.+$/, "");
 import { Checkbox, Eyebrow, Tag } from "./controls";
 
 function Banner({ text }: { text: string }) {
@@ -23,10 +33,13 @@ export function TracksEditor({
   project,
   group,
   onToggleKeep,
+  onNames,
 }: {
   project: Project;
   group: string;
   onToggleKeep: (layout: string, track: string, keep: boolean) => void;
+  /** Change output names and titles: a function from each file to its new names. */
+  onNames: (ids: string[], fn: (s: Source) => Partial<Source>) => void;
 }) {
   const files = project.sources.filter((src) => src.group === group);
   const layouts = project.layouts
@@ -51,7 +64,7 @@ export function TracksEditor({
         </div>
       </div>
       <div className="editor-body">
-        <Banner text="These are the tracks in your files. For now every track, attachment and chapter is carried across unchanged; choosing tracks and names arrives in milestone 4. Files whose tracks differ get their own layout below." />
+        <Banner text="These are the tracks in your files. For now every track, attachment and chapter is carried across unchanged; choosing tracks arrives in milestone 4. Output names and titles can be changed in the episode lists; an empty box keeps the source's. Files whose tracks differ get their own layout below." />
         {layouts.map((layout, i) => (
           <section key={layout.id} className="layout-block">
             <div className="layout-head">
@@ -60,8 +73,8 @@ export function TracksEditor({
                 {layout.files.length} file{layout.files.length === 1 ? "" : "s"} · {describe(layout.tracks)}
               </span>
             </div>
-            <div className="editor-grid">
-              <section className="surface">
+            <div className="tracks-grid">
+              <section className="surface tracks-box">
                 <div className="surface-head">
                   <Eyebrow small>TRACKS</Eyebrow>
                 </div>
@@ -94,9 +107,32 @@ export function TracksEditor({
                 </table>
                 </div>
               </section>
-              <section className="surface">
-                <div className="surface-head">
+              <section className="surface episodes-box">
+                <div className="surface-head row">
                   <Eyebrow small>EPISODES</Eyebrow>
+                  <span className="grow" />
+                  <button
+                    className="btn small"
+                    title="Name each output after the file's title"
+                    disabled={!layout.files.some((f) => f.title)}
+                    onClick={() => onNames(layout.files.map((f) => f.id), (f) => (f.title ? { outName: cleanName(f.outTitle || f.title) } : {}))}
+                  >
+                    Names from titles
+                  </button>
+                  <button
+                    className="btn small"
+                    title="Set each output's title to its file name"
+                    onClick={() => onNames(layout.files.map((f) => f.id), (f) => ({ outTitle: f.outName || stem(f.name) }))}
+                  >
+                    Titles from names
+                  </button>
+                  <button
+                    className="btn small"
+                    title="Back to the source's names and titles"
+                    onClick={() => onNames(layout.files.map((f) => f.id), () => ({ outName: undefined, outTitle: undefined }))}
+                  >
+                    Reset
+                  </button>
                 </div>
                 <div className="table-scroll">
                 <table className="table">
@@ -110,9 +146,28 @@ export function TracksEditor({
                   <tbody>
                     {layout.files.map((src) => (
                       <tr key={src.id}>
-                        <td>{src.name}</td>
-                        <td>{src.name.replace(/\.[^.]+$/, "")}.mkv</td>
-                        <td className="muted">Unchanged</td>
+                        <td className="muted">{src.name}</td>
+                        <td>
+                          <span className="name-cell">
+                            <input
+                              className="input cell-input"
+                              value={src.outName ?? ""}
+                              placeholder={stem(src.name)}
+                              aria-label={`Output name for ${src.name}`}
+                              onChange={(e) => onNames([src.id], () => ({ outName: e.target.value }))}
+                            />
+                            <span className="muted">.mkv</span>
+                          </span>
+                        </td>
+                        <td>
+                          <input
+                            className="input cell-input wide"
+                            value={src.outTitle ?? ""}
+                            placeholder={src.title || "No title"}
+                            aria-label={`Title for ${src.name}`}
+                            onChange={(e) => onNames([src.id], () => ({ outTitle: e.target.value }))}
+                          />
+                        </td>
                       </tr>
                     ))}
                   </tbody>

@@ -79,15 +79,23 @@ def matrix_of(info: MediaInfo) -> str:
     return MATRIX.get(info.color_space, "709")
 
 
-def output_path(source: Path, recipe: dict, settings: dict) -> Path:
+def clean_name(name: str) -> str:
+    """A file name safe on Windows and Linux: no path separators or reserved characters, no trailing dots."""
+    name = "".join(c for c in name if c not in '<>:"/\\|?*' and ord(c) >= 32)
+    return name.strip().rstrip(".").strip()
+
+
+def output_path(source: Path, recipe: dict, settings: dict, name: str = "") -> Path:
+    """Where a job's output goes. ``name`` (without extension) replaces the naming pattern for this file."""
     folder = str(recipe.get("output", {}).get("folder") or settings.get("general.output_folder") or "")
     base = Path(folder) if folder else source.parent / "Amberkit"
-    pattern = str(settings.get("defaults.output_name") or "{name}")
-    try:
-        name = pattern.format(name=source.stem)
-    except (KeyError, IndexError, ValueError):
-        name = source.stem
-    name = "".join(c for c in name if c not in '<>:"/\\|?*').strip() or source.stem
+    if not clean_name(name):
+        pattern = str(settings.get("defaults.output_name") or "{name}")
+        try:
+            name = pattern.format(name=source.stem)
+        except (KeyError, IndexError, ValueError):
+            name = source.stem
+    name = clean_name(name).removesuffix(".mkv") or source.stem
     return base / f"{name}.mkv"
 
 
@@ -186,13 +194,15 @@ def plan_job(
     ffmpeg: Path,
     find_model: Any,
     engine_path: Any,
+    name: str = "",
+    title: str | None = None,
 ) -> Plan:
     """Plan one job.
 
     ``find_model(id) -> Model`` and ``engine_path(model, w, h, precision) -> Path | None``
     are passed in, so planning needs neither the models folder nor a GPU in tests.
     """
-    output = output_path(source, recipe, settings)
+    output = output_path(source, recipe, settings, name)
     plan = Plan(route=ROUTE_REMUX, output=output, partial=partial_of(output), frames=info.frames)
     problems = plan.problems
     if output.resolve() == source.resolve():
@@ -207,6 +217,9 @@ def plan_job(
 
     head = [str(ffmpeg), "-hide_banner", "-nostdin", "-loglevel", "warning", "-y"]
     tail = [*_colour_tags(info, video_args)] if encode_on else []
+    if title is not None:
+        # The file's title, which players show. After -map_metadata, so it replaces the source's.
+        tail += ["-metadata", f"title={title}"]
     tail += ["-max_interleave_delta", INTERLEAVE_DELTA, "-f", "matroska", str(plan.partial)]
 
     if info.hdr:

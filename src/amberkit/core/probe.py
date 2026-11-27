@@ -60,6 +60,8 @@ class MediaInfo:
     tracks: list[Track] = field(default_factory=list)
     attachments: int = 0
     chapters: int = 0
+    #: The file's own title tag, which players show; "" when it has none.
+    title: str = ""
 
     @property
     def fps_text(self) -> str:
@@ -213,4 +215,5 @@ def parse(path: Path, data: dict) -> MediaInfo:
         tracks=tracks,
         attachments=attachments,
         chapters=len(data.get("chapters", [])),
+        title=str(fmt.get("tags", {}).get("title") or fmt.get("tags", {}).get("TITLE") or ""),
     )

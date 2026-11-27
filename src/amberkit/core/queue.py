@@ -43,6 +43,9 @@ class Job:
     recipe: dict | None = None
     need: EngineNeed | None = None
     weights: Path | None = None
+    #: Output name (no extension) and title for this file, when the user set them.
+    out_name: str = ""
+    out_title: str | None = None
     depends: list[str] = field(default_factory=list)
     existing: str = "overwrite"  # what to do if the output appears meanwhile: "overwrite" or "rename"
     route: str = ""
@@ -180,10 +183,13 @@ class Queue:
         return job.id
 
     def add_video(self, source_id: str, path: Path, info: MediaInfo, recipe: dict, route: str,
-                  depends: list[str], existing: str) -> str:
+                  depends: list[str], existing: str, out_name: str = "", out_title: str | None = None) -> str:
         with self._lock:
-            job = Job(id=f"j{next(self._ids)}", kind="video", name=path.name, source=source_id, path=path, info=info,
-                      recipe=json.loads(json.dumps(recipe)), depends=depends, existing=existing, route=route)
+            # A file given its own output name is listed by that name, so it is easy to tell apart.
+            shown = f"{pipeline.clean_name(out_name).removesuffix('.mkv')}.mkv" if out_name else path.name
+            job = Job(id=f"j{next(self._ids)}", kind="video", name=shown, source=source_id, path=path, info=info,
+                      recipe=json.loads(json.dumps(recipe)), depends=depends, existing=existing, route=route,
+                      out_name=out_name, out_title=out_title)
             self._jobs.append(job)
             self._wake.notify_all()
         return job.id
@@ -323,7 +329,8 @@ class Queue:
             raise FileNotFoundError(f"The source file is gone: {job.path}")
         info = job.info or probe(job.path, ctx.ffprobe)
         plan = pipeline.plan_job(job.path, info, job.recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
-                                 find_model=ctx.find_model, engine_path=ctx.engine_path)
+                                 find_model=ctx.find_model, engine_path=ctx.engine_path, name=job.out_name,
+                                 title=job.out_title)
         job.plan, job.route = plan, plan.route
         if plan.errors:
             raise RuntimeError(plan.errors[0].message)

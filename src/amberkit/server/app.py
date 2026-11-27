@@ -230,13 +230,14 @@ def create_app(
         return session.runtime(refresh)
 
     @app.post("/api/queue/check")
-    def check(sources: list[str] = Body(..., embed=True), recipe: dict[str, Any] = Body(..., embed=True)) -> dict:
-        return plain(session.check, sources, recipe)
+    def check(sources: list[str] = Body(..., embed=True), recipe: dict[str, Any] = Body(..., embed=True),
+              names: dict[str, Any] = Body({}, embed=True)) -> dict:
+        return plain(session.check, sources, recipe, names)
 
     @app.post("/api/queue/start")
     def start(sources: list[str] = Body(..., embed=True), recipe: dict[str, Any] = Body(..., embed=True),
-              existing: str = Body("overwrite", embed=True)) -> dict:
-        return plain(session.start, sources, recipe, existing)
+              existing: str = Body("overwrite", embed=True), names: dict[str, Any] = Body({}, embed=True)) -> dict:
+        return plain(session.start, sources, recipe, existing, names)
 
     @app.post("/api/queue/cancel")
     def cancel(job: str = Body(..., embed=True)) -> dict:

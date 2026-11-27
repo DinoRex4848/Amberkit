@@ -41,7 +41,16 @@ A recipe has four parts in a fixed order: video layers, encode, tracks & names, 
 
 ### Tracks & names
 
-Click a Tracks & names card to edit tracks and episode names in the middle. Files in the selected file's group whose audio and subtitle tracks match share a **layout**. Each layout gets its own pair of lists, Tracks on the left and Episodes on the right, one layout below the other. A season's episodes might share one layout while the creditless opening and ending, with Japanese audio only, get a second. Tick **Keep** for each track to carry into the output. With many layouts or long lists the panel scrolls. Files in other groups are not shown here, because they follow their own recipe.
+Click a Tracks & names card to edit tracks and episode names in the middle. Files in the selected file's group whose audio and subtitle tracks match share a **layout**. Each layout gets its own pair of lists, Tracks and Episodes (side by side when there is room, otherwise one below the other), one layout below the other. A season's episodes might share one layout while the creditless opening and ending, with Japanese audio only, get a second. With many layouts or long lists the panel scrolls, and a table too wide for its box scrolls sideways. Files in other groups are not shown here, because they follow their own recipe.
+
+The **Keep** ticks show each track; until milestone 4 every track is carried across whatever they say.
+
+In **Episodes**, each file has two boxes:
+
+- **Output name**: the finished file's name, without `.mkv`. Empty uses the source's name (or Settings > Defaults > Output naming pattern). Characters Windows does not allow in file names are left out.
+- **Title**: the title stored inside the file, which players show. Empty keeps the source's title, shown greyed in the box.
+
+Three buttons above the list fill them for every file in the layout: **Names from titles** names each output after its file's title (handy when sources are called `JJK_S01E01.mkv` but titled "Jujutsu Kaisen - S01E01 - Ryomen Sukuna"), **Titles from names** sets each title to its output name, and **Reset** empties the boxes. Two files given the same output name are refused when you press Start. A file with its own output name is listed by that name in the queue. Names are kept while Amberkit is open; saving them with the project arrives in milestone 2.
 
 ### Encoding
 

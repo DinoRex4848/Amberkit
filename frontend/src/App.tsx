@@ -10,9 +10,22 @@ import { applyAppearance } from "./lib/appearance";
 import { useNotify } from "./lib/notify";
 import { ProgressProvider } from "./lib/progress";
 import { findShortcut, isControl, isTyping } from "./lib/shortcuts";
-import type { Bootstrap, LogLine, ModelsInfo, Project, QueueItem, Recipe, RuntimeStatus, StartCheck, Theme, Values } from "./lib/types";
+import type { Bootstrap, Source, LogLine, ModelsInfo, Project, QueueItem, Recipe, RuntimeStatus, StartCheck, Theme, Values } from "./lib/types";
 import { LibraryView } from "./views/LibraryView";
 import { WorkView } from "./views/WorkView";
+
+type Names = Record<string, { name?: string; title?: string }>;
+
+/** Output names and titles the user typed, for the files that have any. Empty boxes keep the source's. */
+function namesOf(sources: Source[]): Names {
+  const out: Names = {};
+  for (const s of sources) {
+    const name = s.outName?.trim();
+    const title = s.outTitle?.trim();
+    if (name || title) out[s.id] = { ...(name ? { name } : {}), ...(title ? { title } : {}) };
+  }
+  return out;
+}
 
 /** Shortcuts that already do something in milestone 0. */
 const WIRED_SHORTCUTS = new Set(["section_work", "section_library", "settings", "open_folder", "start_queue", "toggle_sources", "zoom_in", "zoom_out", "zoom_reset", "rescan"]);
@@ -56,7 +69,7 @@ export function App() {
   const [log, setLog] = useState<LogLine[]>([]);
   const [models, setModels] = useState<ModelsInfo>({ models: [], problems: [], folder: "" });
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
-  const [startCheck, setStartCheck] = useState<{ check: StartCheck; ids: string[]; recipe: Recipe; ask: { lose: boolean; existing: boolean; engines: boolean }; existing: ExistingAnswer } | null>(null);
+  const [startCheck, setStartCheck] = useState<{ check: StartCheck; ids: string[]; recipe: Recipe; names: Names; ask: { lose: boolean; existing: boolean; engines: boolean }; existing: ExistingAnswer } | null>(null);
   const everConnected = useRef(false);
   const modelJobsDone = useRef(new Set<string>());
 
@@ -325,9 +338,9 @@ export function App() {
   const jobs = startable.length;
 
   const runStart = useCallback(
-    (ids: string[], recipe: Recipe, existing: ExistingAnswer) =>
+    (ids: string[], recipe: Recipe, existing: ExistingAnswer, names: Names) =>
       api
-        .start(ids, recipe, existing)
+        .start(ids, recipe, existing, names)
         .then((r) => {
           // The queue itself arrives over the event connection, which is always newest; a reply
           // can be older than an event that overtook it.
@@ -346,7 +359,8 @@ export function App() {
     const group = shown.groups[0];
     const ids = startable.filter((s) => s.group === group.id).map((s) => s.id);
     try {
-      const check = await api.checkStart(ids, group.recipe);
+      const names = namesOf(shown.sources.filter((s) => ids.includes(s.id)));
+      const check = await api.checkStart(ids, group.recipe, names);
       const fatal = check.errors.filter((e) => !e.file);
       if (fatal.length || check.errors.length >= check.jobs) {
         notify.push("danger", "Cannot start", (fatal.length ? fatal : check.errors).map((e) => (e.file ? `${e.file}: ${e.message}` : e.message)).join("\n"));
@@ -366,8 +380,8 @@ export function App() {
         (ask.lose && check.warnings.length > 0) ||
         (ask.existing && check.existing.length > 0) ||
         (ask.engines && check.engines.length > 0);
-      if (needed) setStartCheck({ check, ids, recipe: group.recipe, ask, existing: existing || "skip" });
-      else await runStart(ids, group.recipe, existing || "overwrite");
+      if (needed) setStartCheck({ check, ids, recipe: group.recipe, names, ask, existing: existing || "skip" });
+      else await runStart(ids, group.recipe, existing || "overwrite", names);
     } catch (e) {
       notify.push("danger", "Could not start", (e as ApiError).message);
     }
@@ -376,7 +390,7 @@ export function App() {
   const confirmStart = useCallback(
     (answer: ExistingAnswer, remember: boolean) => {
       if (!startCheck) return;
-      const { check, ask, ids, recipe } = startCheck;
+      const { check, ask, ids, recipe, names } = startCheck;
       const existing = ask.existing ? answer : startCheck.existing;
       setStartCheck(null);
       if (remember) {
@@ -384,7 +398,7 @@ export function App() {
         if (ask.existing && check.existing.length) changeSetting("prompts.output_exists", answer);
         if (ask.engines && check.engines.length) changeSetting("prompts.engine_build", "build");
       }
-      void runStart(ids, recipe, existing);
+      void runStart(ids, recipe, existing, names);
     },
     [startCheck, runStart, changeSetting],
   );

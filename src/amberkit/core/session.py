@@ -212,8 +212,11 @@ class Session:
 
     # ------------------------------------------------------------ jobs
 
-    def _plans(self, source_ids: list[str], recipe: dict) -> list[tuple[project.SourceFile, pipeline.Plan]]:
+    def _plans(self, source_ids: list[str], recipe: dict,
+               names: dict | None = None) -> list[tuple[project.SourceFile, pipeline.Plan]]:
+        """Plan each file. ``names`` maps a source id to {"name": …, "title": …} the user set for it."""
         ctx = self.context()
+        names = names or {}
         out = []
         for sid in source_ids:
             try:
@@ -222,14 +225,23 @@ class Session:
                 raise SessionError("That file is no longer in the project. Open the folder again.") from None
             if src.info is None:
                 continue
+            given = names.get(sid) or {}
             out.append((src, pipeline.plan_job(src.path, src.info, recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
-                                               find_model=ctx.find_model, engine_path=self.engine_path)))
+                                               find_model=ctx.find_model, engine_path=self.engine_path,
+                                               name=str(given.get("name") or ""), title=given.get("title"))))
+        # Two files must never write the same output.
+        seen: dict[Path, str] = {}
+        for src, plan in out:
+            other = seen.setdefault(plan.output, src.path.name)
+            if other != src.path.name:
+                plan.problems.append(pipeline.Problem(
+                    "error", f"Its output name, {plan.output.name}, is the same as {other}'s. Give one another name."))
         return out
 
-    def check(self, source_ids: list[str], recipe: dict) -> dict[str, Any]:
+    def check(self, source_ids: list[str], recipe: dict, names: dict | None = None) -> dict[str, Any]:
         """What starting these jobs involves, for the window to confirm: problems, existing outputs, engines."""
         runtime = self.runtime()
-        plans = self._plans(source_ids, recipe)
+        plans = self._plans(source_ids, recipe, names)
         errors, warnings, existing, engines_needed = [], [], [], {}
         busy = {j["source"] for j in self.queue.snapshot() if j["state"] in ("queued", "running")}
         for src, plan in plans:
@@ -251,13 +263,15 @@ class Session:
         return {"jobs": len(plans), "errors": errors, "warnings": warnings, "existing": existing,
                 "engines": list(engines_needed.values())}
 
-    def start(self, source_ids: list[str], recipe: dict, existing: str = "overwrite") -> dict[str, Any]:
+    def start(self, source_ids: list[str], recipe: dict, existing: str = "overwrite",
+              names: dict | None = None) -> dict[str, Any]:
         """Queue jobs. Files with problems, or whose output exists when ``existing`` is "skip", are left out."""
         if existing not in ("skip", "overwrite", "rename"):
             raise SessionError("Choose skip, overwrite or rename for outputs that already exist.")
         busy = {j["source"] for j in self.queue.snapshot() if j["state"] in ("queued", "running")}
         queued, skipped = 0, []
-        for src, plan in self._plans(source_ids, recipe):
+        names = names or {}
+        for src, plan in self._plans(source_ids, recipe, names):
             if src.id in busy:
                 continue
             if plan.errors:
@@ -269,7 +283,9 @@ class Session:
                 self.queue.log(f"{src.path.name}: skipped, its output already exists.")
                 continue
             depends = [self.queue.add_engine(need) for need in plan.engines]
-            self.queue.add_video(src.id, src.path, src.info, recipe, plan.route, depends, existing)
+            given = names.get(src.id) or {}
+            self.queue.add_video(src.id, src.path, src.info, recipe, plan.route, depends, existing,
+                                 out_name=str(given.get("name") or ""), out_title=given.get("title"))
             queued += 1
         self.queue.changed()
         return {"queued": queued, "skipped": skipped, "queue": self.queue.snapshot()}

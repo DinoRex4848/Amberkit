@@ -92,6 +92,9 @@ export function WorkView({
     editor = (
       <TracksEditor
         project={project}
+        onNames={(ids, fn) =>
+          setProject((p) => ({ ...p, sources: p.sources.map((s) => (ids.includes(s.id) ? { ...s, ...fn(s) } : s)) }))
+        }
         group={group.id}
         onToggleKeep={(layout, track, keep) =>
           setProject((p) => ({

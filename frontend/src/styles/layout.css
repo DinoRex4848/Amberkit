@@ -838,3 +838,50 @@
 .form-row.padded {
   padding: 11px 14px;
 }
+
+/* Editable cells in the episode list. */
+.surface-head.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.name-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cell-input {
+  min-width: 180px;
+  height: 26px;
+  padding: 0 7px;
+  font-size: var(--fs-11);
+}
+.cell-input.wide {
+  min-width: 240px;
+  width: 100%;
+}
+/* Tracks take the width they need; episodes (with their name boxes) take the rest,
+   and drop below the tracks when the window is narrow. */
+.tracks-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: flex-start;
+}
+.tracks-box {
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
+}
+.episodes-box {
+  flex: 1 1 560px;
+  min-width: 0;
+}
+.episodes-box .cell-input {
+  width: 100%;
+}
+.episodes-box .name-cell {
+  min-width: 260px;
+}

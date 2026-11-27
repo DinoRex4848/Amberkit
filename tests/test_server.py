@@ -153,3 +153,22 @@ def test_encode_job_end_to_end(tmp_path):
     # Starting again finds the existing output.
     assert c.post("/api/queue/check", json=body, headers=HDR).json()["existing"] == ["Clip 1.mkv"]
     shutil.rmtree(videos)
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="needs FFmpeg")
+def test_two_files_with_the_same_output_name_are_refused(tmp_path):
+    import subprocess
+
+    videos = tmp_path / "v"
+    videos.mkdir()
+    for n in (1, 2):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=1:duration=1",
+                        "-c:v", "ffv1", str(videos / f"C{n}.mkv")], check=True)
+    c = TestClient(create_app(TOKEN, web_dir=tmp_path / "noweb"), base_url="http://127.0.0.1:1")
+    proj = c.post("/api/project/open", json={"folder": str(videos)}, headers=HDR).json()["project"]
+    recipe = proj["groups"][0]["recipe"]
+    recipe["video"]["enabled"] = False
+    ids = [s["id"] for s in proj["sources"]]
+    names = {ids[0]: {"name": "Same"}, ids[1]: {"name": "Same", "title": "T"}}
+    check = c.post("/api/queue/check", json={"sources": ids, "recipe": recipe, "names": names}, headers=HDR).json()
+    assert any("same as" in e["message"] for e in check["errors"])

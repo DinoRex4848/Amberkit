@@ -110,6 +110,7 @@ class Project:
                 "progress": 0, "badges": badges, "group": "A", "layout": layouts[key],
                 "info": info.info if info else s.problem,
                 "size": [info.width, info.height] if info else [0, 0],
+                "title": info.title if info else "",
             })
         first = self.sources[0].info if self.sources and self.sources[0].info else None
         size = [first.width, first.height] if first else [1920, 1080]

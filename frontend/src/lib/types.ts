@@ -176,6 +176,12 @@ export interface Source {
   info: string;
   /** Width and height in pixels; 0 when the file could not be read. */
   size?: [number, number];
+  /** The file's own title tag; "" when it has none. */
+  title?: string;
+  /** Output file name without extension, when the user set one. */
+  outName?: string;
+  /** Title for the output, when the user set one; otherwise the source's title is kept. */
+  outTitle?: string;
 }
 
 export interface Track {

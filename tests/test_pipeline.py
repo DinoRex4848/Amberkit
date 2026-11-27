@@ -116,3 +116,13 @@ def test_audio_and_subtitles_come_from_their_own_inputs():
         assert cmd[cmd.index("-max_interleave_delta") + 1] == "1000000"
         assert "1:a?" in cmd and "2:s?" in cmd and "2:t?" in cmd
         assert cmd[cmd.index("-fflags") + 1] == "+genpts"
+
+
+def test_own_output_name_and_title():
+    p = pipeline.plan_job(Path("/videos/E01.mkv"), info(), project.new_recipe(model="m"), {},
+                          ffmpeg=Path("/bin/ffmpeg"), find_model=lambda i: MODEL, engine_path=lambda *a: None,
+                          name='Show: S01E01 / "Pilot".mkv', title="Show - S01E01 - Pilot")
+    assert p.output == Path("/videos/Amberkit/Show S01E01  Pilot.mkv")
+    assert p.ffmpeg[p.ffmpeg.index("-metadata") + 1] == "title=Show - S01E01 - Pilot"
+    # No title given: the source's is kept (no -metadata title).
+    assert "-metadata" not in plan(project.new_recipe(model="m")).ffmpeg
