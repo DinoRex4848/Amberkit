@@ -4,7 +4,9 @@ import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
 import { useNotify } from "../lib/notify";
 import { uiZoom } from "../lib/appearance";
 import { trackPointer } from "../lib/pointer";
-import type { Group, Layer, ModelsInfo, Recipe, RuntimeStatus } from "../lib/types";
+import { activeBuild, hasEngine, sizeText } from "../lib/engines";
+import { useProgress } from "../lib/progress";
+import type { Group, Layer, Model, ModelsInfo, QueueItem, Recipe, RuntimeStatus } from "../lib/types";
 import { Dot, Eyebrow, Select, Slider, Switch, Tag } from "./controls";
 
 /** The preview, with no layer picked. Video layers and the encoder share the preview. */
@@ -129,6 +131,9 @@ export const RecipePanel = memo(function RecipePanel({
   onChange,
   models,
   onAddModel,
+  onBuildEngine,
+  queue,
+  size,
   runtime,
 }: {
   group: Group;
@@ -141,6 +146,10 @@ export const RecipePanel = memo(function RecipePanel({
   onChange: (fn: (r: Recipe) => Recipe) => void;
   models: ModelsInfo;
   onAddModel: () => Promise<string | null>;
+  onBuildEngine: (model: string, width: number, height: number) => void;
+  queue: QueueItem[];
+  /** Picture size of the selected source, for the engine status. */
+  size?: [number, number];
   runtime: RuntimeStatus | null;
 }) {
   const { notWired } = useNotify();
@@ -386,6 +395,9 @@ export const RecipePanel = memo(function RecipePanel({
                     </button>
                   </div>
                 )}
+                {layer.type === "model" && chosen && size && (
+                  <EngineStatus model={chosen} size={size} queue={queue} onBuild={() => onBuildEngine(chosen.id, size[0], size[1])} />
+                )}
                 <p className="help">{layer.help}</p>
               </Card>
             );
@@ -492,3 +504,33 @@ export const RecipePanel = memo(function RecipePanel({
     </aside>
   );
 });
+
+/** Whether the chosen model's engine exists for the selected file's size, is being built, or will be. */
+function EngineStatus({ model, size, queue, onBuild }: { model: Model; size: [number, number]; queue: QueueItem[]; onBuild: () => void }) {
+  const live = useProgress();
+  const building = activeBuild(queue, model.id, size);
+  const at = sizeText(size[0], size[1]);
+  if (hasEngine(model, size))
+    return (
+      <div className="engine-status ok">
+        <Dot kind="ok" /> Engine ready for {at}
+      </div>
+    );
+  if (building) {
+    const detail = building.state === "running" ? (live.jobs[building.id]?.detail ?? building.detail) : "Waiting in the queue";
+    return (
+      <div className="engine-status busy">
+        <Dot kind="accent" /> Building the engine for {at}: {detail}
+      </div>
+    );
+  }
+  return (
+    <div className="engine-status">
+      <Dot kind="dim" />
+      <span className="grow">No engine for {at} yet. It is built before the first job, about a minute, once.</span>
+      <button className="btn small" onClick={onBuild}>
+        Build now
+      </button>
+    </div>
+  );
+}

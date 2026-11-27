@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Box, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Cpu, FileCode, FolderOpen, Pause, RotateCcw, ScrollText, X } from "lucide-react";
 import { api } from "../lib/api";
+import { clock } from "../lib/engines";
 import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
 import { useNotify } from "../lib/notify";
 import { useProgress } from "../lib/progress";
@@ -204,7 +205,9 @@ function JobReport({ q, onJob, showCommands }: { q: QueueItem; onJob: (action: J
 
 function QueueDetail({ q }: { q: QueueItem }) {
   const live = useProgress().jobs[q.id];
-  const detail = q.state === "running" && live ? live.detail : q.detail;
+  let detail = q.state === "running" && live ? live.detail : q.detail;
+  // Engine builds report their phase often, which also keeps this time current.
+  if (q.state === "running" && q.engine && q.started) detail += ` · ${clock(Date.now() / 1000 - q.started)}`;
   return <small>{q.state === "running" ? detail : `${q.route} · ${detail}`}</small>;
 }
 

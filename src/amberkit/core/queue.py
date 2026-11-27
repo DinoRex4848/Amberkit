@@ -61,6 +61,11 @@ class Job:
             "kind": "video", "engine": self.kind == "engine", "convert": self.kind == "convert",
             "route": self.route, "state": self.state, "progress": round(self.progress, 2), "detail": self.detail,
             "fps": self.fps, "output": self.output,
+            # Which model an engine build is for, so the window can show it beside the model.
+            "model": self.need.model.id if self.need else "",
+            "size": [self.need.width, self.need.height] if self.need else [],
+            "started": self.started,
+            "finished": self.finished,
         }
 
 
@@ -398,6 +403,11 @@ class Queue:
                 job.fps = msg.get("fps", 0.0)
                 left = (total - msg["frame"]) / job.fps if job.fps and total else 0
                 job.detail = f"{job.fps:.1f} fps · {_duration(left)} left" if left else f"{job.fps:.1f} fps"
+                self._emit({"type": "progress", "job": job.id, "source": job.source, "progress": job.progress,
+                            "detail": job.detail})
+            elif msg.get("type") == "stage":
+                job.progress = min(99.9, float(msg.get("percent", 0)))
+                job.detail = msg.get("text", "")
                 self._emit({"type": "progress", "job": job.id, "source": job.source, "progress": job.progress,
                             "detail": job.detail})
             elif msg.get("type") == "log":

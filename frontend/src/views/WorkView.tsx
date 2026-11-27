@@ -21,6 +21,7 @@ export function WorkView({
   onAddFiles,
   models,
   onAddModel,
+  onBuildEngine,
   runtime,
   onJob,
   showCommands,
@@ -38,6 +39,7 @@ export function WorkView({
   onAddFiles: () => void;
   models: ModelsInfo;
   onAddModel: () => Promise<string | null>;
+  onBuildEngine: (model: string, width: number, height: number) => void;
   runtime: RuntimeStatus | null;
   onJob: (action: "cancel" | "remove" | "clear" | "show", job?: QueueItem) => void;
   showCommands: boolean;
@@ -151,6 +153,9 @@ export function WorkView({
         onChange={setRecipe}
         models={models}
         onAddModel={onAddModel}
+        onBuildEngine={onBuildEngine}
+        queue={project.queue}
+        size={source?.size?.[0] ? source.size : undefined}
         runtime={runtime}
       />
     </div>

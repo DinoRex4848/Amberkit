@@ -56,6 +56,16 @@ The GPU does not run the ONNX file directly. TensorRT turns it into an **engine*
 - Every new engine is checked on a test picture before it is used. One that gives invalid numbers (NaN or infinity) is refused, with advice on keeping more blocks in 32-bit.
 - Engines are kept in Amberkit's data folder under `engines`, or in Settings > Models & engines > Engine cache folder. Deleting them is safe.
 
+### Seeing what is built
+
+Converting gives a model; it does not build an engine, because an engine is for one picture size and the size comes from your videos. To see where a model stands:
+
+- **Library > Models**: each model's card lists the sizes it has engines for, or says it has none yet. While a conversion or an engine build runs, a strip at the top shows it with its current step, the time so far and a progress bar.
+- **The Model layer** in the recipe: under the model picker, a line says whether the engine for the selected file's size is ready, being built, or not built yet, with a **Build now** button.
+- **The queue** shows engine builds like any job, with their phase and time so far. A toast says when an engine is ready.
+
+TensorRT reports its build in phases. The longest is timing each layer of the model, shown as "step N of M"; the progress bar is a rough guide.
+
 ### Precision
 
 Settings > Models & engines > Default precision chooses the engine precision for 32-bit models:

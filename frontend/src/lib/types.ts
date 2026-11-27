@@ -92,6 +92,8 @@ export interface Model {
   scale: number;
   precision: "fp16" | "fp32";
   islands: string;
+  /** Engines already built for this model on this computer. */
+  engines?: { width: number; height: number; precision: string; gpu: string }[];
 }
 
 export interface ModelsInfo {
@@ -205,6 +207,12 @@ export interface QueueItem {
   engine?: boolean;
   /** Converting model weights to ONNX. */
   convert?: boolean;
+  /** Engine builds: the model id and picture size. */
+  model?: string;
+  size?: number[];
+  /** Unix seconds; 0 until it starts. */
+  started?: number;
+  finished?: number;
   fps?: number;
   /** Where the finished file was saved. */
   output?: string;

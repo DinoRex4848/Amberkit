@@ -113,19 +113,31 @@ class Session:
         return self._gpu
 
     def engine_path(self, model: Model, width: int, height: int, precision: str) -> Path | None:
+        gpu, trt = self._gpu_and_trt()
+        return engines.find(self.engine_cache(), engines.EngineKey(self.model_hash(model), width, height, precision,
+                                                                   gpu, trt))
+
+    # ------------------------------------------------------------ models
+
+    def model_hash(self, model: Model) -> str:
         stat = model.path.stat()
         key = (str(model.path), stat.st_mtime)
         if key not in self._hashes:
             self._hashes[key] = models.file_hash(model.path)
-        gpu, trt = self._gpu_and_trt()
-        return engines.find(self.engine_cache(), engines.EngineKey(self._hashes[key], width, height, precision, gpu,
-                                                                   trt))
-
-    # ------------------------------------------------------------ models
+        return self._hashes[key]
 
     def list_models(self) -> dict[str, Any]:
+        """Models, each with the engines already built for it on this computer."""
         found, problems = models.list_models(self.models_folder())
-        return {"models": [m.to_dict() for m in found], "problems": problems, "folder": str(self.models_folder())}
+        built = engines.list_built(self.engine_cache())
+        out = []
+        for m in found:
+            digest = self.model_hash(m)
+            out.append({**m.to_dict(), "engines": [
+                {"width": e["width"], "height": e["height"], "precision": e["precision"], "gpu": e["gpu"]}
+                for e in built if e.get("model_sha256") == digest
+            ]})
+        return {"models": out, "problems": problems, "folder": str(self.models_folder())}
 
     def add_model(self, path: Path) -> dict[str, Any]:
         """Add an .onnx model, or queue converting .pth / .safetensors weights into one."""

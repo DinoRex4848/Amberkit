@@ -18,6 +18,8 @@ To add single files instead, use **Add files or a folder** at the bottom of the 
 
 The recipe on the right starts with a **Model** layer, **Recover Detail**, and an AV1 encode. Click the Model layer to open it, then pick a model from the list, or press **+** to add one. An `.onnx` file is copied into your models folder. A `.pth` or `.safetensors` file is converted to ONNX first: the conversion shows in the queue, takes a few seconds, and the new model is picked for you when it is done. Either way it is there next time.
 
+Under the model picker, a line shows whether the model's engine is ready for the selected file's size. If it is not, it is built automatically before the first job, or press **Build now** to build it while you set up the rest.
+
 ## 3. Adjust the recipe
 
 - **Recover Detail**: 20 is a light touch. 0 switches it off. See [Recover Detail](../how-it-works/recover-detail.md).

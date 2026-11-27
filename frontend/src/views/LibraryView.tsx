@@ -1,9 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Box, Clapperboard, Copy, Download, FileCode, FolderOpen, Gauge, Globe, LayoutGrid, List, Pencil, Plus, RefreshCw, ScrollText, Trash2, Upload } from "lucide-react";
 import { Eyebrow, Segmented, Tag } from "../components/controls";
 import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
 import { useNotify } from "../lib/notify";
-import type { ModelsInfo } from "../lib/types";
+import { activeBuild, clock, sizeText } from "../lib/engines";
+import { useProgress } from "../lib/progress";
+import type { ModelsInfo, QueueItem } from "../lib/types";
 
 type Tab = "recipes" | "filters" | "profiles" | "models";
 type View = "grid" | "list";
@@ -84,6 +86,7 @@ export function LibraryView({
   onAddModel,
   onOpenModels,
   onBuildEngine,
+  queue,
   sizes,
 }: {
   recipes: string[];
@@ -91,6 +94,7 @@ export function LibraryView({
   onAddModel: () => void;
   onOpenModels: () => void;
   onBuildEngine: (model: string, width: number, height: number) => void;
+  queue: QueueItem[];
   /** Picture sizes of the open project's files, as "1920×1080". */
   sizes: string[];
 }) {
@@ -105,13 +109,17 @@ export function LibraryView({
     recipes: recipes.map((r) => ({ name: r, tag: "STARTER", description: RECIPE_TEXT[r] ?? "", builtin: true })),
     filters: FILTERS,
     profiles: PROFILES,
-    models: models.models.map((m) => ({
-      id: m.id,
-      name: m.name,
-      tag: `${m.scale}×`,
-      description: `${m.file} · ${m.precision.toUpperCase()}${m.islands ? ` · ${m.islands} kept in 32-bit` : ""}`,
-      builtin: false,
-    })),
+    models: models.models.map((m) => {
+      const built = m.engines?.length ? `Engines: ${m.engines.map((e) => sizeText(e.width, e.height)).join(", ")}` : "No engine yet";
+      const busy = activeBuild(queue, m.id);
+      return {
+        id: m.id,
+        name: m.name,
+        tag: `${m.scale}×`,
+        description: `${busy ? `Building an engine for ${sizeText(busy.size![0], busy.size![1])}…` : built} · ${m.precision.toUpperCase()} model`,
+        builtin: false,
+      };
+    }),
   };
   const kind = KIND[tab];
   const items = entries[tab];
@@ -192,6 +200,7 @@ export function LibraryView({
             />
           </div>
 
+          {tab === "models" && <ModelActivity queue={queue} />}
           <div className={view === "grid" ? "lib-grid" : "lib-rows"}>
             <button className="lib-item lib-new" onClick={() => (tab === "models" ? onAddModel() : notWired(`New ${kind.one}`, kind.milestone))}>
               <span className="lib-icon">
@@ -222,6 +231,37 @@ export function LibraryView({
           <Eyebrow small>DOUBLE-CLICK TO OPEN · RIGHT-CLICK FOR MORE</Eyebrow>
         </div>
       </section>
+    </div>
+  );
+}
+
+/** Conversions and engine builds that are waiting or running, with what they are doing right now. */
+function ModelActivity({ queue }: { queue: QueueItem[] }) {
+  const live = useProgress();
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  const active = queue.filter((q) => (q.convert || q.engine) && (q.state === "queued" || q.state === "running"));
+  useEffect(() => {
+    if (!active.length) return;
+    const t = window.setInterval(() => setNow(Date.now() / 1000), 1000);
+    return () => window.clearInterval(t);
+  }, [active.length]);
+  if (!active.length) return null;
+  return (
+    <div className="model-activity">
+      {active.map((q) => {
+        const p = live.jobs[q.id];
+        const running = q.state === "running";
+        return (
+          <div key={q.id} className="activity-row">
+            <span className="activity-name">{q.name}</span>
+            <span className="muted grow">{running ? (p?.detail ?? q.detail) : "Waiting in the queue"}</span>
+            {running && q.started ? <span className="num muted">{clock(now - q.started)}</span> : null}
+            <div className="meter">
+              <i style={{ width: `${running ? (p?.progress ?? q.progress) : 0}%` }} />
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

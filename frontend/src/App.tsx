@@ -58,6 +58,7 @@ export function App() {
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
   const [startCheck, setStartCheck] = useState<{ check: StartCheck; ids: string[]; recipe: Recipe; ask: { lose: boolean; existing: boolean; engines: boolean }; existing: ExistingAnswer } | null>(null);
   const everConnected = useRef(false);
+  const modelJobsDone = useRef(new Set<string>());
 
   useEffect(() => {
     api
@@ -68,6 +69,7 @@ export function App() {
         setThemes(b.themes.themes);
         setProjectState(b.project);
         setQueue(b.queue);
+        b.queue.filter((j) => j.state === "done").forEach((j) => modelJobsDone.current.add(j.id));
         setLog(b.log);
         setModels(b.models);
         const first = b.project.preview.source;
@@ -107,14 +109,15 @@ export function App() {
   const modelsRef = useRef(models);
   modelsRef.current = models;
 
-  // When a conversion finishes, its model joins the list.
-  const convertsDone = useRef(new Set<string>());
+  // When a conversion or engine build finishes, the model list (with its engines) is read again.
   const onQueue = useCallback(
     (q: QueueItem[]) => {
       setQueue(q);
-      const fresh = q.filter((j) => j.convert && j.state === "done" && !convertsDone.current.has(j.id));
-      if (!fresh.length) return;
-      fresh.forEach((j) => convertsDone.current.add(j.id));
+      const finished = q.filter((j) => (j.convert || j.engine) && j.state === "done" && !modelJobsDone.current.has(j.id));
+      if (!finished.length) return;
+      finished.forEach((j) => modelJobsDone.current.add(j.id));
+      const fresh = finished.filter((j) => j.convert);
+      for (const j of finished.filter((j) => j.engine)) notify.push("ok", "Engine ready", j.name.replace(/^Engine: /, ""));
       api
         .models()
         .then((m) => {
@@ -122,6 +125,7 @@ export function App() {
           const known = new Set(modelsRef.current.models.map((x) => x.id));
           const added = m.models.find((x) => !known.has(x.id));
           setModels(m);
+          if (!fresh.length) return;
           if (added)
             setProjectState((p) =>
               p && {
@@ -471,6 +475,7 @@ export function App() {
             onAddFiles={addFiles}
             models={models}
             onAddModel={addModel}
+            onBuildEngine={buildEngine}
             runtime={runtime}
             onJob={jobAction}
             showCommands={values["advanced.show_commands"] === true}
@@ -488,6 +493,7 @@ export function App() {
             models={models}
             onAddModel={addModel}
             onBuildEngine={buildEngine}
+            queue={queue}
             sizes={[...new Set(shown.sources.filter((s) => s.size?.[0]).map((s) => `${s.size![0]}×${s.size![1]}`))]} onOpenModels={() => api.reveal("models").then((r) => !r.opened && notify.push("info", "Your models folder", r.path)).catch(() => undefined)} />
         )}
       </main>

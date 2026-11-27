@@ -671,3 +671,17 @@ body.dragging-layer * {
 .meter i.failed {
   background: var(--danger);
 }
+.engine-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--fs-11);
+  color: var(--muted);
+  line-height: 1.45;
+}
+.engine-status.ok {
+  color: var(--ok);
+}
+.engine-status.busy {
+  color: var(--label);
+}

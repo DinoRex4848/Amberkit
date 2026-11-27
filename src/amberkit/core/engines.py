@@ -74,6 +74,21 @@ def key_for(model: Model, width: int, height: int, precision: str) -> EngineKey:
     return EngineKey(file_hash(model.path), width, height, precision, gpu_name(), trt_version())
 
 
+def list_built(folder: Path) -> list[dict]:
+    """What each cached engine was built for, read from the ``.json`` written beside it."""
+    out = []
+    if not folder.is_dir():
+        return out
+    for about in folder.glob("*.json"):
+        if not about.with_suffix(".engine").is_file():
+            continue
+        try:
+            out.append(json.loads(about.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            continue
+    return sorted(out, key=lambda e: (e.get("width", 0), e.get("height", 0)))
+
+
 def find(folder: Path, key: EngineKey) -> Path | None:
     path = folder / key.filename
     return path if path.is_file() else None
@@ -179,8 +194,52 @@ def prepare_onnx(model: Model, width: int, height: int, precision: str, log: Cal
 # ------------------------------------------------------------------ building
 
 
+def _monitor(stage: Callable[[str, float], None]) -> Any:
+    """A TensorRT progress monitor that reports the build as a phase name and a rough percentage."""
+    import tensorrt as trt
+
+    class Monitor(trt.IProgressMonitor):
+        def __init__(self) -> None:
+            trt.IProgressMonitor.__init__(self)
+            self.phases: dict[str, tuple[str | None, int, int]] = {}  # name -> (parent, steps, done)
+
+        def phase_start(self, phase_name, parent_phase, num_steps):  # noqa: D102 (TensorRT callback)
+            self.phases[phase_name] = (parent_phase, max(1, num_steps), 0)
+            self._report(phase_name)
+
+        def step_complete(self, phase_name, step):  # noqa: D102
+            parent, steps, _ = self.phases.get(phase_name, (None, 1, 0))
+            self.phases[phase_name] = (parent, steps, step + 1)
+            self._report(phase_name)
+            return True  # keep building
+
+        def phase_finish(self, phase_name):  # noqa: D102
+            self.phases.pop(phase_name, None)
+
+        def _report(self, current: str) -> None:
+            # Follow the open phases from the outermost in. Each one's share is its finished steps plus
+            # the share of the phase running inside it, so the percentage moves smoothly.
+            child = {parent: name for name, (parent, _, _) in self.phases.items()}
+            chain, name = [], child.get(None)
+            while name is not None and len(chain) < 12:
+                chain.append(name)
+                name = child.get(name)
+            fraction = 0.0
+            for name in reversed(chain):
+                _, steps, done = self.phases[name]
+                fraction = min(1.0, (min(done, steps - 1) + fraction) / steps) if done < steps else 1.0
+            label = (chain[min(len(chain) - 1, 3)] if chain else current).strip().capitalize()
+            # The longest open phase (timing each layer) says best how far along the slow part is.
+            longest = max((self.phases[n] for n in chain), key=lambda v: v[1], default=None)
+            if longest and longest[1] >= 20:
+                label += f", step {min(longest[2] + 1, longest[1])} of {longest[1]}"
+            stage(label, 100 * fraction)
+
+    return Monitor()
+
+
 def build(model: Model, width: int, height: int, precision: str, folder: Path,
-          log: Callable[[str], None] = print) -> Path:
+          log: Callable[[str], None] = print, stage: Callable[[str, float], None] | None = None) -> Path:
     """Build, validate and cache an engine. Returns its path. Takes minutes."""
     import tensorrt as trt
 
@@ -205,6 +264,8 @@ def build(model: Model, width: int, height: int, precision: str, folder: Path,
     config = builder.create_builder_config()
     config.builder_optimization_level = OPTIMIZATION_LEVEL
     config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, WORKSPACE_GIB << 30)
+    if stage is not None:
+        config.progress_monitor = _monitor(stage)
     timing_path = folder / f"timing_{key.filename.split('_', 1)[1].rsplit('_', 2)[0]}.cache"
     cache = config.create_timing_cache(timing_path.read_bytes() if timing_path.is_file() else b"")
     if not config.set_timing_cache(cache, ignore_mismatch=False):

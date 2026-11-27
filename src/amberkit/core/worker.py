@@ -78,7 +78,15 @@ def run_engine(job: dict) -> int:
     model = Model(id=m["id"], name=m["name"], path=Path(m["path"]), scale=m["scale"],
                   graph_precision=m["graph_precision"], fp32_islands=m["fp32_islands"],
                   multiple_of=m.get("multiple_of", 1))
-    engines.build(model, job["width"], job["height"], job["precision"], Path(job["cache"]), log=log)
+    last = [0.0]
+
+    def stage(text: str, percent: float) -> None:
+        now = time.monotonic()
+        if now - last[0] >= PROGRESS_EVERY:
+            last[0] = now
+            emit("stage", text=text, percent=round(percent, 1))
+
+    engines.build(model, job["width"], job["height"], job["precision"], Path(job["cache"]), log=log, stage=stage)
     return 0
 
 
