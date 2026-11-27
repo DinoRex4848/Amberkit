@@ -4,9 +4,26 @@ Known gaps that were found in review but cannot be finished or properly tested y
 
 ## Release checks
 
-### Run milestone 0 on Windows
+### Windows: G-Sync drops the monitor to about 50 Hz (milestone 1)
 
-Milestone 0 has only been run on Linux. AGENTS.md asks for a Windows run as well: `scripts/dev-setup.ps1`, then `scripts/run.ps1`, then check the window, themes, Settings and the folder picker. Do this before milestone 1 is called done at the latest.
+Milestone 0 runs well on Windows. The one problem found: with NVIDIA's "Enable G-SYNC for windowed and full screen mode", the driver treats the Amberkit window as a game, because Chromium draws through DirectX. The monitor then follows the app's frame rate (about 50 Hz) instead of its full refresh rate, and animations look less smooth. Browsers and Electron apps run into the same thing.
+
+To try on the Windows machine, each from a fresh PowerShell window in the Amberkit folder:
+
+1. Turn off Chromium's DirectComposition path:
+   ```powershell
+   $env:QTWEBENGINE_CHROMIUM_FLAGS="--disable-direct-composition"
+   powershell -ExecutionPolicy Bypass -File scripts\run.ps1
+   ```
+2. Draw Qt with OpenGL instead of Direct3D:
+   ```powershell
+   $env:QSG_RHI_BACKEND="opengl"
+   powershell -ExecutionPolicy Bypass -File scripts\run.ps1
+   ```
+
+For each one, check that the monitor stays at its normal refresh rate and that animations feel smooth. Build whichever works into the window's Windows startup (`shell/window.py`, set before `QApplication` is created), and check that the preview and interface still render correctly.
+
+If neither works, users can fix it in the driver: in NVIDIA Control Panel, under Manage 3D settings > Program Settings, add `.venv\Scripts\python.exe` (later the installed `amberkit.exe`) and set Monitor Technology to Fixed Refresh. Put that in the troubleshooting docs.
 
 ## Encode
 
