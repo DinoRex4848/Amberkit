@@ -44,7 +44,12 @@ export function TracksEditor({
   const files = project.sources.filter((src) => src.group === group);
   const layouts = project.layouts
     .map((l) => ({ ...l, files: files.filter((f) => f.layout === l.id) }))
-    .filter((l) => l.files.length > 0);
+    .filter((l) => l.files.length > 0)
+    // Numbered before hiding, so a layout keeps its number when others are hidden.
+    .map((l, i) => ({ ...l, number: i + 1 }));
+  // A layout whose files are all unticked is hidden until one is ticked again.
+  const shown = layouts.filter((l) => l.files.some((f) => f.ticked));
+  const hidden = layouts.length - shown.length;
 
   const describe = (tracks: Track[]) => {
     const audio = tracks.filter((t) => t.kind === "Audio").length;
@@ -61,14 +66,22 @@ export function TracksEditor({
             {files.length} file{files.length === 1 ? "" : "s"} in {layouts.length} layout{layouts.length === 1 ? "" : "s"}
             {project.groups.length > 1 && ` · group ${group}`}
           </h2>
+          {hidden > 0 && (
+            <span className="muted">
+              {hidden} layout{hidden === 1 ? "" : "s"} hidden: {hidden === 1 ? "its files are" : "their files are"} all unticked
+            </span>
+          )}
         </div>
       </div>
       <div className="editor-body">
         <Banner text="These are the tracks in your files. For now every track, attachment and chapter is carried across unchanged; choosing tracks arrives in milestone 4. Output names and titles can be changed in the episode lists; an empty box keeps the source's. Files whose tracks differ get their own layout below." />
-        {layouts.map((layout, i) => (
+        {shown.length === 0 && layouts.length > 0 && (
+          <p className="muted">Every file is unticked. Tick a file in Sources to see its tracks and names.</p>
+        )}
+        {shown.map((layout) => (
           <section key={layout.id} className="layout-block">
             <div className="layout-head">
-              <Eyebrow>LAYOUT {i + 1}</Eyebrow>
+              <Eyebrow>LAYOUT {layout.number}</Eyebrow>
               <span className="muted">
                 {layout.files.length} file{layout.files.length === 1 ? "" : "s"} · {describe(layout.tracks)}
               </span>

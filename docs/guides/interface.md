@@ -53,6 +53,8 @@ In **Episodes**, each file has two boxes:
 
 Three buttons above the list fill them for every file in the layout: **Names from titles** names each output after its file's title (handy when sources are called `JJK_S01E01.mkv` but titled "Jujutsu Kaisen - S01E01 - Ryomen Sukuna"), **Titles from names** sets each title to its output name, and **Reset** empties the boxes. Two files given the same output name are refused when you press Start. A file with its own output name is listed by that name in the queue. Names are kept while Amberkit is open; saving them with the project arrives in milestone 2.
 
+A layout whose files are all unticked in Sources is hidden, and comes back in its place when one of them is ticked again. Layouts keep their numbers either way, so Layout 3 is still Layout 3 when 1 and 2 are hidden.
+
 ### Encoding
 
 Click the Encode card in the recipe to open its settings in the middle. A toggle at the top switches between two modes:
