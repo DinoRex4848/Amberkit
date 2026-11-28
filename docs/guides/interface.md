@@ -28,6 +28,7 @@ The preview and the recipe follow the file you clicked last.
 Right-click (or press the Menu key, or Shift+F10) for actions on what is under the pointer:
 
 - **Sources**: tick, select all, unlink into a new group, move to a group, show in file manager, remove from the project. Right-clicking a file outside the selection selects it first.
+- **Sources, empty space below the files**: **Refresh files** reads the opened folder again (also F5), picking up files added, renamed or removed since it was opened. Loose files added one by one are not refreshed. **Add files or a folder** and **Select all** are there too.
 - **Recipe layers**: edit, turn on or off, move up or down, duplicate, save as a new VS filter, remove.
 - **Queue items**: open the output folder, show the job's script and commands, show in the log, cancel, or remove a finished job from the list.
 - **Library items**: open or edit, duplicate, export, delete. Built-in items cannot be deleted; duplicate one to make your own.

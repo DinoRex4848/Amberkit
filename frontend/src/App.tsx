@@ -498,6 +498,7 @@ export function App() {
             defaultCompare={defaultCompare}
             onOpenFolder={openFolder}
             onAddFiles={addFiles}
+            onRescan={rescan}
             models={models}
             onAddModel={addModel}
             onBuildEngine={buildEngine}

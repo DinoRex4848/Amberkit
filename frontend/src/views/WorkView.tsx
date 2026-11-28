@@ -19,6 +19,7 @@ export function WorkView({
   defaultCompare,
   onOpenFolder,
   onAddFiles,
+  onRescan,
   models,
   onAddModel,
   onBuildEngine,
@@ -37,6 +38,7 @@ export function WorkView({
   defaultCompare: CompareMode;
   onOpenFolder: () => void;
   onAddFiles: () => void;
+  onRescan: () => void;
   models: ModelsInfo;
   onAddModel: () => Promise<string | null>;
   onBuildEngine: (model: string, width: number, height: number) => void;
@@ -137,7 +139,7 @@ export function WorkView({
 
   return (
     <div className="work">
-      <SourcesPanel project={project} selection={selection} onSelection={onSelection} onTick={onTick} onAdd={onAddFiles} />
+      <SourcesPanel project={project} selection={selection} onSelection={onSelection} onTick={onTick} onAdd={onAddFiles} onRescan={onRescan} />
       <section
         className="centre"
         ref={centre}
