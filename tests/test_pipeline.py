@@ -181,3 +181,23 @@ def test_remux_does_not_warn_about_dropping_hdr_and_covers_are_mentioned():
 
 def test_planned_size_is_recorded_for_the_check():
     assert plan(project.new_recipe(model="m")).size == (3840, 2160)
+
+
+def test_unticked_tracks_are_left_out():
+    from amberkit.core.probe import Track
+
+    tracks = [Track(1, "Audio", 1, "Japanese", "FLAC 2.0", "", True), Track(2, "Audio", 2, "English", "AAC 2.0", "", False),
+              Track(3, "Subtitles", 1, "English", "ASS", "", True, codec="ass"),
+              Track(4, "Subtitles", 2, "English", "Text", "", False, codec="mov_text")]
+    media = info(tracks=tracks, attachments=3, chapters=6)
+    p = plan(project.new_recipe(model="m"), media)
+    assert "1:a?" in p.ffmpeg and "2:s?" in p.ffmpeg and "2:t?" in p.ffmpeg
+    p = pipeline.plan_job(Path("/videos/E01.mkv"), media, project.new_recipe(model="m"), {}, ffmpeg=Path("/bin/ffmpeg"),
+                          find_model=lambda i: MODEL, engine_path=lambda *a: Path("/e"), drop=["a2", "s1", "f", "c"])
+    cmd = p.ffmpeg
+    maps = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-map"]
+    assert maps == ["0:v:0", "1:a:0", "2:s:1"]
+    assert cmd[cmd.index("-map_chapters") + 1] == "-1"
+    # The text subtitle is now the first kept one.
+    assert cmd[cmd.index("-c:s:0") + 1] == "srt"
+    assert p.keeps == {"Audio": 1, "Subtitles": 1, "attachments": 0, "chapters": 0}

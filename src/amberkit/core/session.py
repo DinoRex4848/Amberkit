@@ -25,9 +25,11 @@ def _given(names: dict, source_id: str) -> dict:
     """The output name and title set for one file, ignoring anything malformed."""
     given = names.get(source_id)
     if not isinstance(given, dict):
-        return {}
+        return {"name": "", "title": None, "drop": []}
     title = given.get("title")
-    return {"name": str(given.get("name") or ""), "title": title if isinstance(title, str) else None}
+    drop = given.get("drop")
+    return {"name": str(given.get("name") or ""), "title": title if isinstance(title, str) else None,
+            "drop": [str(d) for d in drop] if isinstance(drop, list) else []}
 
 
 class Session:
@@ -232,7 +234,8 @@ class Session:
 
     def _plans(self, source_ids: list[str], recipe: dict,
                names: dict | None = None) -> list[tuple[project.SourceFile, pipeline.Plan]]:
-        """Plan each file. ``names`` maps a source id to {"name": …, "title": …} the user set for it."""
+        """Plan each file. ``names`` maps a source id to {"name": …, "title": …, "drop": [track ids]}
+        the user set for it in Tracks & names."""
         ctx = self.context()
         names = names or {}
         out = []
@@ -246,7 +249,8 @@ class Session:
             given = _given(names, sid)
             out.append((src, pipeline.plan_job(src.path, src.info, recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
                                                find_model=ctx.find_model, engine_path=self.engine_path,
-                                               name=str(given.get("name") or ""), title=given.get("title"))))
+                                               name=given["name"], title=given["title"],
+                                               drop=given["drop"])))
         # Two files must never write the same output.
         seen: dict[Path, str] = {}
         for src, plan in out:
@@ -314,8 +318,8 @@ class Session:
             depends = [self.queue.add_engine(need) for need in plan.engines]
             given = _given(names, src.id)
             self.queue.add_video(src.id, src.path, src.info, recipe, plan.route, depends, existing,
-                                 out_name=str(given.get("name") or ""), out_title=given.get("title"),
-                                 target=plan.output)
+                                 out_name=given["name"], out_title=given["title"],
+                                 target=plan.output, drop=given["drop"])
             queued += 1
         self.queue.changed()
         return {"queued": queued, "skipped": skipped, "queue": self.queue.snapshot()}

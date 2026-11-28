@@ -11,19 +11,22 @@ import { applyAppearance } from "./lib/appearance";
 import { useNotify } from "./lib/notify";
 import { ProgressProvider } from "./lib/progress";
 import { findShortcut, isControl, isTyping } from "./lib/shortcuts";
-import type { Bootstrap, Source, LogLine, ModelsInfo, Project, QueueItem, Recipe, RuntimeStatus, StartCheck, Theme, Values } from "./lib/types";
+import type { Bootstrap, Source, TrackLayout, LogLine, ModelsInfo, Project, QueueItem, Recipe, RuntimeStatus, StartCheck, Theme, Values } from "./lib/types";
 import { LibraryView } from "./views/LibraryView";
 import { WorkView } from "./views/WorkView";
 
-type Names = Record<string, { name?: string; title?: string }>;
+type Names = Record<string, { name?: string; title?: string; drop?: string[] }>;
 
-/** Output names and titles the user typed, for the files that have any. Empty boxes keep the source's. */
-function namesOf(sources: Source[]): Names {
+/** What Tracks & names sets for each file: typed output names and titles (empty boxes keep the source's),
+ *  and the tracks unticked in its layout, which are left out. */
+function namesOf(sources: Source[], layouts: TrackLayout[]): Names {
   const out: Names = {};
   for (const s of sources) {
     const name = s.outName?.trim();
     const title = s.outTitle?.trim();
-    if (name || title) out[s.id] = { ...(name ? { name } : {}), ...(title ? { title } : {}) };
+    const drop = layouts.find((l) => l.id === s.layout)?.tracks.filter((t) => !t.keep).map((t) => t.id) ?? [];
+    if (name || title || drop.length)
+      out[s.id] = { ...(name ? { name } : {}), ...(title ? { title } : {}), ...(drop.length ? { drop } : {}) };
   }
   return out;
 }
@@ -370,7 +373,7 @@ export function App() {
     const group = shown.groups[0];
     const ids = startable.filter((s) => s.group === group.id).map((s) => s.id);
     try {
-      const names = namesOf(shown.sources.filter((s) => ids.includes(s.id)));
+      const names = namesOf(shown.sources.filter((s) => ids.includes(s.id)), shown.layouts);
       const check = await api.checkStart(ids, group.recipe, names);
       const fatal = check.errors.filter((e) => !e.file);
       // Stop only when no file can go: one file can have several errors.
@@ -432,7 +435,15 @@ export function App() {
         return was ? { ...s, ticked: s.ticked && was.ticked, outName: was.outName, outTitle: was.outTitle } : s;
       });
       const groups = r.project.groups.map((g, i) => ({ ...g, recipe: old.groups[i]?.recipe ?? g.recipe }));
-      setProjectState({ ...r.project, sources, groups });
+      // Unticked tracks carry over to the layout the same files are in now.
+      const layouts = r.project.layouts.map((l) => {
+        const file = sources.find((s) => s.layout === l.id);
+        const was = file && before.get(file.path ?? file.name);
+        const oldLayout = was && old.layouts.find((x) => x.id === was.layout);
+        if (!oldLayout) return l;
+        return { ...l, tracks: l.tracks.map((t) => ({ ...t, keep: oldLayout.tracks.find((x) => x.id === t.id)?.keep ?? t.keep })) };
+      });
+      setProjectState({ ...r.project, sources, groups, layouts });
       setLog(r.log);
       // Keep the selection on the same files, under their new ids.
       const idOf = new Map(sources.map((s) => [s.path ?? s.name, s.id]));

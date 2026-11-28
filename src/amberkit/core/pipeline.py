@@ -66,6 +66,8 @@ class Plan:
     engines: list[EngineNeed] = field(default_factory=list)
     #: The picture size the output should have, when Amberkit knows it (no -vf that could change it).
     size: tuple[int, int] | None = None
+    #: What the output should hold: audio and subtitle counts, attachments, and whether it has chapters.
+    keeps: dict[str, int] = field(default_factory=dict)
     problems: list[Problem] = field(default_factory=list)
 
     @property
@@ -188,18 +190,41 @@ def _source_inputs(source: Path) -> list[str]:
     return ["-fflags", "+genpts", "-i", str(source), "-i", str(source)]
 
 
-def _carry_streams(audio: int, other: int, info: MediaInfo | None = None) -> list[str]:
-    """Everything but the video, carried across unchanged (Tracks & names arrives in milestone 4).
+def track_id(kind: str, n: int) -> str:
+    """The id Tracks & names gives a track: ``a1`` for Audio 1, ``s2`` for Subtitles 2."""
+    return f"{kind[0].lower()}{n}"
 
+
+def _carry_streams(audio: int, other: int, info: MediaInfo | None = None, drop: frozenset[str] = frozenset()) -> list[str]:
+    """Everything but the video, copied from the source, less the tracks unticked in Tracks & names.
+
+    ``drop`` holds track ids (``a2``, ``s1``), ``f`` for every attachment and ``c`` for chapters.
     Subtitles Matroska cannot hold (MP4's text subtitles) are converted to SRT, keeping their text and timing.
     """
-    args = ["-map", f"{audio}:a?", "-map", f"{other}:s?", "-map", f"{other}:t?", "-map_chapters", str(other),
-            "-map_metadata", str(other), "-c:a", "copy", "-c:s", "copy", "-c:t", "copy"]
-    subs = [t for t in info.tracks if t.kind == "Subtitles"] if info else []
-    for n, track in enumerate(subs):
+    tracks = info.tracks if info else []
+    args: list[str] = []
+    for kind, letter, inp in (("Audio", "a", audio), ("Subtitles", "s", other)):
+        mine = [t for t in tracks if t.kind == kind]
+        if not any(track_id(kind, t.n) in drop for t in mine):
+            args += ["-map", f"{inp}:{letter}?"]
+        else:
+            args += [a for t in mine if track_id(kind, t.n) not in drop for a in ("-map", f"{inp}:{letter}:{t.n - 1}")]
+    if "f" not in drop:
+        args += ["-map", f"{other}:t?"]
+    args += ["-map_chapters", "-1" if "c" in drop else str(other), "-map_metadata", str(other),
+             "-c:a", "copy", "-c:s", "copy", "-c:t", "copy"]
+    kept_subs = [t for t in tracks if t.kind == "Subtitles" and track_id("Subtitles", t.n) not in drop]
+    for n, track in enumerate(kept_subs):
         if track.codec in SUBTITLE_CONVERT:
             args += [f"-c:s:{n}", SUBTITLE_CONVERT[track.codec]]
     return args
+
+
+def _keeps(info: MediaInfo, drop: frozenset[str]) -> dict[str, int]:
+    count = {k: sum(1 for t in info.tracks if t.kind == k and track_id(k, t.n) not in drop)
+             for k in ("Audio", "Subtitles")}
+    return {**count, "attachments": 0 if "f" in drop else info.attachments,
+            "chapters": 0 if "c" in drop else int(bool(info.chapters))}
 
 
 def plan_job(
@@ -213,14 +238,18 @@ def plan_job(
     engine_path: Any,
     name: str = "",
     title: str | None = None,
+    drop: frozenset[str] | set[str] | list[str] = frozenset(),
 ) -> Plan:
     """Plan one job.
 
     ``find_model(id) -> Model`` and ``engine_path(model, w, h, precision) -> Path | None``
     are passed in, so planning needs neither the models folder nor a GPU in tests.
+    ``drop`` names the tracks unticked in Tracks & names (see ``_carry_streams``).
     """
+    drop = frozenset(drop)
     output = output_path(source, recipe, settings, name)
-    plan = Plan(route=ROUTE_REMUX, output=output, partial=partial_of(output), frames=info.frames)
+    plan = Plan(route=ROUTE_REMUX, output=output, partial=partial_of(output), frames=info.frames,
+                keeps=_keeps(info, drop))
     problems = plan.problems
     if output.resolve() == source.resolve():
         problems.append(Problem("error", "The output would replace the source. Choose another output folder."))
@@ -255,7 +284,7 @@ def plan_job(
         plan.size = None if resizes else (info.width, info.height)
         plan.route = ROUTE_FFMPEG if encode_on else ROUTE_REMUX
         plan.ffmpeg = [*head, "-progress", "pipe:1", "-i", str(source), *_source_inputs(source),
-                       "-map", f"0:{info.video_index}", *_carry_streams(1, 2, info), *video_args, *tail]
+                       "-map", f"0:{info.video_index}", *_carry_streams(1, 2, info, drop), *video_args, *tail]
         return plan
 
     plan.route = ROUTE_VS
@@ -358,6 +387,6 @@ def plan_job(
         dar = info.sar * info.width / info.height
         aspect = ["-aspect", f"{dar.numerator}:{dar.denominator}"]
     plan.ffmpeg = [*head, *offset, "-f", "yuv4mpegpipe", "-i", "-", *_source_inputs(source), "-map", "0:v:0",
-                   *_carry_streams(1, 2, info), *video_args, *aspect,
+                   *_carry_streams(1, 2, info, drop), *video_args, *aspect,
                    *_colour_tags(info, video_args, matrix), *rest]
     return plan

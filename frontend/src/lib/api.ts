@@ -85,9 +85,9 @@ export const api = {
   buildEngine: (model: string, width: number, height: number) =>
     call<{ queued: boolean; message: string }>("POST", "/api/models/engine", { model, width, height }),
   runtime: (refresh = false) => call<RuntimeStatus>("GET", `/api/runtime${refresh ? "?refresh=true" : ""}`),
-  checkStart: (sources: string[], recipe: Recipe, names: Record<string, { name?: string; title?: string }> = {}) =>
+  checkStart: (sources: string[], recipe: Recipe, names: Record<string, { name?: string; title?: string; drop?: string[] }> = {}) =>
     call<StartCheck>("POST", "/api/queue/check", { sources, recipe, names }),
-  start: (sources: string[], recipe: Recipe, existing: string, names: Record<string, { name?: string; title?: string }> = {}) =>
+  start: (sources: string[], recipe: Recipe, existing: string, names: Record<string, { name?: string; title?: string; drop?: string[] }> = {}) =>
     call<{ queued: number; skipped: string[]; queue: QueueItem[] }>("POST", "/api/queue/start", { sources, recipe, existing, names }),
   cancelJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/cancel", { job }),
   removeJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/remove", { job }),

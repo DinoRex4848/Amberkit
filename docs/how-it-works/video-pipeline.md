@@ -76,7 +76,7 @@ This is the method Dino Compile's compile step uses, which is known to give file
 
 ## Tracks
 
-In milestone 1, every audio track, subtitle, attachment and chapter, and the file's title and tags, are copied across unchanged. The exception is MP4's text subtitles (`mov_text`), which Matroska cannot hold: they are converted to SRT, keeping their text and timing. A cover picture is not carried, and Amberkit says so before the job starts. Choosing tracks, their order and names arrives with Tracks & names in milestone 4.
+Every audio track, subtitle, attachment and chapter, and the file's title and tags, are copied across unchanged, except the tracks unticked in Tracks & names, which are left out (each kept track is mapped by its number, `-map 1:a:0`; unticked fonts drop every attachment, unticked chapters write `-map_chapters -1`). The exception is MP4's text subtitles (`mov_text`), which Matroska cannot hold: they are converted to SRT, keeping their text and timing. A cover picture is not carried, and Amberkit says so before the job starts. Reordering tracks and changing their names arrives with Tracks & names in milestone 4.
 
 ## Cancelling and closing
 

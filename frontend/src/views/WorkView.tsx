@@ -65,6 +65,15 @@ export function WorkView({
   const source = project.sources.find((s) => s.id === selection.focus) ?? project.sources[0];
   const group = project.groups.find((g) => g.id === source?.group) ?? project.groups[0];
   const fileCount = project.sources.filter((s) => s.group === group.id).length;
+  const groupFiles = project.sources.filter((s) => s.group === group.id);
+  const leftOut = project.layouts
+    .filter((l) => groupFiles.some((s) => s.layout === l.id))
+    .reduce((n, l) => n + l.tracks.filter((t) => !t.keep).length, 0);
+  const renamed = groupFiles.filter((s) => s.outName?.trim() || s.outTitle?.trim()).length;
+  const trackSummaries = {
+    t1: leftOut ? `${leftOut} left out` : "All kept",
+    t2: renamed ? `${renamed} renamed` : "Unchanged",
+  };
 
   // Edits are functions of the latest recipe, so a slow reply or two quick
   // clicks never undo one another. Stable, so the memoised panels stay put.
@@ -160,6 +169,7 @@ export function WorkView({
         onAddModel={onAddModel}
         onBuildEngine={onBuildEngine}
         queue={project.queue}
+        trackSummaries={trackSummaries}
         size={source?.size?.[0] ? source.size : undefined}
         runtime={runtime}
       />

@@ -74,7 +74,7 @@ export function TracksEditor({
         </div>
       </div>
       <div className="editor-body">
-        <Banner text="These are the tracks in your files. For now every track, attachment and chapter is carried across unchanged; choosing tracks arrives in milestone 4. Output names and titles can be changed in the episode lists; an empty box keeps the source's. Files whose tracks differ get their own layout below." />
+        <Banner text="These are the tracks in your files. Untick a track, the fonts or the chapters to leave them out of the outputs of every file in that layout; reordering and renaming tracks arrive in milestone 4. Output names and titles can be changed in the episode lists; an empty box keeps the source's. Files whose tracks differ get their own layout below." />
         {shown.length === 0 && layouts.length > 0 && (
           <p className="muted">Every file is unticked. Tick a file in Sources to see its tracks and names.</p>
         )}

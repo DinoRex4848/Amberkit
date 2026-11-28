@@ -133,6 +133,7 @@ export const RecipePanel = memo(function RecipePanel({
   onAddModel,
   onBuildEngine,
   queue,
+  trackSummaries,
   size,
   runtime,
 }: {
@@ -148,6 +149,8 @@ export const RecipePanel = memo(function RecipePanel({
   onAddModel: () => Promise<string | null>;
   onBuildEngine: (model: string, width: number, height: number) => void;
   queue: QueueItem[];
+  /** Live summaries for the Tracks & names cards, by item id, from what is set in the editor. */
+  trackSummaries?: Record<string, string>;
   /** Picture size of the selected source, for the engine status. */
   size?: [number, number];
   runtime: RuntimeStatus | null;
@@ -454,7 +457,7 @@ export const RecipePanel = memo(function RecipePanel({
               selected={selection.part === "tracks" && selection.id === item.id}
               off={!item.enabled}
               title={item.title}
-              summary={item.summary}
+              summary={trackSummaries?.[item.id] ?? item.summary}
               onClick={() =>
                 onSelect(selection.part === "tracks" && selection.id === item.id ? PREVIEW : { part: "tracks", id: item.id })
               }

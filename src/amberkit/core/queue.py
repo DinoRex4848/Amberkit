@@ -46,6 +46,8 @@ class Job:
     #: Output name (no extension) and title for this file, when the user set them.
     out_name: str = ""
     out_title: str | None = None
+    #: Track ids unticked in Tracks & names, left out of the output.
+    drop: list[str] = field(default_factory=list)
     #: Where the job will write, as planned when it was queued (so two jobs never share an output).
     target: Path | None = None
     depends: list[str] = field(default_factory=list)
@@ -206,13 +208,13 @@ class Queue:
 
     def add_video(self, source_id: str, path: Path, info: MediaInfo, recipe: dict, route: str,
                   depends: list[str], existing: str, out_name: str = "", out_title: str | None = None,
-                  target: Path | None = None) -> str:
+                  target: Path | None = None, drop: list[str] | None = None) -> str:
         with self._lock:
             # A file given its own output name is listed by that name, so it is easy to tell apart.
             shown = f"{pipeline.clean_name(out_name).removesuffix('.mkv')}.mkv" if out_name else path.name
             job = Job(id=f"j{next(self._ids)}", kind="video", name=shown, source=source_id, path=path, info=info,
                       recipe=json.loads(json.dumps(recipe)), depends=depends, existing=existing, route=route,
-                      out_name=out_name, out_title=out_title, target=target)
+                      out_name=out_name, out_title=out_title, target=target, drop=list(drop or []))
             self._jobs.append(job)
             self._wake.notify_all()
         return job.id
@@ -363,7 +365,7 @@ class Queue:
         info = job.info or probe(job.path, ctx.ffprobe)
         plan = pipeline.plan_job(job.path, info, job.recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
                                  find_model=ctx.find_model, engine_path=ctx.engine_path, name=job.out_name,
-                                 title=job.out_title)
+                                 title=job.out_title, drop=job.drop)
         job.plan, job.route = plan, plan.route
         if plan.errors:
             raise RuntimeError(plan.errors[0].message)
@@ -386,7 +388,7 @@ class Queue:
 
         job.detail = "Checking the output"
         self.changed()
-        problem = self._verify(plan.partial, info, ctx.ffprobe, plan.size)
+        problem = self._verify(plan.partial, info, ctx.ffprobe, plan.size, plan.keeps)
         if job.id in self._cancelled:  # cancelled while checking
             self._was_cancelled(job)
             return
@@ -401,7 +403,8 @@ class Queue:
         job.detail = f"Finished in {_duration(time.time() - job.started)}"
         self.log(f"{job.name}: finished. Output checked and saved as {final.name}.", "ok")
 
-    def _verify(self, path: Path, source: MediaInfo, ffprobe: Path, size: tuple[int, int] | None = None) -> str:
+    def _verify(self, path: Path, source: MediaInfo, ffprobe: Path, size: tuple[int, int] | None = None,
+                keeps: dict[str, int] | None = None) -> str:
         """Why the output is not good enough to keep, or "" when it is."""
         if not path.is_file() or path.stat().st_size == 0:
             return "no file was written"
@@ -414,15 +417,16 @@ class Queue:
             return f"its video is {out.duration_text} long, the source's is {source.duration_text}"
         if size and (out.width, out.height) != size:
             return f"its picture is {out.width}×{out.height}, not the planned {size[0]}×{size[1]}"
+        # What the plan meant to keep: the source's tracks less any unticked in Tracks & names.
+        keeps = keeps or pipeline._keeps(source, frozenset())
         for kind in ("Audio", "Subtitles"):
-            want = sum(t.kind == kind for t in source.tracks)
             got = sum(t.kind == kind for t in out.tracks)
-            if got != want:
-                return f"it has {got} {kind.lower()} track{'s' if got != 1 else ''}, the source has {want}"
-        if out.attachments != source.attachments:
-            return f"it has {out.attachments} attachments, the source has {source.attachments}"
-        if bool(out.chapters) != bool(source.chapters):
-            return "its chapters are missing"
+            if got != keeps[kind]:
+                return f"it has {got} {kind.lower()} track{'s' if got != 1 else ''}, {keeps[kind]} were to be kept"
+        if out.attachments != keeps["attachments"]:
+            return f"it has {out.attachments} attachments, {keeps['attachments']} were to be kept"
+        if bool(out.chapters) != bool(keeps["chapters"]):
+            return "its chapters are missing" if keeps["chapters"] else "it has chapters that were to be left out"
         if any(t.kind == "Audio" for t in out.tracks):
             try:
                 lead = audio_lead(path, ffprobe)

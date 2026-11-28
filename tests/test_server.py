@@ -253,3 +253,35 @@ def test_websocket_sends_the_queue_on_connect(client):
     with client.websocket_connect(f"/ws?token={TOKEN}", headers={"host": "127.0.0.1:8765"}) as ws:
         assert ws.receive_json()["type"] == "hello"
         assert ws.receive_json() == {"type": "queue", "queue": []}
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="needs FFmpeg")
+def test_unticked_subtitles_are_left_out_end_to_end(tmp_path):
+    import subprocess
+    import time
+
+    videos = tmp_path / "v"
+    videos.mkdir()
+    srt = tmp_path / "s.srt"
+    srt.write_text("1\n00:00:00,000 --> 00:00:01,000\nHello\n", encoding="utf-8")
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=8:duration=2",
+                    "-f", "lavfi", "-i", "sine=duration=2", "-i", str(srt), "-map", "0", "-map", "1", "-map", "2",
+                    "-c:v", "ffv1", "-c:a", "flac", "-c:s", "ass", str(videos / "E.mkv")], check=True)
+    c = TestClient(create_app(TOKEN, web_dir=tmp_path / "noweb"), base_url="http://127.0.0.1:1")
+    proj = c.post("/api/project/open", json={"folder": str(videos)}, headers=HDR).json()["project"]
+    assert [t["id"] for t in proj["layouts"][0]["tracks"]] == ["a1", "s1"]
+    recipe = proj["groups"][0]["recipe"]
+    recipe["video"]["enabled"] = False
+    recipe["encode"]["enabled"] = False
+    body = {"sources": ["s1"], "recipe": recipe, "names": {"s1": {"drop": ["s1"]}}}
+    assert c.post("/api/queue/start", json=body, headers=HDR).json()["queued"] == 1
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        job = c.get("/api/bootstrap", headers=HDR).json()["queue"][0]
+        if job["state"] not in ("queued", "running"):
+            break
+        time.sleep(0.2)
+    assert job["state"] == "done", c.get(f"/api/queue/{job['id']}", headers=HDR).json()["log"]
+    kinds = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0",
+                            job["output"]], capture_output=True, text=True).stdout.split()
+    assert kinds == ["video", "audio"]
