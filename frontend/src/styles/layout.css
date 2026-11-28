@@ -269,6 +269,7 @@
 }
 .lib-item {
   position: relative;
+  min-width: 0;
   border: 1px solid var(--line);
   border-radius: var(--r-card);
   background: var(--panel);
@@ -304,6 +305,12 @@
 .lib-grid .lib-name {
   font-size: var(--fs-13);
   font-weight: 500;
+  /* Long model names (often one word joined by underscores) wrap, up to two lines. */
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 .lib-grid .lib-desc {
   flex: 1;
@@ -329,6 +336,10 @@
 }
 .lib-rows .lib-name {
   font-size: var(--fs-12);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .lib-rows .tag {
   justify-self: end;

@@ -231,7 +231,7 @@ export function LibraryView({
                 }}
               >
                 <span className="lib-icon">{kind.icon}</span>
-                <span className="lib-name">{e.name}</span>
+                <span className="lib-name" title={e.name}>{e.name}</span>
                 <span className="lib-desc">{e.description}</span>
                 <Tag>{e.tag}</Tag>
               </div>
