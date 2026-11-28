@@ -50,12 +50,14 @@ class Bridge(QObject):
 
     _pick = Signal(object)
     _reveal = Signal(str)
+    _quit = Signal()
 
     def __init__(self, window: QMainWindow):
         super().__init__()
         self.window = window
         self._pick.connect(self._do_pick, Qt.ConnectionType.QueuedConnection)
         self._reveal.connect(self._do_reveal, Qt.ConnectionType.QueuedConnection)
+        self._quit.connect(self._do_quit, Qt.ConnectionType.QueuedConnection)
 
     # Called from server worker threads.
     def pick_folder(self, title: str, start: str) -> str | None:
@@ -73,6 +75,15 @@ class Bridge(QObject):
 
     def reveal(self, path: Path) -> None:
         self._reveal.emit(str(path))
+
+    def quit(self) -> None:
+        """The user confirmed closing in the page's own dialog."""
+        self._quit.emit()
+
+    @Slot()
+    def _do_quit(self) -> None:
+        self.window.close_confirmed = True
+        self.window.close()
 
     @Slot(object)
     def _do_pick(self, job: dict) -> None:
@@ -146,18 +157,34 @@ class Window(QMainWindow):
         self.setCentralWidget(self.view)
         self.view.setUrl(QUrl(f"{server.origin}/?token={token}"))
 
+    close_confirmed = False
+
     def closeEvent(self, event):  # noqa: N802
         session = self.server.server.config.app.state.session
         running = [j for j in session.queue.snapshot() if j["state"] == "running"]
-        if running:
-            answer = QMessageBox.question(
-                self, "A job is running",
-                f"{running[0]['name']} is still running. Closing Amberkit stops it, and its unfinished output is "
-                "deleted. Close anyway?",
+        if running and not self.close_confirmed:
+            # Ask in the page, in Amberkit's own dialog; its answer comes back through /api/shell/quit.
+            # If the page cannot answer (still loading, or stuck), fall back to a system dialog.
+            event.ignore()
+            name = running[0]["name"]
+
+            def answered(handled) -> None:
+                if handled is True:
+                    return
+                answer = QMessageBox.question(
+                    self, "A job is running",
+                    f"{name} is still running. Closing Amberkit stops it, and its unfinished output is "
+                    "deleted. Close anyway?",
+                )
+                if answer == QMessageBox.StandardButton.Yes:
+                    self.close_confirmed = True
+                    self.close()
+
+            self.page.runJavaScript(
+                "typeof window.__amberkitAskClose === 'function' ? (window.__amberkitAskClose(), true) : false",
+                0, answered,
             )
-            if answer != QMessageBox.StandardButton.Yes:
-                event.ignore()
-                return
+            return
         session.queue.stop()
         self.server.stop()
         super().closeEvent(event)
@@ -190,6 +217,9 @@ def run(port: int = 0) -> int:
 
         def reveal(self, path):
             holder["bridge"].reveal(path)
+
+        def quit(self):
+            holder["bridge"].quit()
 
     server = LoopbackServer(create_app(token, shell=LateBridge()), port)
     server.start()

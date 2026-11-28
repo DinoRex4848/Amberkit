@@ -34,6 +34,8 @@ class ShellHooks(Protocol):
 
     def reveal(self, path: Path) -> None: ...
 
+    def quit(self) -> None: ...
+
 
 class Broadcaster:
     """Sends core events to every open WebSocket, from any thread."""
@@ -189,6 +191,14 @@ def create_app(
             return {"opened": False, "path": str(folder)}
         shell.reveal(folder)
         return {"opened": True, "path": str(folder)}
+
+    @app.post("/api/shell/quit")
+    def quit_app() -> dict:
+        """Close the window: sent after the user confirmed closing while a job runs."""
+        if shell is None:
+            raise HTTPException(501, "Only the Amberkit window can be closed this way.")
+        shell.quit()
+        return {"closing": True}
 
     @app.post("/api/shell/show-file")
     def show_file(path: str = Body(..., embed=True)) -> dict:

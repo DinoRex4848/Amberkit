@@ -203,8 +203,8 @@ export function EncodeEditor({
                     onChange={(i) => setSimple({ preset: enc.presets[i] })}
                   />
                   <div className="slider-ends">
-                    <span>Faster</span>
                     <span>Slower, smaller files</span>
+                    <span>Faster</span>
                   </div>
                 </div>
               )}

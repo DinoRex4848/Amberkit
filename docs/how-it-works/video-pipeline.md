@@ -71,7 +71,7 @@ In milestone 1, every audio track, subtitle, attachment and chapter, and the fil
 
 ## Cancelling and closing
 
-Cancelling a job ends its worker and FFmpeg, and deletes the unfinished `.partial` file. Closing Amberkit while a job runs asks first, then does the same.
+Cancelling a job ends its worker and FFmpeg, and deletes the unfinished `.partial` file. Closing Amberkit while a job runs asks first, in Amberkit's own dialog (**Keep working** or **Stop it and close**), then does the same. Jobs still waiting in the queue are not kept.
 
 ## Job files
 

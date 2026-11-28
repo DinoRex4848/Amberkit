@@ -75,6 +75,7 @@ export const api = {
     call<{ opened: boolean; path: string }>("POST", "/api/shell/reveal", { target }),
   pickFiles: (title: string, kind: "videos" | "models", start = "") =>
     call<{ paths: string[] }>("POST", "/api/shell/pick-files", { title, kind, start }),
+  quit: () => call<{ closing: boolean }>("POST", "/api/shell/quit", {}),
   showFile: (path: string) => call<{ opened: boolean; path: string }>("POST", "/api/shell/show-file", { path }),
   openProject: (folder: string) => call<{ project: Project; log: LogLine[] }>("POST", "/api/project/open", { folder }),
   addFiles: (files: string[]) => call<{ project: Project; log: LogLine[] }>("POST", "/api/project/add", { files }),

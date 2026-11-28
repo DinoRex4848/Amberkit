@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CircleAlert, Unplug } from "lucide-react";
+import { CircleAlert, TriangleAlert, Unplug } from "lucide-react";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { StartDialog, type ExistingAnswer } from "./components/StartDialog";
+import { Dialog } from "./components/Dialog";
 import type { SourceSelection } from "./components/SourcesPanel";
 import { TopBar, type Section } from "./components/TopBar";
 import type { CompareMode } from "./components/PreviewStage";
@@ -72,6 +73,16 @@ export function App() {
   const [startCheck, setStartCheck] = useState<{ check: StartCheck; ids: string[]; recipe: Recipe; names: Names; ask: { lose: boolean; existing: boolean; engines: boolean }; existing: ExistingAnswer } | null>(null);
   const everConnected = useRef(false);
   const modelJobsDone = useRef(new Set<string>());
+  const [closeAsk, setCloseAsk] = useState(false);
+
+  // The window asks here before closing while a job runs (see shell/window.py).
+  useEffect(() => {
+    const w = window as unknown as { __amberkitAskClose?: () => void };
+    w.__amberkitAskClose = () => setCloseAsk(true);
+    return () => {
+      delete w.__amberkitAskClose;
+    };
+  }, []);
 
   useEffect(() => {
     api
@@ -512,6 +523,34 @@ export function App() {
             onOpenEngines={() => api.reveal("engines").then((r) => !r.opened && notify.push("info", "Your engines folder", r.path)).catch(() => undefined)} />
         )}
       </main>
+      {closeAsk && (
+        <Dialog
+          title="A job is running"
+          icon={<TriangleAlert size={17} className="warn-text" />}
+          onClose={() => setCloseAsk(false)}
+          actions={
+            <>
+              <button className="btn primary" onClick={() => setCloseAsk(false)}>
+                Keep working
+              </button>
+              <button
+                className="btn danger"
+                onClick={() => {
+                  setCloseAsk(false);
+                  api.quit().catch((e: ApiError) => notify.push("danger", "Could not close", e.message));
+                }}
+              >
+                Stop it and close
+              </button>
+            </>
+          }
+        >
+          <p>
+            <strong>{queue.find((q) => q.state === "running")?.name ?? "A job"}</strong> is still running. Closing Amberkit stops it, and its unfinished
+            output is deleted. Jobs still waiting in the queue are not kept either.
+          </p>
+        </Dialog>
+      )}
       {startCheck && (
         <StartDialog check={startCheck.check} ask={startCheck.ask} onStart={confirmStart} onClose={() => setStartCheck(null)} />
       )}
