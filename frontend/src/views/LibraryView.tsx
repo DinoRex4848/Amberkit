@@ -192,7 +192,11 @@ export function LibraryView({
                 </button>
               </>
             )}
-            <button className="btn small" onClick={() => notWired(`Import a ${kind.one}`, kind.milestone)}>
+            <button
+              className="btn small"
+              title={tab === "models" ? "Add an .onnx model, or .pth / .safetensors weights to convert" : undefined}
+              onClick={() => (tab === "models" ? void onAddModel() : notWired(`Import a ${kind.one}`, kind.milestone))}
+            >
               <Download size={13} /> Import
             </button>
             <Segmented<View>
