@@ -2,7 +2,7 @@
 
 **An open-source media toolkit for Linux and Windows.** Amberkit upscales video with AI models, applies VapourSynth filters, re-encodes, remuxes and fixes metadata, on single files or whole season folders. Each step works alone or chained with the others.
 
-> **Status: early development.** Planning is done; the code is just getting started. Nothing is usable yet.
+> **Status: early development.** The first working path (model upscaling with a live queue) is done; recipes, filters and the rest are on the way.
 
 ## What it does
 
@@ -55,7 +55,7 @@ Any part can be switched off. Amberkit picks the lightest way to do the job: an 
 
 ## Development
 
-Milestone 0, the app shell, is done. Milestone 1, the first working path, is being tested: open a folder, choose an ONNX model, and run a model upscale with Recover Detail and an encode from a live queue. Engines are built on your machine the first time a model is used. Needs an NVIDIA GPU and FFmpeg; see the setup guide.
+Milestones 0 (the app shell) and 1 (the first working path) are done: open a folder, add a model (.onnx, or .pth / .safetensors weights converted for you), and run a model upscale with Recover Detail and an encode from a live queue, choosing which tracks to keep and naming each output. Engines are built on your machine the first time a model is used. Needs an NVIDIA GPU and FFmpeg; see the setup guide.
 
 - [Development setup](docs/developer/setup.md) for Linux and Windows. In short, run `scripts/dev-setup.sh` and then `scripts/run.sh`.
 - [Architecture overview](docs/developer/architecture.md)

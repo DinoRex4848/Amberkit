@@ -35,17 +35,9 @@ If neither works, users can fix it in the driver: in NVIDIA Control Panel, under
 
 The Keep HDR switch remembers its state, but `simple_args` does not write any colour arguments yet. Using the switch shows a "not wired" message, and the recipe card no longer says "HDR kept". Wiring it means carrying `-color_primaries`, `-color_trc`, `-colorspace`, mastering display and content light level metadata (and the encoder-specific spellings such as `-x265-params hdr10=1:…` and the SVT-AV1 equivalents) from the probed source. HDR10+ and Dolby Vision dynamic metadata need their own handling (rule 8: never drop them silently).
 
-## Milestone 1 checks to finish
+## Left from milestone 1
 
-### Compare with the current upscaler
-
-The plan asks milestone 1 to prove the new pipeline against the current upscaler. Speed is checked: the engine is the bottleneck, and the pipeline keeps 92% of its speed (see the decision in the [architecture overview](architecture.md)). Still to do with real episodes: encode the same file with both, at the same settings, and compare the pictures (and PSNR/SSIM between the two outputs). They should match apart from Recover Detail, which the old upscaler does not have (set it to 0 for the comparison).
-
-### One HDR clip through a model
-
-Run one HDR10 clip through a model and look at the result: highlights, banding, and whether the colour tags make players show it correctly. Record the result per model when model manifests arrive (milestone 5).
-
-### Variable frame rate sources
+### Variable frame rate sources (before release)
 
 Frames go to FFmpeg as Y4M, which has one frame rate. A variable-frame-rate source (some web and phone recordings) would drift out of sync with its audio. Before release: detect VFR in the probe and warn, or pass the source timestamps to the muxer (an MKV timestamps file through mkvmerge).
 
@@ -53,7 +45,6 @@ Frames go to FFmpeg as Y4M, which has one frame rate. A variable-frame-rate sour
 
 - **Jobs at once** (Settings > Queue & performance) is fixed at one job. Two GPU jobs at once rarely helps; an engine build next to an encode could.
 - **Pause** and **Run again** on queue items, and reordering the queue.
-- **Keep** ticks in Tracks & names: every track is carried across until milestone 4.
 - **MP4** output and **video only**: outputs are MKV with all tracks.
 - The project is not saved beside the videos yet (milestone 2, with recipes). Reopening the folder starts from the default recipe, and output names and titles typed in Tracks & names are lost.
 
@@ -63,25 +54,15 @@ Frames go to FFmpeg as Y4M, which has one frame rate. A variable-frame-rate sour
 - Transformer models (DAT, SwinIR, HAT) may need a fixed export size or `multiple_of` in their manifest; Amberkit does not set it yet.
 - The installer should fetch the convert extra (about 1 GB) only when someone first adds weights (milestone 6).
 
-### Windows
-
-Run a model job on Windows: the TensorRT and CUDA wheels, BestSource, FFmpeg found from `PATH`, the process-tree cancel (`taskkill`), and paths with spaces and non-ASCII characters.
-
 ## Interface
 
-### Check the frontend with a real season (milestone 1)
+### Check the frontend with a large season (milestone 2)
 
-Progress ticks no longer redraw the whole window (see "Keeping it fast" in the [architecture overview](architecture.md)), but this has only been tried with the 8 demo files. When real folders load, try a season of a few hundred files with several jobs running, and profile the Sources list. If it is slow, virtualise the list (render only the visible rows).
+Progress ticks no longer redraw the whole window (see "Keeping it fast" in the [architecture overview](architecture.md)), and has been tried with real folders of a few files. Try a season of a few hundred files with several jobs running, and profile the Sources list. If it is slow, virtualise the list (render only the visible rows).
 
 ### Space and the global shortcuts
 
 The global shortcut handler now ignores keys a component already handled (`event.defaultPrevented`). Any new component that uses Space, Enter or arrow keys on a focusable element that is not a native control must call `preventDefault()`, or the shortcut will run too.
-
-## Server
-
-### Real job events over the WebSocket (milestone 1)
-
-The WebSocket now notices a closed connection straight away and closes promptly when the window closes. When real jobs replace the demo ticker, keep the same shape: one task listening for the disconnect, the event sender cancelled when it ends.
 
 ## From the milestone 1 review
 
