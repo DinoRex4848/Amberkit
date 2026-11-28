@@ -126,3 +126,58 @@ def test_own_output_name_and_title():
     assert p.ffmpeg[p.ffmpeg.index("-metadata") + 1] == "title=Show - S01E01 - Pilot"
     # No title given: the source's is kept (no -metadata title).
     assert "-metadata" not in plan(project.new_recipe(model="m")).ffmpeg
+
+
+# ---------------------------------------------------------------- found in the milestone 1 review
+
+def test_late_video_start_is_kept_on_the_model_route():
+    p = plan(project.new_recipe(model="m"), info(video_start=1.0))
+    cmd = p.ffmpeg
+    assert cmd[cmd.index("-itsoffset") + 1] == "1.000000" and cmd.index("-itsoffset") < cmd.index("yuv4mpegpipe")
+    assert "-itsoffset" not in plan(project.new_recipe(model="m")).ffmpeg
+
+
+def test_non_square_pixels_keep_their_shape_on_the_model_route():
+    p = plan(project.new_recipe(model="m"), info(width=720, height=480, sar=Fraction(32, 27)))
+    assert p.ffmpeg[p.ffmpeg.index("-aspect") + 1] == "16:9"
+    assert "-aspect" not in plan(project.new_recipe(model="m")).ffmpeg
+
+
+def test_mp4_text_subtitles_become_srt():
+    from amberkit.core.probe import Track
+
+    tracks = [Track(2, "Subtitles", 1, "English", "ASS", "", True, codec="ass"),
+              Track(3, "Subtitles", 2, "English", "Text", "", False, codec="mov_text")]
+    p = plan(project.new_recipe(model="m"), info(tracks=tracks))
+    assert p.ffmpeg[p.ffmpeg.index("-c:s:1") + 1] == "srt" and "-c:s:0" not in p.ffmpeg
+
+
+def test_sd_output_is_tagged_with_the_matrix_it_was_converted_with():
+    p = plan(project.new_recipe(model="m"), info(width=720, height=480, color_space="unknown",
+                                                 color_primaries="unknown", color_transfer="unknown"))
+    assert "matrix_in_s='170m'" in p.script
+    assert p.ffmpeg[p.ffmpeg.index("-colorspace") + 1] == "smpte170m"
+    rgb = plan(project.new_recipe(model="m"), info(width=640, height=480, color_space="gbr", pix_fmt="gbrp"))
+    assert rgb.ffmpeg[rgb.ffmpeg.index("-colorspace") + 1] == "smpte170m"
+
+
+def test_odd_result_size_is_an_error_before_starting():
+    one = Model(id="m1", name="One", path=Path("/models/one.onnx"), scale=1, graph_precision="fp32",
+                fp32_islands="")
+    p = pipeline.plan_job(Path("/videos/E01.mkv"), info(width=721, height=480), project.new_recipe(model="m1"), {},
+                          ffmpeg=Path("/bin/ffmpeg"), find_model=lambda i: one, engine_path=lambda *a: Path("/e"))
+    assert any("even width" in e.message for e in p.errors)
+
+
+def test_remux_does_not_warn_about_dropping_hdr_and_covers_are_mentioned():
+    recipe = project.new_recipe(model="m")
+    recipe["video"]["enabled"] = False
+    recipe["encode"]["enabled"] = False
+    assert not plan(recipe, info(hdr="HDR10", dynamic_hdr=["Dolby Vision"])).problems
+    p = plan(recipe, info(covers=1, video_index=1))
+    assert any("cover picture" in w.message for w in p.problems)
+    assert p.ffmpeg[p.ffmpeg.index("-map") + 1] == "0:1"
+
+
+def test_planned_size_is_recorded_for_the_check():
+    assert plan(project.new_recipe(model="m")).size == (3840, 2160)

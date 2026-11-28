@@ -93,7 +93,7 @@ export interface Model {
   precision: "fp16" | "fp32";
   islands: string;
   /** Engines already built for this model on this computer. */
-  engines?: { width: number; height: number; precision: string; gpu: string }[];
+  engines?: { width: number; height: number; precision: string; gpu: string; usable?: boolean }[];
 }
 
 export interface ModelsInfo {
@@ -182,6 +182,8 @@ export interface Source {
   outName?: string;
   /** Title for the output, when the user set one; otherwise the source's title is kept. */
   outTitle?: string;
+  /** Full path on disk. */
+  path?: string;
 }
 
 export interface Track {

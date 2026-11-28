@@ -27,17 +27,9 @@ If neither works, users can fix it in the driver: in NVIDIA Control Panel, under
 
 ## Encode
 
-### Replace the Advanced-arguments blocklist with an allowlist (milestone 2)
+### Check the Advanced allowlist against the pinned FFmpeg (milestone 6)
 
-`core/encode.py: check_video_args` refuses known options that touch other streams, inputs or outputs (`-c:a`, `-map`, `-metadata:s:a:0`, `-i`, a stray output file name, …). That catches the usual mistakes, but it is a blocklist matched on spellings, not an FFmpeg parser:
-
-- An option it does not know is accepted, even if it writes a file or affects another stream.
-- It does not know which options take a value. A bare word is treated as an output file when the word before it is also bare. That works for every current FFmpeg option, but the rule is a heuristic.
-- A value that names a file without `=` (for example `-passlogfile` style options not on the list) could slip through.
-
-Before Advanced arguments are actually run, the check should become an allowlist: the per-encoder options (`-crf`, `-preset`, `-x265-params`, `-svtav1-params`, …), video filters (`-vf`, `-filter:v`), `-pix_fmt`, rate control (`-b:v`, `-maxrate:v`, `-bufsize:v`) and stream-specific video options. Anything else should be refused or shown as a warning that names the option. The option list can come from `encoders.toml` plus a short shared list, in keeping with rule 6. Also test it against `ffmpeg -h full` for the pinned FFmpeg (rule 11).
-
-Until then, the interface no longer says the arguments "are all video options". It says no problems were found in its checks.
+`core/encode.py: ALLOWED_OPTIONS` plus each encoder's flags from `encoders.toml` is the allowlist for Advanced arguments (it replaced the blocklist in the milestone 1 review). When the installer pins FFmpeg (rule 11), test the list against `ffmpeg -h full` for that build, and consider moving the shared list into a data file (rule 6). Encoder-private options not on the list are refused until added.
 
 ### Keep HDR (milestone 2)
 
@@ -90,3 +82,14 @@ The global shortcut handler now ignores keys a component already handled (`event
 ### Real job events over the WebSocket (milestone 1)
 
 The WebSocket now notices a closed connection straight away and closes promptly when the window closes. When real jobs replace the demo ticker, keep the same shape: one task listening for the disconnect, the event sender cancelled when it ends.
+
+## From the milestone 1 review
+
+Found by the review and left for later, with the reason.
+
+- **Startup work in the app process.** `Session.open_last` probes the last folder inside `create_app`, before the window shows, and `Session.runtime()` imports VapourSynth (loading every plugin), TensorRT and CUDA into the app process. Both are fine at today's sizes; for very large folders, probe in the background and show the window first, and check the runtime in a short-lived subprocess.
+- **Do two TensorRT sessions overlap?** `vs_layers.model` keeps two sessions so copying one frame can overlap with running another. Whether `std.ModifyFrame` actually calls it in parallel was not measured; the pipeline keeps 92% of raw engine speed, so the gain is small either way.
+- **Cover pictures** are dropped with a warning. Carrying them means mapping the attached picture into Matroska as an attachment (`cover.jpg`).
+- **Windows: a worker whose app is killed** stops itself (it watches its stdin, see `worker._end_with_parent`). A Windows job object would be the belt-and-braces version, if this ever proves unreliable.
+- **Tests that need a GPU.** `queue.py`, `worker.py`, `vs_layers.py` and `trt_runtime.py` are covered by the end-to-end test and by hand, not by unit tests; an engine build and a model run in CI need a GPU runner.
+

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import re
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -111,6 +112,7 @@ class Project:
                 "info": info.info if info else s.problem,
                 "size": [info.width, info.height] if info else [0, 0],
                 "title": info.title if info else "",
+                "path": str(s.path),
             })
         first = self.sources[0].info if self.sources and self.sources[0].info else None
         size = [first.width, first.height] if first else [1920, 1080]
@@ -164,6 +166,8 @@ def probe_all(paths: list[Path], ffprobe: Path, start: int = 1) -> list[SourceFi
             return SourceFile(f"s{n}", path, probe(path, ffprobe))
         except ProbeError as exc:
             return SourceFile(f"s{n}", path, None, str(exc))
+        except subprocess.TimeoutExpired:
+            return SourceFile(f"s{n}", path, None, f"Could not read {path.name}: ffprobe took too long.")
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         return list(pool.map(one, enumerate(paths, start=start)))

@@ -281,7 +281,7 @@ export function EncodeEditor({
               {errors.length === 0 && warns.length === 0 && encode.advanced.trim() && (
                 <div className="msg msg-ok">
                   <CircleCheck size={14} />
-                  <span>No problems found. Amberkit checks for the usual mistakes, not every FFmpeg option.</span>
+                  <span>No problems found. Every option is on the list of video options Amberkit allows.</span>
                 </div>
               )}
               {[...errors, ...warns].map((p, i) => (
@@ -348,7 +348,11 @@ export function EncodeEditor({
                   A bare <code>-c</code>, which applies to every stream. Write <code>-c:v</code>.
                 </li>
                 <li>
-                  Inputs, outputs and file names: <code>-i</code>, <code>-y</code>, <code>-f</code>, <code>out.mkv</code>. Amberkit chooses these.
+                  Inputs, outputs and file names: <code>-i</code>, <code>-y</code>, <code>-f</code>, <code>out.mkv</code>, and settings that read or write files, such as{" "}
+                  <code>stats=</code> in <code>-x265-params</code>. Amberkit chooses these.
+                </li>
+                <li>
+                  Any option not on Amberkit's list of video options, and <code>-c:v copy</code>: to keep the video as it is, switch Encode off.
                 </li>
               </ul>
             </div>

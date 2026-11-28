@@ -60,10 +60,11 @@ class Session:
         self.input_shape = tuple(int(v) for v in engine.get_tensor_shape(inputs[0]))[1:]
         self.output_shape = tuple(int(v) for v in engine.get_tensor_shape(outputs[0]))[1:]
         self.dtype = np.dtype(trt.nptype(engine.get_tensor_dtype(inputs[0])))
+        self.out_dtype = np.dtype(trt.nptype(engine.get_tensor_dtype(outputs[0])))
         self.context = engine.create_execution_context()
         self.stream = _check(cr.cudaStreamCreate())
         self.host_in_ptr, self.host_in = _pinned(self.input_shape, self.dtype)
-        self.host_out_ptr, self.host_out = _pinned(self.output_shape, self.dtype)
+        self.host_out_ptr, self.host_out = _pinned(self.output_shape, self.out_dtype)
         self.dev_in = _check(cr.cudaMalloc(self.host_in.nbytes))
         self.dev_out = _check(cr.cudaMalloc(self.host_out.nbytes))
         self.context.set_tensor_address(inputs[0], self.dev_in)

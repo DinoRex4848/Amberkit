@@ -72,35 +72,51 @@ def load_state_dict(path: Path) -> dict[str, Any]:
     out = {}
     for name, tensor in checkpoint.items():
         if hasattr(tensor, "shape"):
-            name = re.sub(r"^(module\.|model\.|_orig_mod\.)", "", name)
             out[name] = tensor.float() if tensor.is_floating_point() else tensor
     if not out:
         raise ModelError(f"{path.name} holds no weights.")
     return out
 
 
+def strip_prefixes(state_dict: dict[str, Any]) -> dict[str, Any]:
+    """Names without the wrappers training adds (``module.``, ``_orig_mod.``, ``model.``)."""
+    return {re.sub(r"^(module\.|model\.|_orig_mod\.)", "", k): v for k, v in state_dict.items()}
+
+
 def build(state_dict: dict[str, Any]) -> Any:
-    """The network for these weights: from an adapter if one matches, else from spandrel."""
+    """The network for these weights: from an adapter if one matches, else from spandrel.
+
+    Both the names as saved and the names without training wrappers are tried: in old ESRGAN files,
+    ``model.0.weight`` is the architecture's own name, not a wrapper.
+    """
     from torch import nn
 
     from ..adapters import Built, find
 
-    adapter = find(state_dict)
-    if adapter is not None:
-        try:
-            return adapter.build(state_dict)
-        except Exception as exc:
-            raise ModelError(f"These look like {adapter.NAME} weights, but they do not fit it ({exc}).") from exc
+    stripped = strip_prefixes(state_dict)
+    tries = [state_dict] if stripped.keys() == state_dict.keys() else [state_dict, stripped]
+    for sd in reversed(tries):
+        adapter = find(sd)
+        if adapter is not None:
+            try:
+                return adapter.build(sd)
+            except Exception as exc:
+                raise ModelError(f"These look like {adapter.NAME} weights, but they do not fit it ({exc}).") from exc
 
     from spandrel import ModelLoader, UnsupportedModelError
 
-    try:
-        descriptor = ModelLoader().load_from_state_dict(state_dict)
-    except UnsupportedModelError:
+    descriptor = None
+    for sd in tries:
+        try:
+            descriptor = ModelLoader().load_from_state_dict(sd)
+            break
+        except UnsupportedModelError:
+            continue
+        except Exception as exc:
+            raise ModelError(f"The weights could not be loaded ({exc}).") from exc
+    if descriptor is None:
         raise ModelError("Amberkit does not know this model's architecture. Converting it needs an architecture "
-                         "adapter (see docs/how-it-works/models-and-engines.md).") from None
-    except Exception as exc:
-        raise ModelError(f"The weights could not be loaded ({exc}).") from exc
+                         "adapter (see docs/how-it-works/models-and-engines.md).")
     if descriptor.input_channels != 3 or descriptor.output_channels != 3:
         raise ModelError("Only models that take and give a colour (RGB) picture can be used.")
     model = descriptor.model.eval()

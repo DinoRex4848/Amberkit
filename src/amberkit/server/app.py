@@ -85,6 +85,10 @@ def create_app(
             return fn(*args)
         except (SessionError, ModelError, tools.ToolError, FileNotFoundError, ValueError) as exc:
             raise HTTPException(400, str(exc)) from exc
+        except KeyError:
+            # A job or file id the window still shows but the core no longer has: send the real queue.
+            session.queue.changed()
+            raise HTTPException(404, "That item is no longer there. The list has been refreshed.") from None
 
     def token_ok(value: str | None) -> bool:
         # Compare bytes: compare_digest raises on non-ASCII str, which would be a 500.
@@ -281,6 +285,9 @@ def create_app(
         inbox: asyncio.Queue = asyncio.Queue()
         events.queues.add(inbox)
         await ws.send_json({"type": "hello", "version": __version__})
+        # The queue as it is now: events sent while the window was connecting, or while a dropped
+        # connection was coming back, would otherwise be missed.
+        await ws.send_json({"type": "queue", "queue": session.queue.snapshot()})
 
         async def sender() -> None:
             while True:

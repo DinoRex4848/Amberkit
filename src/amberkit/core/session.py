@@ -21,6 +21,15 @@ class SessionError(ValueError):
     pass
 
 
+def _given(names: dict, source_id: str) -> dict:
+    """The output name and title set for one file, ignoring anything malformed."""
+    given = names.get(source_id)
+    if not isinstance(given, dict):
+        return {}
+    title = given.get("title")
+    return {"name": str(given.get("name") or ""), "title": title if isinstance(title, str) else None}
+
+
 class Session:
     def __init__(self, store: SettingsStore, emit: Callable[[dict], None] = lambda e: None):
         self.store = store
@@ -115,7 +124,7 @@ class Session:
     def engine_path(self, model: Model, width: int, height: int, precision: str) -> Path | None:
         gpu, trt = self._gpu_and_trt()
         return engines.find(self.engine_cache(), engines.EngineKey(self.model_hash(model), width, height, precision,
-                                                                   gpu, trt))
+                                                                   gpu, trt), model)
 
     # ------------------------------------------------------------ models
 
@@ -130,11 +139,20 @@ class Session:
         """Models, each with the engines already built for it on this computer."""
         found, problems = models.list_models(self.models_folder())
         built = engines.list_built(self.engine_cache())
+        try:
+            gpu, trt = self._gpu_and_trt()
+        except Exception:  # no GPU or TensorRT: nothing is usable, but the list still shows
+            gpu, trt = "", ""
+        setting = self.settings().get("models.precision")
         out = []
         for m in found:
             digest = self.model_hash(m)
+            want = "fp16" if m.graph_precision == "fp16" or setting != "fp32" else "fp32"
             out.append({**m.to_dict(), "engines": [
-                {"width": e["width"], "height": e["height"], "precision": e["precision"], "gpu": e["gpu"]}
+                {"width": e["width"], "height": e["height"], "precision": e["precision"], "gpu": e["gpu"],
+                 # What a job would use now: this GPU, this TensorRT, the precision Settings ask for.
+                 "usable": (e.get("gpu") == gpu and e.get("tensorrt") == trt and e["precision"] == want
+                            and e.get("fp32_islands", engines.islands_for(m, want)) == engines.islands_for(m, want))}
                 for e in built if e.get("model_sha256") == digest
             ]})
         return {"models": out, "problems": problems, "folder": str(self.models_folder())}
@@ -225,7 +243,7 @@ class Session:
                 raise SessionError("That file is no longer in the project. Open the folder again.") from None
             if src.info is None:
                 continue
-            given = names.get(sid) or {}
+            given = _given(names, sid)
             out.append((src, pipeline.plan_job(src.path, src.info, recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
                                                find_model=ctx.find_model, engine_path=self.engine_path,
                                                name=str(given.get("name") or ""), title=given.get("title"))))
@@ -238,15 +256,24 @@ class Session:
                     "error", f"Its output name, {plan.output.name}, is the same as {other}'s. Give one another name."))
         return out
 
+    def _busy(self, src: project.SourceFile, plan: pipeline.Plan) -> str:
+        """Why this file cannot be queued now because of jobs already queued, or ""."""
+        sources, outputs = self.queue.active_files()
+        if src.path.resolve() in sources:
+            return "Already in the queue."
+        if plan.output.resolve() in outputs:
+            return f"A job in the queue already writes {plan.output.name}. Give this file another output name."
+        return ""
+
     def check(self, source_ids: list[str], recipe: dict, names: dict | None = None) -> dict[str, Any]:
         """What starting these jobs involves, for the window to confirm: problems, existing outputs, engines."""
         runtime = self.runtime()
         plans = self._plans(source_ids, recipe, names)
         errors, warnings, existing, engines_needed = [], [], [], {}
-        busy = {j["source"] for j in self.queue.snapshot() if j["state"] in ("queued", "running")}
         for src, plan in plans:
-            if src.id in busy:
-                errors.append({"file": src.path.name, "message": "Already in the queue."})
+            problem = self._busy(src, plan)
+            if problem:
+                errors.append({"file": src.path.name, "message": problem})
                 continue
             errors += [{"file": src.path.name, "message": p.message} for p in plan.errors]
             for p in plan.problems:
@@ -268,11 +295,13 @@ class Session:
         """Queue jobs. Files with problems, or whose output exists when ``existing`` is "skip", are left out."""
         if existing not in ("skip", "overwrite", "rename"):
             raise SessionError("Choose skip, overwrite or rename for outputs that already exist.")
-        busy = {j["source"] for j in self.queue.snapshot() if j["state"] in ("queued", "running")}
         queued, skipped = 0, []
         names = names or {}
         for src, plan in self._plans(source_ids, recipe, names):
-            if src.id in busy:
+            problem = self._busy(src, plan)
+            if problem:
+                skipped.append(src.path.name)
+                self.queue.log(f"{src.path.name}: not queued. {problem}", "warn")
                 continue
             if plan.errors:
                 skipped.append(src.path.name)
@@ -283,9 +312,10 @@ class Session:
                 self.queue.log(f"{src.path.name}: skipped, its output already exists.")
                 continue
             depends = [self.queue.add_engine(need) for need in plan.engines]
-            given = names.get(src.id) or {}
+            given = _given(names, src.id)
             self.queue.add_video(src.id, src.path, src.info, recipe, plan.route, depends, existing,
-                                 out_name=str(given.get("name") or ""), out_title=given.get("title"))
+                                 out_name=str(given.get("name") or ""), out_title=given.get("title"),
+                                 target=plan.output)
             queued += 1
         self.queue.changed()
         return {"queued": queued, "skipped": skipped, "queue": self.queue.snapshot()}

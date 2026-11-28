@@ -172,3 +172,84 @@ def test_two_files_with_the_same_output_name_are_refused(tmp_path):
     names = {ids[0]: {"name": "Same"}, ids[1]: {"name": "Same", "title": "T"}}
     check = c.post("/api/queue/check", json={"sources": ids, "recipe": recipe, "names": names}, headers=HDR).json()
     assert any("same as" in e["message"] for e in check["errors"])
+
+
+def _clips(folder, names, audio=False, seconds=1):
+    import subprocess
+
+    folder.mkdir()
+    for name in names:
+        extra = ["-f", "lavfi", "-i", f"sine=duration={seconds}", "-c:a", "flac"] if audio else []
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc=size=64x64:rate=4:duration={seconds}",
+                        *extra, "-c:v", "ffv1", str(folder / name)], check=True)
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="needs FFmpeg")
+def test_queued_outputs_and_sources_are_not_queued_twice(tmp_path):
+    """Found in review: a second Start could write the same output, or queue a file again after a rescan."""
+    from amberkit.core.session import Session
+    from amberkit.core.settings import SettingsStore
+
+    _clips(tmp_path / "v", ["A.mkv", "B.mkv"])
+    session = Session(SettingsStore())
+    session.queue._thread = None  # inspect the queue without running it
+    with session.queue._lock:
+        session.queue._stopping = True
+        session.queue._wake.notify_all()
+    proj = session.open_folder(tmp_path / "v")
+    recipe = proj["groups"][0]["recipe"]
+    recipe["video"]["enabled"] = False
+    a, b = (s["id"] for s in proj["sources"])
+    assert session.start([a], recipe, names={a: {"name": "Same"}})["queued"] == 1
+    check = session.check([b], recipe, names={b: {"name": "Same"}})
+    assert any("already writes Same.mkv" in e["message"] for e in check["errors"])
+    assert session.start([b], recipe, names={b: {"name": "Same"}})["queued"] == 0
+    # Rescanning gives the files new ids; A is still recognised as queued.
+    again = session.open_folder(tmp_path / "v")
+    new_a = next(s["id"] for s in again["sources"] if s["name"] == "A.mkv")
+    assert new_a != a
+    assert session.check([new_a], recipe)["errors"][0]["message"] == "Already in the queue."
+    # Malformed names are ignored rather than failing.
+    assert session.check([new_a], recipe, names={new_a: "oops"})["jobs"] == 1
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffprobe"), reason="needs FFmpeg")
+def test_audio_running_past_the_video_is_not_stored_ahead(tmp_path):
+    import shutil
+    import subprocess
+
+    from pathlib import Path
+
+    from amberkit.core.probe import audio_lead
+
+    out = tmp_path / "long audio.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=24:duration=2",
+                    "-f", "lavfi", "-i", "sine=duration=8", "-c:v", "ffv1", "-c:a", "flac", str(out)], check=True)
+    assert audio_lead(out, Path(shutil.which("ffprobe"))) < 1.0
+
+
+def test_failed_engine_build_reports_the_jobs_behind_it():
+    from amberkit.core.queue import Job, Queue
+
+    events = []
+    q = Queue.__new__(Queue)
+    q._emit, q._jobs = events.append, []
+    import threading
+    from collections import deque
+
+    q._lock, q._log = threading.RLock(), deque()
+    q._jobs = [Job(id="j1", kind="engine", name="E", state="failed"),
+               Job(id="j2", kind="video", name="V", depends=["j1"])]
+    assert q._next() is None
+    assert q._jobs[1].state == "failed"
+    assert any(e["type"] == "queue" and e["queue"][1]["state"] == "failed" for e in events)
+
+
+def test_unknown_job_is_404(client):
+    assert client.post("/api/queue/cancel", json={"job": "j99"}, headers=HDR).status_code == 404
+
+
+def test_websocket_sends_the_queue_on_connect(client):
+    with client.websocket_connect(f"/ws?token={TOKEN}", headers={"host": "127.0.0.1:8765"}) as ws:
+        assert ws.receive_json()["type"] == "hello"
+        assert ws.receive_json() == {"type": "queue", "queue": []}

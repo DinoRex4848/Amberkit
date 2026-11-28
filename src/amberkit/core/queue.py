@@ -46,6 +46,8 @@ class Job:
     #: Output name (no extension) and title for this file, when the user set them.
     out_name: str = ""
     out_title: str | None = None
+    #: Where the job will write, as planned when it was queued (so two jobs never share an output).
+    target: Path | None = None
     depends: list[str] = field(default_factory=list)
     existing: str = "overwrite"  # what to do if the output appears meanwhile: "overwrite" or "rename"
     route: str = ""
@@ -99,6 +101,20 @@ def _duration(seconds: float) -> str:
     return f"{h} h {m} min" if h else f"{m} min {s} s" if m else f"{s} s"
 
 
+def remove_file(path: Path, tries: int = 20) -> bool:
+    """Delete ``path``, waiting briefly while another program still has it open (Windows locks open files,
+    and FFmpeg can take a moment to exit after its worker is ended). Returns False if it could not."""
+    for _ in range(tries):
+        try:
+            path.unlink(missing_ok=True)
+            return True
+        except PermissionError:
+            time.sleep(0.25)
+        except OSError:
+            return False
+    return False
+
+
 def free_name(path: Path) -> Path:
     """``name (2).mkv``, ``name (3).mkv``: the first name not taken."""
     for n in itertools.count(2):
@@ -149,6 +165,12 @@ class Queue:
 
     # ------------------------------------------------------------ changing
 
+    def active_files(self) -> tuple[set[Path], set[Path]]:
+        """Sources and planned outputs of video jobs still waiting or running."""
+        with self._lock:
+            jobs = [j for j in self._jobs if j.kind == "video" and j.state in ACTIVE]
+            return ({j.path.resolve() for j in jobs if j.path}, {j.target.resolve() for j in jobs if j.target})
+
     def log(self, text: str, level: str = "info") -> None:
         line = {"time": _clock(), "level": level, "text": text}
         with self._lock:
@@ -183,13 +205,14 @@ class Queue:
         return job.id
 
     def add_video(self, source_id: str, path: Path, info: MediaInfo, recipe: dict, route: str,
-                  depends: list[str], existing: str, out_name: str = "", out_title: str | None = None) -> str:
+                  depends: list[str], existing: str, out_name: str = "", out_title: str | None = None,
+                  target: Path | None = None) -> str:
         with self._lock:
             # A file given its own output name is listed by that name, so it is easy to tell apart.
             shown = f"{pipeline.clean_name(out_name).removesuffix('.mkv')}.mkv" if out_name else path.name
             job = Job(id=f"j{next(self._ids)}", kind="video", name=shown, source=source_id, path=path, info=info,
                       recipe=json.loads(json.dumps(recipe)), depends=depends, existing=existing, route=route,
-                      out_name=out_name, out_title=out_title)
+                      out_name=out_name, out_title=out_title, target=target)
             self._jobs.append(job)
             self._wake.notify_all()
         return job.id
@@ -239,7 +262,7 @@ class Queue:
                 proc.kill()
         for job in running:
             if job.plan:
-                job.plan.partial.unlink(missing_ok=True)
+                remove_file(job.plan.partial, tries=8)
 
     def _get(self, job_id: str) -> Job:
         for j in self._jobs:
@@ -251,17 +274,22 @@ class Queue:
 
     def _next(self) -> Job | None:
         by_id = {j.id: j for j in self._jobs}
+        found, failed = None, False
         for job in self._jobs:
             if job.state != "queued":
                 continue
             deps = [by_id.get(d) for d in job.depends]
             if any(d and d.state in ("failed", "cancelled") for d in deps):
-                job.state, job.detail = "failed", "Its engine could not be built"
+                job.state, job.detail, job.finished = "failed", "Its engine could not be built", time.time()
                 self.log(f"{job.name}: not started, because the engine it needs could not be built.", "danger")
+                failed = True
                 continue
             if all(d is None or d.state == "done" for d in deps):
-                return job
-        return None
+                found = job
+                break
+        if failed:
+            self._emit({"type": "queue", "queue": self.snapshot()})
+        return found
 
     def _run(self) -> None:
         while True:
@@ -322,6 +350,11 @@ class Queue:
         self.changed()
         if self._spawn(job, spec):
             job.state, job.progress, job.detail = "done", 100, "Converted. Ready to use"
+        else:
+            # An ended worker cannot tidy up after itself: remove its unfinished package.
+            from .convert import slug
+
+            shutil.rmtree(ctx.models_folder / f".{slug(job.weights.stem)}.partial", ignore_errors=True)
 
     def _run_video(self, job: Job, ctx: Context) -> None:
         assert job.path and job.recipe is not None
@@ -348,12 +381,15 @@ class Queue:
         job.detail = "Running"
         self.changed()
         if not self._spawn(job, spec):
-            plan.partial.unlink(missing_ok=True)
+            remove_file(plan.partial)
             return
 
         job.detail = "Checking the output"
         self.changed()
-        problem = self._verify(plan.partial, info, ctx.ffprobe)
+        problem = self._verify(plan.partial, info, ctx.ffprobe, plan.size)
+        if job.id in self._cancelled:  # cancelled while checking
+            self._was_cancelled(job)
+            return
         if problem:
             raise RuntimeError(f"The output did not pass its check: {problem}. It was kept as {plan.partial.name}.")
         final = plan.output
@@ -365,17 +401,33 @@ class Queue:
         job.detail = f"Finished in {_duration(time.time() - job.started)}"
         self.log(f"{job.name}: finished. Output checked and saved as {final.name}.", "ok")
 
-    def _verify(self, path: Path, source: MediaInfo, ffprobe: Path) -> str:
+    def _verify(self, path: Path, source: MediaInfo, ffprobe: Path, size: tuple[int, int] | None = None) -> str:
+        """Why the output is not good enough to keep, or "" when it is."""
         if not path.is_file() or path.stat().st_size == 0:
             return "no file was written"
         try:
             out = probe(path, ffprobe)
         except ProbeError as exc:
             return str(exc)
+        # Both lengths are the video stream's own, so audio running longer cannot hide a short picture.
         if source.duration and abs(out.duration - source.duration) > max(1.0, source.duration * 0.01):
-            return f"it is {out.duration_text} long, the source is {source.duration_text}"
+            return f"its video is {out.duration_text} long, the source's is {source.duration_text}"
+        if size and (out.width, out.height) != size:
+            return f"its picture is {out.width}×{out.height}, not the planned {size[0]}×{size[1]}"
+        for kind in ("Audio", "Subtitles"):
+            want = sum(t.kind == kind for t in source.tracks)
+            got = sum(t.kind == kind for t in out.tracks)
+            if got != want:
+                return f"it has {got} {kind.lower()} track{'s' if got != 1 else ''}, the source has {want}"
+        if out.attachments != source.attachments:
+            return f"it has {out.attachments} attachments, the source has {source.attachments}"
+        if bool(out.chapters) != bool(source.chapters):
+            return "its chapters are missing"
         if any(t.kind == "Audio" for t in out.tracks):
-            lead = audio_lead(path, ffprobe)
+            try:
+                lead = audio_lead(path, ffprobe)
+            except (ProbeError, subprocess.TimeoutExpired) as exc:
+                return f"its audio could not be checked ({exc})"
             if lead > AUDIO_LEAD_LIMIT:
                 return (f"its audio is stored up to {lead:.0f} seconds ahead of the video, so the sound would cut out "
                         "after seeking")
@@ -386,16 +438,28 @@ class Queue:
         assert job.folder
         spec_path = job.folder / "job.json"
         spec_path.write_text(json.dumps(spec, indent=2), encoding="utf-8")
-        log_file = (job.folder / "worker.log").open("w", encoding="utf-8")
         errors: deque[str] = deque(maxlen=30)
         with self._lock:
             if job.id in self._cancelled:
                 return self._was_cancelled(job)
+            # stdin stays open for the worker's life: if this app dies, the worker sees it close and stops.
             self._proc = subprocess.Popen(
-                [sys.executable, "-m", "amberkit.core.worker", str(spec_path)],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=tools.python_env(), **tools.popen_group(),
+                [sys.executable, "-m", "amberkit.core.worker", str(spec_path), "--watch-parent"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=tools.python_env(),
+                **tools.popen_group(),
             )
             proc = self._proc
+        log_file = (job.folder / "worker.log").open("w", encoding="utf-8")
+        try:
+            return self._watch(job, proc, log_file, errors)
+        except Exception:
+            # A message the queue could not read: end the worker rather than leave it running unwatched.
+            tools.kill_tree(proc)
+            raise
+        finally:
+            log_file.close()
+
+    def _watch(self, job: Job, proc: subprocess.Popen, log_file: Any, errors: deque[str]) -> bool:
 
         def read_err() -> None:
             for raw in iter(proc.stderr.readline, b""):
@@ -410,6 +474,8 @@ class Queue:
             try:
                 msg = json.loads(raw.decode("utf-8", errors="replace"))
             except json.JSONDecodeError:
+                continue
+            if not isinstance(msg, dict):
                 continue
             if msg.get("type") == "progress":
                 total = msg.get("total") or 0
@@ -431,7 +497,8 @@ class Queue:
                     self.log(f"{job.name}: {msg['text']}", msg.get("level", "info"))
         code = proc.wait()
         reader.join(timeout=5)
-        log_file.close()
+        if proc.stdin:
+            proc.stdin.close()
         if job.id in self._cancelled:
             return self._was_cancelled(job)
         if code != 0:
@@ -445,8 +512,8 @@ class Queue:
     def _was_cancelled(self, job: Job) -> bool:
         self._cancelled.discard(job.id)
         job.state, job.detail = "cancelled", "Cancelled"
-        if job.plan:
-            job.plan.partial.unlink(missing_ok=True)
+        if job.plan and not remove_file(job.plan.partial):
+            self.log(f"{job.name}: {job.plan.partial.name} could not be deleted; delete it by hand.", "warn")
         self.log(f"{job.name}: cancelled.", "warn")
         return False
 

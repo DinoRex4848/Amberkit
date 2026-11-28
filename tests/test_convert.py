@@ -72,3 +72,17 @@ def test_unknown_weights_are_refused_in_plain_words(tmp_path):
 def test_is_weights():
     assert convert.is_weights(Path("a.PTH")) and convert.is_weights(Path("b.safetensors"))
     assert not convert.is_weights(Path("c.onnx"))
+
+
+def test_old_esrgan_names_are_not_stripped():
+    """Old ESRGAN files name their layers model.0, model.1 ...: that prefix is the architecture's, not a wrapper."""
+    from spandrel.architectures.ESRGAN.__arch.RRDB import RRDBNet
+
+    sd = RRDBNet(in_nc=3, out_nc=3, num_filters=8, num_blocks=1, scale=2).state_dict()
+    assert next(iter(sd)).startswith("model.")
+    built = convert.build(sd)
+    assert built.scale == 2 and "ESRGAN" in built.arch
+    # A wrapper around other weights is still taken off.
+    compact = __import__("spandrel.architectures.Compact", fromlist=["Compact"]).Compact(
+        num_in_ch=3, num_out_ch=3, num_feat=8, num_conv=2, upscale=2).state_dict()
+    assert convert.build({f"module.{k}": v for k, v in compact.items()}).scale == 2

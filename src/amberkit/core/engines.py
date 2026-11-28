@@ -2,7 +2,9 @@
 
 Rule 5: engines are a cache. One is built for each model, picture size and
 precision a job needs, and kept under a name that also records the GPU and
-the TensorRT version, so a driver or GPU change simply builds a new one.
+the TensorRT version, so a GPU or TensorRT change simply builds a new one.
+Its ``.json`` also records the fp32 islands and builder level, and an engine
+whose record differs from the model's is built again.
 
 TensorRT 11 takes precision from the ONNX graph rather than a build flag. A
 16-bit engine from a 32-bit model is made by converting the graph to 16-bit
@@ -89,9 +91,28 @@ def list_built(folder: Path) -> list[dict]:
     return sorted(out, key=lambda e: (e.get("width", 0), e.get("height", 0)))
 
 
-def find(folder: Path, key: EngineKey) -> Path | None:
+def islands_for(model: Model, precision: str) -> str:
+    """The fp32 islands an engine was built with: only a 16-bit engine from a 32-bit graph has them."""
+    return model.fp32_islands if precision == "fp16" and model.graph_precision == "fp32" else ""
+
+
+def find(folder: Path, key: EngineKey, model: Model | None = None) -> Path | None:
+    """The cached engine for ``key``, or None. With ``model``, an engine built with other fp32 islands or a
+    different builder level (both written in its ``.json``) does not count: it is built again."""
     path = folder / key.filename
-    return path if path.is_file() else None
+    if not path.is_file():
+        return None
+    if model is not None:
+        try:
+            about = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            about = {}
+        # Engines from before these were recorded have neither field, and still count.
+        if about.get("fp32_islands", islands_for(model, key.precision)) != islands_for(model, key.precision):
+            return None
+        if about.get("optimization_level", OPTIMIZATION_LEVEL) != OPTIMIZATION_LEVEL:
+            return None
+    return path
 
 
 # ------------------------------------------------------------------ graph surgery
@@ -290,6 +311,7 @@ def build(model: Model, width: int, height: int, precision: str, folder: Path,
     about = json.dumps({
         "model": model.name, "model_file": model.path.name, "model_sha256": key.model_hash, "width": width,
         "height": height, "precision": precision, "gpu": key.gpu, "tensorrt": key.trt,
+        "fp32_islands": islands_for(model, precision), "optimization_level": OPTIMIZATION_LEVEL,
         "built": time.strftime("%Y-%m-%d %H:%M:%S"),
     }, indent=2)
     target.with_suffix(".json").write_text(about, encoding="utf-8")

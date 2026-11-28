@@ -58,3 +58,30 @@ def test_open_folder_probes_real_files(tmp_path):
     bad, good = p.sources  # natural order: Broken 2, Clip 1
     assert good.info and (good.info.width, good.info.frames) == (320, 24)
     assert bad.info is None and bad.problem
+
+
+def test_rotated_video_is_measured_upright():
+    from fractions import Fraction
+    from pathlib import Path
+
+    from amberkit.core.probe import parse
+
+    data = {"streams": [{"index": 0, "codec_type": "video", "width": 320, "height": 240, "avg_frame_rate": "30/1",
+                         "duration": "1", "sample_aspect_ratio": "1:1",
+                         "side_data_list": [{"side_data_type": "Display Matrix", "rotation": -90}]},
+                        {"index": 1, "codec_type": "video", "disposition": {"attached_pic": 1}}],
+            "format": {"start_time": "0.000000"}}
+    i = parse(Path("phone.mp4"), data)
+    assert (i.width, i.height, i.covers, i.sar) == (240, 320, 1, Fraction(1))
+
+
+def test_video_start_and_matroska_stream_duration():
+    from pathlib import Path
+
+    from amberkit.core.probe import parse
+
+    data = {"streams": [{"index": 0, "codec_type": "video", "width": 64, "height": 64, "avg_frame_rate": "24/1",
+                         "start_time": "1.500000", "tags": {"DURATION": "00:00:05.000000000"}}],
+            "format": {"start_time": "0.500000", "duration": "9.0"}}
+    i = parse(Path("x.mkv"), data)
+    assert i.video_start == 1.0 and i.duration == 5.0

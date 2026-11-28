@@ -42,7 +42,16 @@ The script is a plain `.vpy` file. The **Report** tab shows it, with the FFmpeg 
 - The source's colour matrix decides how YUV becomes RGB for the model and back again. A file with no matrix tag is treated as BT.709 when it is 720 lines or taller, and BT.601 below that.
 - Limited and full range are honoured on the way in and on the way out.
 - The output carries the source's colour primaries, transfer and matrix tags, so players show it the same way.
-- An RGB source (such as a screen recording) becomes BT.709 YUV.
+- On the VapourSynth route the output's matrix tag is always the matrix the picture was converted with. An untagged SD source is converted with BT.601, and its 2× or 4× output, which is HD and would otherwise be read as BT.709, is tagged BT.601 to match.
+- An RGB source (such as a screen recording) becomes YUV with the same matrix rule: BT.709 at 720 lines and up, BT.601 below.
+
+## Timing, shape and size
+
+- **Start offset.** VapourSynth hands over frames starting at 0. When the source's video starts after its audio (common in TS and M2TS captures), the piped video is moved by the same amount (`-itsoffset`), so the copied audio stays in sync.
+- **Pixel shape.** The pipe carries no pixel shape, so a source with non-square pixels (a 720×480 DVD meant to be seen at 16:9) gets its display shape back with `-aspect`.
+- **Rotation.** Phone videos stored sideways with a rotation flag are decoded upright, and are measured that way: the engine is built for the upright size.
+- **Even sizes.** The encoder needs an even width and height. A result that would be odd (a 1× or 3× model on an odd-sized source) is refused before the job starts.
+- **Interlaced sources** run, with a warning that models expect whole frames.
 
 ### HDR
 
@@ -62,16 +71,16 @@ This is the method Dino Compile's compile step uses, which is known to give file
 ## Outputs
 
 - By default, outputs go in a folder called `Amberkit` beside each source, named like the source. The recipe's **Output** part, and Settings > General > Default output folder, change the folder; Settings > Defaults > Output naming pattern changes the name.
-- Everything is written as `.partial` first. When FFmpeg finishes, Amberkit checks the file can be read, that its length matches the source, and that its audio is stored close to its video (above), then renames it into place. A file that fails the check is kept as `.partial` so you can look at it; the source is never touched (rule 9).
+- Everything is written as `.partial` first. When FFmpeg finishes, Amberkit checks that the file can be read, that its video is as long as the source's video (within 1%, at least a second), that the picture is the planned size (unless `-vf` filters in Advanced mode could change it), that it has as many audio tracks, subtitles and attachments as the source and its chapters, and that its audio is stored close to its video (above). Then it renames the file into place. A file that fails the check is kept as `.partial` so you can look at it; the source is never touched (rule 9).
 - If the output already exists, Amberkit asks whether to skip the job, replace the file, or keep both (the new file gets ` (2)` in its name). Settings > Defaults > When an output already exists, or the remembered answer in Settings > Prompts, answers it for you.
 
 ## Tracks
 
-In milestone 1, every audio track, subtitle, attachment and chapter, and the file's title and tags, are copied across unchanged. Choosing tracks, their order and names arrives with Tracks & names in milestone 4.
+In milestone 1, every audio track, subtitle, attachment and chapter, and the file's title and tags, are copied across unchanged. The exception is MP4's text subtitles (`mov_text`), which Matroska cannot hold: they are converted to SRT, keeping their text and timing. A cover picture is not carried, and Amberkit says so before the job starts. Choosing tracks, their order and names arrives with Tracks & names in milestone 4.
 
 ## Cancelling and closing
 
-Cancelling a job ends its worker and FFmpeg, and deletes the unfinished `.partial` file. Closing Amberkit while a job runs asks first, in Amberkit's own dialog (**Keep working** or **Stop it and close**), then does the same. Jobs still waiting in the queue are not kept.
+Cancelling a job ends its worker and FFmpeg, and deletes the unfinished `.partial` file. On Linux the worker is asked to stop and is killed outright after 5 seconds if it has not. On Windows, where a file still open cannot be deleted, Amberkit retries for a few seconds and says so if the file is left behind. Cancelling while the output is being checked cancels the job too. If Amberkit itself crashes or is killed, its running worker notices and stops with it, so nothing keeps the GPU busy in the background. Closing Amberkit while a job runs asks first, in Amberkit's own dialog (**Keep working** or **Stop it and close**), then does the same. Jobs still waiting in the queue are not kept.
 
 ## Job files
 

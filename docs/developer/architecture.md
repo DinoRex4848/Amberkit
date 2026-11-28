@@ -51,7 +51,7 @@ So far:
 | `worker.py` | `python -m amberkit.core.worker job.json`: runs one engine build or job in its own process and reports progress as JSON lines. |
 | `queue.py` | The queue: one job at a time, engine builds ahead of the jobs that need them, re-planning each job just before it runs, verifying outputs and renaming them into place, cancelling. |
 | `session.py` | One running Amberkit: the open project, models, engines, runtime status and queue, read from Settings. The server is a thin layer over it (rule 1). |
-| `encode.py` | The Encode part: turns Simple-mode choices into FFmpeg video arguments, and checks Advanced-mode arguments for options that touch other streams, inputs or outputs. The check is a blocklist of the usual mistakes, not a guarantee; see [follow-ups](follow-ups.md). |
+| `encode.py` | The Encode part: turns Simple-mode choices into FFmpeg video arguments, and checks Advanced-mode arguments against an allowlist of video options, refusing anything that touches other streams, inputs, outputs or other files. The option list is in `ALLOWED_OPTIONS`; see [follow-ups](follow-ups.md). |
 
 ### Data files: `src/amberkit/data`
 

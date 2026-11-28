@@ -31,6 +31,11 @@ ROUTE_REMUX = "Remux"
 MATRIX = {"bt709": "709", "bt470bg": "470bg", "smpte170m": "170m", "smpte240m": "240m", "bt2020nc": "2020ncl",
           "bt2020c": "2020cl", "fcc": "fcc"}
 UNKNOWN = {"", "unknown", "unspecified", "reserved"}
+#: zimg matrix names → the tag FFmpeg writes for them.
+MATRIX_TAG = {v: k for k, v in MATRIX.items()}
+#: Subtitle formats Matroska cannot hold as they are, and what they become.
+SUBTITLE_CONVERT = {"mov_text": "srt", "tx3g": "srt"}
+INTERLACED = {"tt", "bb", "tb", "bt"}
 
 
 @dataclass
@@ -59,6 +64,8 @@ class Plan:
     ffmpeg: list[str] = field(default_factory=list)
     frames: int = 0
     engines: list[EngineNeed] = field(default_factory=list)
+    #: The picture size the output should have, when Amberkit knows it (no -vf that could change it).
+    size: tuple[int, int] | None = None
     problems: list[Problem] = field(default_factory=list)
 
     @property
@@ -144,10 +151,12 @@ def is_rgb(info: MediaInfo) -> bool:
     return info.color_space == "gbr" or info.pix_fmt.startswith(("gbr", "rgb", "bgr"))
 
 
-def _colour_tags(info: MediaInfo, video_args: list[str]) -> list[str]:
+def _colour_tags(info: MediaInfo, video_args: list[str], matrix: str = "") -> list[str]:
+    """Colour tags for the output. ``matrix`` is the one a VapourSynth job converted with: the output says so,
+    so a picture that grew from SD to HD is not read with the HD default instead."""
     tags: list[str] = []
     # An RGB source becomes YUV on the way out: its "gbr" tag would be wrong, and the matrix is BT.709.
-    space = "bt709" if is_rgb(info) else info.color_space
+    space = MATRIX_TAG.get(matrix, "bt709") if matrix else "bt709" if is_rgb(info) else info.color_space
     for flag, value in (("-color_primaries", info.color_primaries), ("-color_trc", info.color_transfer),
                         ("-colorspace", space)):
         if value not in UNKNOWN and flag not in video_args:
@@ -179,10 +188,18 @@ def _source_inputs(source: Path) -> list[str]:
     return ["-fflags", "+genpts", "-i", str(source), "-i", str(source)]
 
 
-def _carry_streams(audio: int, other: int) -> list[str]:
-    """Everything but the video, carried across unchanged (Tracks & names arrives in milestone 4)."""
-    return ["-map", f"{audio}:a?", "-map", f"{other}:s?", "-map", f"{other}:t?", "-map_chapters", str(other),
+def _carry_streams(audio: int, other: int, info: MediaInfo | None = None) -> list[str]:
+    """Everything but the video, carried across unchanged (Tracks & names arrives in milestone 4).
+
+    Subtitles Matroska cannot hold (MP4's text subtitles) are converted to SRT, keeping their text and timing.
+    """
+    args = ["-map", f"{audio}:a?", "-map", f"{other}:s?", "-map", f"{other}:t?", "-map_chapters", str(other),
             "-map_metadata", str(other), "-c:a", "copy", "-c:s", "copy", "-c:t", "copy"]
+    subs = [t for t in info.tracks if t.kind == "Subtitles"] if info else []
+    for n, track in enumerate(subs):
+        if track.codec in SUBTITLE_CONVERT:
+            args += [f"-c:s:{n}", SUBTITLE_CONVERT[track.codec]]
+    return args
 
 
 def plan_job(
@@ -216,24 +233,29 @@ def plan_job(
     precision = "fp32" if settings.get("models.precision") == "fp32" else "fp16"
 
     head = [str(ffmpeg), "-hide_banner", "-nostdin", "-loglevel", "warning", "-y"]
-    tail = [*_colour_tags(info, video_args)] if encode_on else []
+    rest = []
     if title is not None:
         # The file's title, which players show. After -map_metadata, so it replaces the source's.
-        tail += ["-metadata", f"title={title}"]
-    tail += ["-max_interleave_delta", INTERLEAVE_DELTA, "-f", "matroska", str(plan.partial)]
+        rest += ["-metadata", f"title={title}"]
+    rest += ["-max_interleave_delta", INTERLEAVE_DELTA, "-f", "matroska", str(plan.partial)]
+    tail = [*_colour_tags(info, video_args), *rest] if encode_on else rest
 
-    if info.hdr:
+    if info.covers:
+        problems.append(Problem("warn", f"{source.name} has a cover picture, which is not carried into the output."))
+    if info.hdr and encode_on:
         problems.append(Problem("warn", f"{source.name} is {info.hdr}. Its colour tags are kept, but the mastering "
                                         "and brightness metadata are not carried yet (Keep HDR arrives in "
                                         "milestone 2)."))
-    for kind in info.dynamic_hdr:
+    for kind in info.dynamic_hdr if encode_on else []:
         problems.append(Problem("warn", f"{source.name} has {kind} metadata, which will be dropped. The HDR10 "
                                         "base picture is kept where the file has one."))
 
+    resizes = any(a.split(":")[0] in ("-vf", "-filter") for a in video_args)
     if not layers:
+        plan.size = None if resizes else (info.width, info.height)
         plan.route = ROUTE_FFMPEG if encode_on else ROUTE_REMUX
-        plan.ffmpeg = [*head, "-progress", "pipe:1", "-i", str(source), *_source_inputs(source), "-map", "0:v:0",
-                       *_carry_streams(1, 2), *video_args, *tail]
+        plan.ffmpeg = [*head, "-progress", "pipe:1", "-i", str(source), *_source_inputs(source),
+                       "-map", f"0:{info.video_index}", *_carry_streams(1, 2, info), *video_args, *tail]
         return plan
 
     plan.route = ROUTE_VS
@@ -311,6 +333,12 @@ def plan_job(
                                              "Switch it off to run this recipe now."))
     if n_model == 0 and not any(p.level == "error" for p in problems):
         problems.append(Problem("error", "Recover Detail needs a Model layer above it."))
+    if info.field_order in INTERLACED and n_model:
+        problems.append(Problem("warn", f"{source.name} is interlaced. Models expect whole frames, so combing "
+                                        "may be enlarged too (Deinterlace arrives with VS filters in milestone 2)."))
+    if width % 2 or height % 2:
+        problems.append(Problem("error", f"The result would be {width}×{height}. The encoder needs an even width "
+                                         "and height; choose a 2× or 4× model, or crop the source."))
     if info.hdr and n_model:
         problems.append(Problem("warn", "Models are trained on standard-range pictures. Running one on HDR is "
                                         "experimental: check the result."))
@@ -318,7 +346,18 @@ def plan_job(
     out_fmt = {8: "vs.YUV420P8", 12: "vs.YUV420P12"}.get(depth, "vs.YUV420P10")
     lines += ["", "# To the encoder", f"clip = core.resize.Bicubic(clip, format={out_fmt}, range_s={rng!r}, "
               "dither_type='error_diffusion')", "clip.set_output()", ""]
+    plan.size = None if resizes else (width, height)
     plan.script = "\n".join(lines)
-    plan.ffmpeg = [*head, "-f", "yuv4mpegpipe", "-i", "-", *_source_inputs(source), "-map", "0:v:0",
-                   *_carry_streams(1, 2), *video_args, *tail]
+    # The picture from VapourSynth starts at 0. Where the source's video starts after its audio, it is
+    # moved by the same amount, so the copied audio stays in sync.
+    offset = ["-itsoffset", f"{info.video_start:.6f}"] if info.video_start > 0.0005 else []
+    # The pipe carries no pixel shape, so a source with non-square pixels (DVD, some TV) is given its
+    # display shape again.
+    aspect = []
+    if info.sar != 1 and "-aspect" not in video_args:
+        dar = info.sar * info.width / info.height
+        aspect = ["-aspect", f"{dar.numerator}:{dar.denominator}"]
+    plan.ffmpeg = [*head, *offset, "-f", "yuv4mpegpipe", "-i", "-", *_source_inputs(source), "-map", "0:v:0",
+                   *_carry_streams(1, 2, info), *video_args, *aspect,
+                   *_colour_tags(info, video_args, matrix), *rest]
     return plan

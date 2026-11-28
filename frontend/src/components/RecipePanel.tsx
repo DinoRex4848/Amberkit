@@ -527,7 +527,7 @@ function EngineStatus({ model, size, queue, onBuild }: { model: Model; size: [nu
   return (
     <div className="engine-status">
       <Dot kind="dim" />
-      <span className="grow">No engine for {at} yet. It is built before the first job, about a minute, once.</span>
+      <span className="grow">No engine for {at} yet. It is built before the first job, once. That takes a few minutes.</span>
       <button className="btn small" onClick={onBuild}>
         Build now
       </button>

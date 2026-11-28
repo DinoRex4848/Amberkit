@@ -37,6 +37,8 @@ class Track:
     fmt: str
     title: str
     default: bool
+    #: FFmpeg's codec name (``mov_text``, ``ass``), for choosing how the track is carried.
+    codec: str = ""
 
 
 @dataclass
@@ -62,6 +64,16 @@ class MediaInfo:
     chapters: int = 0
     #: The file's own title tag, which players show; "" when it has none.
     title: str = ""
+    #: The video stream's index in the file (cover pictures can come before it).
+    video_index: int = 0
+    #: Seconds the video starts after the file's earliest stream (often audio), as players line them up.
+    video_start: float = 0.0
+    #: Pixel shape: width over height of one pixel. 1 for square pixels.
+    sar: Fraction = Fraction(1)
+    #: Cover pictures stored as video streams (MP4 and MKV cover art).
+    covers: int = 0
+    #: "progressive", "tt", "bb" ... or "" when the file does not say.
+    field_order: str = ""
 
     @property
     def fps_text(self) -> str:
@@ -102,8 +114,10 @@ def audio_lead(path: Path, ffprobe: Path) -> float:
             kind[index] = codec_type
     result = tools.run([ffprobe, "-v", "error", "-show_entries", "packet=stream_index,dts_time", "-of", "csv=p=0",
                         path], timeout=600)
+    if result.returncode != 0:
+        raise ProbeError(f"Could not read {path.name}: {result.stderr.strip() or 'ffprobe failed'}")
     video = audio = None
-    worst = 0.0
+    worst = pending = 0.0
     for line in result.stdout.splitlines():
         index, _, time = line.partition(",")
         k = kind.get(index)
@@ -113,13 +127,24 @@ def audio_lead(path: Path, ffprobe: Path) -> float:
             continue
         if k == "video":
             video = t
+            # Audio ahead of this frame only counts once video follows it: after the video ends,
+            # audio that runs on is just longer, not stored ahead.
+            worst, pending = max(worst, pending), 0.0
         elif k == "audio":
             audio = t
-        else:
-            continue
-        if video is not None and audio is not None:
-            worst = max(worst, audio - video)
+            if video is not None:
+                pending = max(pending, audio - video)
     return worst
+
+
+def _tag_seconds(tags: dict) -> float:
+    """A Matroska DURATION tag (``00:23:40.044000000``) in seconds; 0 when there is none."""
+    text = str(tags.get("DURATION") or tags.get("DURATION-eng") or "")
+    try:
+        h, m, sec = text.split(":")
+        return int(h) * 3600 + int(m) * 60 + float(sec)
+    except ValueError:
+        return 0.0
 
 
 def _fraction(text: str | None) -> Fraction:
@@ -154,7 +179,7 @@ def parse(path: Path, data: dict) -> MediaInfo:
         raise ProbeError(f"{path.name} has no video stream.")
     fmt = data.get("format", {})
     fps = _fraction(video.get("avg_frame_rate")) or _fraction(video.get("r_frame_rate"))
-    duration = float(video.get("duration") or fmt.get("duration") or 0)
+    duration = float(video.get("duration") or _tag_seconds(video.get("tags", {})) or fmt.get("duration") or 0)
     frames = int(video.get("nb_frames") or 0)
     if not frames:
         tags = video.get("tags", {})
@@ -169,6 +194,22 @@ def parse(path: Path, data: dict) -> MediaInfo:
     if any("HDR10+" in s or "HDR Dynamic Metadata SMPTE2094-40" in s for s in side):
         dynamic.append("HDR10+")
     transfer = str(video.get("color_transfer") or "unknown")
+    try:
+        video_start = max(0.0, float(video.get("start_time") or 0) - float(fmt.get("start_time") or 0))
+    except ValueError:
+        video_start = 0.0
+    sar = _fraction(str(video.get("sample_aspect_ratio") or "1:1").replace(":", "/")) or Fraction(1)
+    width, height = int(video.get("width") or 0), int(video.get("height") or 0)
+    rotation = next((d.get("rotation") for d in video.get("side_data_list", []) if "rotation" in d), None)
+    rotation = rotation if rotation is not None else video.get("tags", {}).get("rotate", 0)
+    try:
+        turned = int(float(rotation)) % 180 == 90
+    except (TypeError, ValueError):
+        turned = False
+    if turned:
+        # Decoders (BestSource, FFmpeg) turn the picture upright, so it arrives with these sides swapped.
+        width, height = height, width
+        sar = 1 / sar
 
     tracks: list[Track] = []
     counts = {"Audio": 0, "Subtitles": 0}
@@ -195,12 +236,13 @@ def parse(path: Path, data: dict) -> MediaInfo:
             fmt=fmt_text,
             title=str(tags.get("title", "")),
             default=bool(s.get("disposition", {}).get("default")),
+            codec=codec,
         ))
 
     return MediaInfo(
         path=path,
-        width=int(video.get("width") or 0),
-        height=int(video.get("height") or 0),
+        width=width,
+        height=height,
         fps=fps,
         frames=frames,
         duration=duration,
@@ -216,4 +258,10 @@ def parse(path: Path, data: dict) -> MediaInfo:
         attachments=attachments,
         chapters=len(data.get("chapters", [])),
         title=str(fmt.get("tags", {}).get("title") or fmt.get("tags", {}).get("TITLE") or ""),
+        video_index=int(video.get("index", 0)),
+        video_start=round(video_start, 6),
+        sar=sar,
+        covers=sum(1 for st in streams if st.get("codec_type") == "video"
+                   and st.get("disposition", {}).get("attached_pic")),
+        field_order=str(video.get("field_order") or ""),
     )

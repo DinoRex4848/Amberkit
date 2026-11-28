@@ -8,6 +8,7 @@ packages, the catalog and weight conversion arrive in milestone 5.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import shutil
 import tomllib
@@ -55,13 +56,14 @@ def file_hash(path: Path) -> str:
     return h.hexdigest()
 
 
-_cache: dict[tuple[str, float], Model] = {}
+_cache: dict[tuple[str, float, str], Model] = {}
 
 
 def inspect(onnx_path: Path, manifest: dict | None = None) -> Model:
     """Read what Amberkit needs from an ONNX file and its optional manifest."""
-    key = (str(onnx_path), onnx_path.stat().st_mtime)
-    if manifest is None and key in _cache:
+    # Keyed on the manifest too, so a packaged model is read once, not on every plan.
+    key = (str(onnx_path), onnx_path.stat().st_mtime, json.dumps(manifest, sort_keys=True, default=str))
+    if key in _cache:
         return _cache[key]
     import onnx  # the runtime extra; imported here so the core loads without it
 
@@ -69,6 +71,9 @@ def inspect(onnx_path: Path, manifest: dict | None = None) -> Model:
         graph = onnx.load(str(onnx_path), load_external_data=False).graph
     except Exception as exc:  # onnx raises several kinds for a bad file
         raise ModelError(f"{onnx_path.name} is not a readable ONNX model ({exc}).") from exc
+    if any(t.data_location == onnx.TensorProto.EXTERNAL for t in graph.initializer):
+        raise ModelError(f"{onnx_path.name} keeps its weights in a separate file, which Amberkit cannot use yet. "
+                         "Save the model as one .onnx file.")
     if len(graph.input) != 1 or len(graph.output) != 1:
         raise ModelError(f"{onnx_path.name} must have one input and one output (an image in, an image out).")
     elem = graph.input[0].type.tensor_type.elem_type
@@ -104,8 +109,7 @@ def inspect(onnx_path: Path, manifest: dict | None = None) -> Model:
         fp32_islands=islands,
         multiple_of=int(io.get("multiple_of", 1) or 1),
     )
-    if manifest is None:
-        _cache[key] = model
+    _cache[key] = model
     return model
 
 
@@ -116,7 +120,8 @@ def list_models(folder: Path) -> tuple[list[Model], list[str]]:
     if not folder.is_dir():
         return [], []
     candidates: list[tuple[Path, dict | None]] = [(p, None) for p in sorted(folder.glob("*.onnx"))]
-    for sub in sorted(p for p in folder.iterdir() if p.is_dir()):
+    # Hidden folders are unfinished conversions (".name.partial"), not models.
+    for sub in sorted(p for p in folder.iterdir() if p.is_dir() and not p.name.startswith(".")):
         onnx_files = sorted(sub.glob("*.onnx"))
         if not onnx_files:
             continue

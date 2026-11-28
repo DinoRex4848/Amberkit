@@ -10,7 +10,7 @@ from .. import __version__
 from ..core import paths
 
 try:
-    from PySide6.QtCore import QObject, Qt, QUrl, Signal, Slot
+    from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal, Slot
     from PySide6.QtGui import QColor, QDesktopServices, QIcon
     from PySide6.QtWebEngineCore import (
         QWebEnginePage,
@@ -168,7 +168,13 @@ class Window(QMainWindow):
             event.ignore()
             name = running[0]["name"]
 
+            state = {"done": False}
+
             def answered(handled) -> None:
+                # Once only: from the page, or from the timer if a crashed page never answers.
+                if state["done"]:
+                    return
+                state["done"] = True
                 if handled is True:
                     return
                 answer = QMessageBox.question(
@@ -184,6 +190,7 @@ class Window(QMainWindow):
                 "typeof window.__amberkitAskClose === 'function' ? (window.__amberkitAskClose(), true) : false",
                 0, answered,
             )
+            QTimer.singleShot(2000, lambda: answered(False))
             return
         session.queue.stop()
         self.server.stop()

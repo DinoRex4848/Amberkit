@@ -64,7 +64,7 @@ def recover_detail(result: vs.VideoNode, before: vs.VideoNode, amount: float) ->
     with ``before`` resized to the result's size with bilinear. Colour comes
     from the result. Both clips are planar YUV in the same float format.
     """
-    a = 0.5 * (amount / 100) ** 1.5
+    a = 0.5 * (min(max(amount, 0.0), 100.0) / 100) ** 1.5
     if a <= 0:
         return result
     up = core.resize.Bilinear(before, result.width, result.height)

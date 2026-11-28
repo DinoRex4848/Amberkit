@@ -373,7 +373,9 @@ export function App() {
       const names = namesOf(shown.sources.filter((s) => ids.includes(s.id)));
       const check = await api.checkStart(ids, group.recipe, names);
       const fatal = check.errors.filter((e) => !e.file);
-      if (fatal.length || check.errors.length >= check.jobs) {
+      // Stop only when no file can go: one file can have several errors.
+      const badFiles = new Set(check.errors.map((e) => e.file)).size;
+      if (fatal.length || badFiles >= check.jobs) {
         notify.push("danger", "Cannot start", (fatal.length ? fatal : check.errors).map((e) => (e.file ? `${e.file}: ${e.message}` : e.message)).join("\n"));
         return;
       }
@@ -414,11 +416,34 @@ export function App() {
     [startCheck, runStart, changeSetting],
   );
 
-  // F5: read the open folder again, picking up new and changed files.
-  const rescan = useCallback(() => {
-    if (project?.path) void openPath(project.path);
-    else notify.push("info", "No folder to rescan", "Rescan reads an opened folder again. Loose files are not rescanned.");
-  }, [project, openPath, notify]);
+  // F5: read the open folder again, picking up new, renamed and removed files. The recipe, ticks and
+  // typed names of files still there are kept.
+  const rescan = useCallback(async () => {
+    const old = project;
+    if (!old?.path) {
+      notify.push("info", "No folder to rescan", "Rescan reads an opened folder again. Loose files are not rescanned.");
+      return;
+    }
+    try {
+      const r = await api.openProject(old.path);
+      const before = new Map(old.sources.map((s) => [s.path ?? s.name, s]));
+      const sources = r.project.sources.map((s) => {
+        const was = before.get(s.path ?? s.name);
+        return was ? { ...s, ticked: s.ticked && was.ticked, outName: was.outName, outTitle: was.outTitle } : s;
+      });
+      const groups = r.project.groups.map((g, i) => ({ ...g, recipe: old.groups[i]?.recipe ?? g.recipe }));
+      setProjectState({ ...r.project, sources, groups });
+      setLog(r.log);
+      // Keep the selection on the same files, under their new ids.
+      const idOf = new Map(sources.map((s) => [s.path ?? s.name, s.id]));
+      const pathOf = (id: string) => old.sources.find((s) => s.id === id)?.path;
+      const ids = selection.ids.map((id) => idOf.get(pathOf(id) ?? "")).filter((x): x is string => !!x);
+      const focus = idOf.get(pathOf(selection.focus) ?? "") ?? ids[0] ?? sources[0]?.id ?? "";
+      setSelection({ ids: ids.length ? ids : focus ? [focus] : [], focus, anchor: focus });
+    } catch (e) {
+      notify.push("danger", "Could not refresh the folder", (e as ApiError).message);
+    }
+  }, [project, selection, notify]);
 
   const jobAction = useCallback(
     (action: "cancel" | "remove" | "clear" | "show", job?: QueueItem) => {
@@ -456,7 +481,7 @@ export function App() {
       else if (sc.id === "section_library") setSection("library");
       else if (sc.id === "open_folder") void openFolder();
       else if (sc.id === "start_queue") void start();
-      else if (sc.id === "rescan") rescan();
+      else if (sc.id === "rescan") void rescan();
       else if (VIEW_SHORTCUTS.has(sc.id)) window.dispatchEvent(new CustomEvent("amberkit:shortcut", { detail: sc.id }));
       else if (sc.id === "toggle_sources" && section === "work" && project) {
         const chosen = project.sources.filter((s) => selection.ids.includes(s.id));

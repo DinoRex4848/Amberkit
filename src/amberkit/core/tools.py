@@ -38,7 +38,8 @@ def find(name: str, folder: str | Path | None = None) -> Path:
         raise ToolError(
             f"{name} was not found. Install FFmpeg, or set its folder in Settings > Tools & runtime."
         )
-    return Path(found).resolve()
+    # Not resolved: a wrapper or shim (Scoop, Chocolatey, a script) must be run as itself.
+    return Path(found).absolute()
 
 
 def run(args: list[str | Path], *, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
@@ -62,21 +63,39 @@ def popen_group() -> dict:
     return {"start_new_session": True}
 
 
-def kill_tree(proc: subprocess.Popen) -> None:
-    """End a process and everything it started (a worker and its FFmpeg)."""
+def kill_tree(proc: subprocess.Popen, grace: float = 5.0) -> None:
+    """End a process and everything it started (a worker and its FFmpeg).
+
+    On Linux the group is asked to stop, and killed outright if it is still there after ``grace`` seconds.
+    Returns at once; the forced kill happens in the background.
+    """
     if proc.poll() is not None:
         return
     if sys.platform == "win32":
         taskkill = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "taskkill.exe"
         subprocess.run([str(taskkill), "/T", "/F", "/PID", str(proc.pid)], capture_output=True,
                        creationflags=CREATE_FLAGS, check=False)
-    else:
-        import signal
+        return
+    import signal
+    import threading
 
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+
+    def force() -> None:
         try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            return
+            proc.wait(timeout=grace)
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            # Children can outlive the worker itself, so the group is killed either way.
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+    threading.Thread(target=force, name="amberkit-kill", daemon=True).start()
 
 
 def python_env() -> dict[str, str]:

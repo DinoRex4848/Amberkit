@@ -7,8 +7,9 @@ export function activeBuild(queue: QueueItem[], model: string, size?: [number, n
   );
 }
 
+/** Whether a job would use an engine already built: same size, and built for this GPU, TensorRT and precision. */
 export function hasEngine(model: Model | undefined, size: [number, number]): boolean {
-  return !!model?.engines?.some((e) => e.width === size[0] && e.height === size[1]);
+  return !!model?.engines?.some((e) => e.width === size[0] && e.height === size[1] && e.usable !== false);
 }
 
 export const sizeText = (w: number, h: number) => `${w}×${h}`;

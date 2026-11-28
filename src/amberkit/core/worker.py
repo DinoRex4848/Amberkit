@@ -159,9 +159,46 @@ def run_ffmpeg(job: dict) -> int:
     return 0
 
 
+def _end_with_parent() -> None:
+    """Stop this worker and what it started once the app that started it is gone.
+
+    The app holds this process's stdin open and never writes to it, so it reads as closed only when the
+    app has exited, even if it crashed or was killed. Works the same on Linux and Windows.
+    """
+    def watch() -> None:
+        import os
+
+        try:
+            # The raw descriptor, not sys.stdin: a thread blocked inside a buffered reader stops Python
+            # from shutting down cleanly when the job ends normally.
+            fd = sys.stdin.fileno()
+            while os.read(fd, 4096):
+                pass
+        except (OSError, ValueError):
+            return
+
+        if sys.platform == "win32":
+            from pathlib import Path as _P
+
+            taskkill = _P(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "taskkill.exe"
+            subprocess.run([str(taskkill), "/T", "/F", "/PID", str(os.getpid())], capture_output=True,
+                           creationflags=CREATE_FLAGS, check=False)
+        else:
+            import signal
+
+            if os.getpgrp() == os.getpid():  # the worker leads its own group (tools.popen_group)
+                os.killpg(os.getpgrp(), signal.SIGKILL)
+        os._exit(1)
+
+    threading.Thread(target=watch, name="amberkit-parent", daemon=True).start()
+
+
 def main(argv: list[str]) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
+    if "--watch-parent" in argv:  # the queue passes this; a worker run by hand does not watch
+        _end_with_parent()
+    argv = [a for a in argv if a != "--watch-parent"]
     job = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
     runner = {"engine": run_engine, "convert": run_convert, "vapoursynth": run_vapoursynth,
               "ffmpeg": run_ffmpeg}[job["kind"]]
