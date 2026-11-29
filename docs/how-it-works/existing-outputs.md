@@ -25,7 +25,7 @@ Start looks for an output made before for each file: at the place the job will w
 | The tracks (one left out, moved, or added back from the source) | A remux takes the video from the existing output and the tracks from the source, checks the new file, and replaces the old one. | About as long as copying the file |
 | The picture (layers, encoder, trim), or the output has no fingerprint | The whole job runs. Start asks first what to do with the existing output (skip, replace, or keep both), as before. | The whole job |
 
-The check before Start lists the outputs whose picture is kept and what will happen to each. Outputs made before milestone 4 have no fingerprint, so they are made again the first time.
+The check before Start lists the outputs whose picture is kept and what will happen to each, and **Show command** (in the Encode editor) shows the command that will run instead: the `mkvpropedit` edit, the remux, or a note that nothing needs to. Outputs made before milestone 4 have no fingerprint, so they are made again the first time.
 
 **In place** is the one time Amberkit changes a file without writing a new one (rule 9): only the output's own header is rewritten, and only when you asked for new names. Afterwards the output is checked again: its names and flags must be the ones asked for. Without MKVToolNix, or for MP4 outputs, Amberkit remuxes instead, which still keeps the picture. Settings > Tools & runtime > **MKVToolNix** chooses which copy is used.
 

@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 import hashlib
 import os
+import shlex
 import subprocess
 import sys
 
@@ -950,10 +951,37 @@ class Session:
         plans = self._plans([{"sources": [source_id], "recipe": recipe, "names": names or {}}])
         if not plans:
             raise SessionError("That file could not be read, so there is no command to show.")
-        src, plan, _, _ = plans[0]
-        return {"file": src.path.name, "route": plan.route, "script": plan.script,
-                "commands": plan.commands_text("job.vpy"), "output": str(plan.output),
-                "problems": [p.to_dict() for p in plan.problems]}
+        src, plan, recipe, given = plans[0]
+        quote = subprocess.list2cmdline if sys.platform == "win32" else shlex.join
+        route, script, commands = plan.route, plan.script, plan.commands_text("job.vpy")
+        if plan.route == pipeline.ROUTE_IN_PLACE and src.info is not None:
+            commands = quote(["mkvpropedit", *outputs.propedit_args(src.path, plan.expected, src.info)])
+        else:
+            # An output made before whose picture is kept: what the job will do with it instead.
+            earlier = self._earlier(src, plan)
+            if earlier and earlier[0] != outputs.FULL:
+                kind, why, old = earlier
+                script = ""
+                if kind == outputs.DONE:
+                    route, commands = "Up to date", f"# {old.name} is up to date: nothing to run."
+                elif kind == outputs.RENAME:
+                    route, commands = "Rename", f"# Rename {old} to {plan.output}: nothing else changes."
+                elif kind == outputs.NAMES:
+                    existing = probe.probe(old, self.tool("ffprobe"))
+                    route = "Names updated in place"
+                    commands = quote(["mkvpropedit", *outputs.propedit_args(old, plan.expected, existing)])
+                    if old.resolve() != plan.output.resolve():
+                        commands += f"\n# then rename it to {plan.output.name}"
+                else:
+                    ctx = self.context()
+                    kept = pipeline.plan_job(src.path, src.info, recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
+                                             find_model=ctx.find_model, engine_path=self.engine_path,
+                                             name=given["name"], title=given["title"], drop=given["drop"],
+                                             arrangement=given["tracks"], trim=given["trim"], reuse_from=old)
+                    route, commands = kept.route, kept.commands_text()
+                commands = f"# The output made before is kept ({why}).\n{commands}"
+        return {"file": src.path.name, "route": route, "script": script, "commands": commands,
+                "output": str(plan.output), "problems": [p.to_dict() for p in plan.problems]}
 
     def rename(self, kind: str, item_id: str, name: str, description: str | None = None) -> dict[str, Any]:
         """Rename one of the user's own recipes, VS filters, encoder profiles or models."""

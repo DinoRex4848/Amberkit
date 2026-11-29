@@ -202,3 +202,19 @@ def test_editing_in_place_for_real(tmp_path):
     assert info["streams"][1]["tags"]["title"] == "Japanese"
     assert abs(src.stat().st_size - size) < 4096 and not list(src.parent.glob("*.partial*"))
     assert not (src.parent / "Amberkit").exists()  # no new file was written
+
+
+def test_show_command_says_what_an_in_place_edit_runs(tmp_path):
+    from amberkit.core.project import SourceFile
+    from amberkit.core.session import Session
+    from amberkit.core.settings import SettingsStore
+
+    session = Session(SettingsStore())
+    session.queue._stopping = True
+    try:
+        session.project.sources = [SourceFile("s1", tmp_path / "E01.mkv", media())]
+        got = session.preview("s1", in_place_recipe(), {"s1": {"title": "New"}})
+        assert got["route"] == pipeline.ROUTE_IN_PLACE and got["commands"].startswith("mkvpropedit ")
+        assert "title=New" in got["commands"]
+    finally:
+        session.close()
