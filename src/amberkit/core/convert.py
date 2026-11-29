@@ -140,6 +140,39 @@ def export(model: Any, target: Path, log: Callable[[str], None]) -> None:
     log(f"Exported to ONNX (opset {OPSET}).")
 
 
+def export_dynamo(model: Any, target: Path, log: Callable[[str], None]) -> None:
+    """Export with PyTorch's newer exporter, which keeps the picture size open where the classic one fixes it
+    (some architectures compute sizes in ways the classic tracer bakes in)."""
+    import inspect
+    import warnings
+
+    import torch
+
+    height = torch.export.Dim("height", min=16, max=8192)
+    width = torch.export.Dim("width", min=16, max=8192)
+    arg = next(iter(inspect.signature(model.forward).parameters))
+    with torch.inference_mode(), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        torch.onnx.export(model, (torch.rand(1, 3, 64, 64),), str(target), dynamo=True, opset_version=max(OPSET, 18),
+                          input_names=["input"], output_names=["output"], dynamic_shapes={arg: {2: height, 3: width}},
+                          external_data=False)  # one file: Amberkit does not read weights kept beside it
+    log("Exported to ONNX with PyTorch's newer exporter.")
+
+
+#: Architectures whose attention windows tie the export to one picture size (milestone 5 found DAT and HAT).
+TRANSFORMERS = ("DAT", "HAT", "SwinIR", "Swin2SR", "DRCT", "ATD", "SRFormer", "RGT", "HMA")
+
+
+def checked(model: Any, onnx_path: Path, scale: int, log: Callable[[str], None]) -> None:
+    """``check``, with whatever ONNX Runtime raises said as a ModelError."""
+    try:
+        check(model, onnx_path, scale, log)
+    except ModelError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - ONNX Runtime's own errors (a size baked into the export)
+        raise ModelError(f"The exported model does not run at another picture size ({str(exc).splitlines()[0][:160]}).")
+
+
 def check(model: Any, onnx_path: Path, scale: int, log: Callable[[str], None]) -> None:
     """Refuse an export that is malformed or does not compute what PyTorch computes."""
     import numpy as np
@@ -195,7 +228,20 @@ def convert(weights: Path, models_folder: Path, log: Callable[[str], None] = pri
     work.mkdir(parents=True)
     try:
         export(built.model, work / "model.onnx", log)
-        check(built.model, work / "model.onnx", built.scale, log)
+        try:
+            checked(built.model, work / "model.onnx", built.scale, log)
+        except ModelError as first:
+            log(f"{first} Trying PyTorch's newer exporter.")
+            try:
+                (work / "model.onnx").unlink(missing_ok=True)
+                export_dynamo(built.model, work / "model.onnx", log)
+                checked(built.model, work / "model.onnx", built.scale, log)
+            except Exception as second:  # noqa: BLE001 - said in plain words below
+                if built.arch in TRANSFORMERS:
+                    raise ModelError(f"{built.arch} is a transformer architecture: its export ties it to one picture "
+                                     "size, so Amberkit cannot convert it yet. Use a model of another architecture, "
+                                     "or an ONNX export made for one fixed size.") from None
+                raise ModelError(f"{first} The newer exporter did not manage either ({str(second).splitlines()[0][:160]}).") from None
         manifest = {
             "model": {"id": model_id, "name": weights.stem, "scale": built.scale, "arch": built.arch},
             "io": {"color": "rgb", "multiple_of": 1},

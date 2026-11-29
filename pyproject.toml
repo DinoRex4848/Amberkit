@@ -43,6 +43,8 @@ convert = [
     "spandrel==0.4.2",
     "safetensors==0.8.0",
     "onnxruntime==1.32.0",
+    # The newer ONNX exporter, for architectures the classic one exports with a fixed picture size.
+    "onnxscript==0.7.2",
 ]
 
 [project.scripts]

@@ -12,19 +12,31 @@ Amberkit reads what it needs from the file itself:
 - **Precision** of the stored model: 16-bit (FP16) or 32-bit (FP32) float.
 - **Blocks to keep in 32-bit.** Models with Mish activations, such as PLKSR, overflow in 16-bit float; these blocks are kept in 32-bit automatically.
 
-A model can also live in its own folder with a `model.toml` beside the `.onnx`, which overrides what Amberkit would guess:
+A model can also live in its own folder (a **model package**) with a `model.toml` beside the `.onnx`, which overrides what Amberkit would guess. Converted and downloaded models are packages.
 
 ```toml
 [model]
+id = "plksr-mini-v2"       # the folder's name is used when there is none
 name = "PLKSR Mini V2"
 scale = 2
+description = "Your own words, shown on its card (Rename… edits it)."
+author = "DinoRex"         # shown on its card
+licence = "CC-BY-4.0"      # shown on its card
+arch = "PLKSR_Mini"        # recorded by a conversion
 
 [precision]
-fp32_islands = "mish"   # "softplus" (default for Mish models), "mish", or "" for none
+fp32_islands = "mish"      # "softplus" (default for Mish models), "mish", or "" for none
 
 [io]
-multiple_of = 1          # width and height must be a multiple of this
+multiple_of = 1            # width and height must be a multiple of this
+
+[source]                   # recorded by Amberkit: how the ONNX was made, so it can be made again (rule 2)
+weights = "PLKSR_Mini_V2.safetensors"
+sha256 = "…"               # of the weights (or of the downloaded file)
+catalog = "…"              # for a catalog download: its id and address
 ```
+
+Every key is optional except where Amberkit cannot tell (the scale of a model whose graph does not show it).
 
 ## The catalog
 
@@ -76,11 +88,28 @@ Adding a `.pth`, `.pt`, `.safetensors` or `.ckpt` file queues a **conversion**. 
 
 1. The weights are read. Checkpoints from trainers such as neosr and traiNNer keep them under `params_ema` or `params`; Amberkit finds them. `.pth` files are read in PyTorch's safe mode, which loads data only and never runs code from the file.
 2. The network is rebuilt. An **architecture adapter** handles architectures that need special care; everything else goes through [spandrel](https://github.com/chaiNNer-org/spandrel), which knows most published upscaling architectures (ESRGAN, Compact, SPAN, PLKSR, DAT, SwinIR and many more).
-3. It is exported to ONNX (opset 17, 32-bit, any picture size).
+3. It is exported to ONNX (opset 17, 32-bit, any picture size). Some architectures compute sizes in a way the classic exporter fixes to the test picture's size; when the check below finds that, PyTorch's newer exporter is tried instead (opset 18), which keeps the size open.
 4. The export is run through ONNX Runtime and compared with PyTorch on a test picture. One that does not match is refused.
 5. It is saved as a model package: a folder in the models folder holding `model.onnx` and a `model.toml` that records the name, scale, the blocks to keep in 32-bit, and which weights file it came from (with its checksum).
 
 Your weights file is only read; it stays where it is.
+
+### Architectures
+
+Tried in milestone 5, from weights to a checked engine:
+
+| Architecture | Examples | Result |
+| --- | --- | --- |
+| ESRGAN (RRDBNet) | Real-ESRGAN x4plus, x2plus, x4plus anime 6B | Converts |
+| Compact (SRVGGNet) | realesr-animevideov3, realesr-general-x4v3 | Converts |
+| RCAN | 2x-AnimeSharpV4 and its Fast version | Converts |
+| SPAN | 2xBHI_small_span | Converts |
+| PLKSR_Mini | PLKSR Mini V2 | Converts (through its adapter) |
+| MoSR | 2xAoMR_mosr | Converts, with the newer exporter |
+| DAT, HAT (and other transformers: SwinIR, DRCT, ATD…) | 4xBHI_dat2, 4xBHI_small_hat-l | **Not yet.** Their attention windows tie the export to one picture size; Amberkit says so. |
+| ESC | 2xBHI_small_esc | Not known to spandrel 0.4.2: needs an adapter |
+
+Multi-frame models (several frames in, such as TSPAN video models) cannot be used yet, whatever their format.
 
 ### Architecture adapters
 
