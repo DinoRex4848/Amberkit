@@ -1120,7 +1120,17 @@
 @media (prefers-reduced-motion: reduce) {
   .fake-caret { animation: none; }
 }
-/* While typing into several boxes, the real cursor is hidden: a drawn one, blinking with the others, takes its place. */
+/* While typing into several boxes, the real cursor and selection are hidden: drawn ones, the same in every
+   box and blinking together, take their place. */
 .cell-input.mirroring {
   caret-color: transparent;
+}
+.cell-input.mirroring::selection {
+  background: transparent;
+}
+.fake-selection {
+  position: absolute;
+  /* Stronger than the page's selection colour: these rows are already shaded as selected. */
+  background: color-mix(in srgb, var(--accent) 40%, transparent);
+  pointer-events: none;
 }

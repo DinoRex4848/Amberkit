@@ -10,6 +10,14 @@ import type { Project, Recipe, Source, Track } from "../lib/types";
 /** Layouts whose names and titles are linked, remembered while Amberkit is open, per folder. */
 const linkedLayouts = new Map<string, Set<string>>();
 
+/** A box's selection: where it started (``anchor``), the cursor (``head``), and its two ends in order. */
+type Sel = { head: number; anchor: number; start: number; end: number };
+
+/** Put ``text`` in place of the selection (or at the cursor), leaving the cursor after it. */
+function replace(t: string, sel: { start: number; end: number }, text: string): [string, number] {
+  return [t.slice(0, sel.start) + text + t.slice(sel.end), sel.start + text.length];
+}
+
 /** Where Ctrl+Left (and Ctrl+Backspace) stops: the start of the word before the cursor. */
 function wordStart(text: string, at: number): number {
   let i = at;
@@ -65,11 +73,12 @@ export function TracksEditor({
   // Typing into several selected episodes at once: the column, the box with focus, and a cursor position in
   // each box. Every box keeps its own cursor, clamped to its own text, as in a file manager's multi-rename.
   // ``tick`` counts cursor changes: the drawn cursors restart their blink together on each one.
-  // ``all`` is set by Ctrl+A: the next key acts on the whole text of every box.
-  const [cursor, setCursor] = useState<{ field: "name" | "title"; focus: string; at: Record<string, number>; tick: number; all?: boolean } | null>(null);
+  // ``at`` is each box's cursor and ``from`` where its selection starts (the same place when nothing is
+  // selected): Shift+arrows, Ctrl+A or dragging in the box with focus select text in every box.
+  const [cursor, setCursor] = useState<{ field: "name" | "title"; focus: string; at: Record<string, number>; from: Record<string, number>; tick: number } | null>(null);
   // An input method (Japanese, Chinese, Korean…) composing a word in the box with focus: what the box held
-  // and where its cursor was when it began. The word goes into every box once it is finished.
-  const composing = useRef<{ before: string; at: number } | null>(null);
+  // and what was selected in it when it began. The word goes into every box once it is finished.
+  const composing = useRef<{ before: string; start: number; end: number } | null>(null);
   // The text a finished composition left in the box with focus: some browsers report it once more as a
   // change afterwards, which must not be typed into the other boxes a second time.
   const composed = useRef<string | null>(null);
@@ -83,11 +92,39 @@ export function TracksEditor({
   }, []);
   const mirroring = cursor?.field ?? null;
   useLayoutEffect(() => {
-    // The box with focus shows its real cursor where Amberkit put it.
-    if (!cursor || composing.current || cursor.all) return;
+    // The box with focus has its real cursor and selection where Amberkit put them.
+    if (!cursor || composing.current) return;
     const el = boxes.current[`${cursor.field}:${cursor.focus}`];
     const at = cursor.at[cursor.focus];
-    if (el && document.activeElement === el && at !== undefined) el.setSelectionRange(at, at);
+    const from = cursor.from[cursor.focus] ?? at;
+    if (el && document.activeElement === el && at !== undefined)
+      el.setSelectionRange(Math.min(at, from), Math.max(at, from), at < from ? "backward" : "forward");
+  });
+
+  // Dragging across the box with focus (or Shift+clicking in it) selects the same characters in every box
+  // while the mouse moves, not only when it is let go.
+  useEffect(() => {
+    if (!cursor) return;
+    const onSelection = () => {
+      const el = boxes.current[`${cursor.field}:${cursor.focus}`];
+      if (!el || document.activeElement !== el || composing.current) return;
+      const [a, b] = [el.selectionStart ?? 0, el.selectionEnd ?? 0];
+      const [anchor, head] = el.selectionDirection === "backward" ? [b, a] : [a, b];
+      if (cursor.at[cursor.focus] === head && (cursor.from[cursor.focus] ?? head) === anchor) return;
+      const length = (id: string) => {
+        const f = project.sources.find((x) => x.id === id);
+        return f ? textOf(f, cursor.field).length : 0;
+      };
+      const ids = Object.keys(cursor.at);
+      setCursor({
+        ...cursor,
+        tick: cursor.tick + 1,
+        at: Object.fromEntries(ids.map((id) => [id, Math.min(head, length(id))])),
+        from: Object.fromEntries(ids.map((id) => [id, Math.min(anchor, length(id))])),
+      });
+    };
+    document.addEventListener("selectionchange", onSelection);
+    return () => document.removeEventListener("selectionchange", onSelection);
   });
 
   const toggleLink = (layoutId: string, files: Source[]) => {
@@ -155,7 +192,8 @@ export function TracksEditor({
       return;
     }
     const chosen = files.filter((f) => selected.ids.includes(f.id));
-    setCursor({ field, focus: src.id, at: Object.fromEntries(chosen.map((f) => [f.id, textOf(f, field).length])), tick: 0 });
+    const ends = Object.fromEntries(chosen.map((f) => [f.id, textOf(f, field).length]));
+    setCursor({ field, focus: src.id, at: ends, from: { ...ends }, tick: 0 });
   };
 
   /** What a box shows: while several are being typed in, the name each would get; otherwise what was typed
@@ -170,20 +208,31 @@ export function TracksEditor({
     if (!started || !cursor || cursor.field !== field || !multi(src.id)) return;
     const final = e.currentTarget.value;
     composed.current = final;
-    const { before, at } = started;
-    const tail = before.length - at;
-    const word = final.startsWith(before.slice(0, at)) && final.endsWith(before.slice(at)) ? final.slice(at, final.length - tail) : e.data;
-    atEveryCursor(files, field, isLinked, (t, a, focused) => (focused ? [final, at + word.length] : [t.slice(0, a) + word + t.slice(a), a + word.length]));
+    const { before, start, end } = started;
+    const tail = before.length - end;
+    const word = final.startsWith(before.slice(0, start)) && final.endsWith(before.slice(end)) ? final.slice(start, final.length - tail) : e.data;
+    atEveryCursor(files, field, isLinked, (t, sel, focused) => (focused ? [final, start + word.length] : replace(t, sel, word)));
   };
 
-  /** One edit at every cursor: ``fn`` turns a box's text and cursor into new ones. */
-  const atEveryCursor = (files: Source[], field: "name" | "title", isLinked: boolean, fn: (text: string, at: number, focused: boolean) => [string, number]) => {
+  /** One edit at every cursor: ``fn`` turns a box's text and selection into a new text, cursor and
+   *  selection start (the cursor's place again when it leaves nothing selected). */
+  const atEveryCursor = (
+    files: Source[],
+    field: "name" | "title",
+    isLinked: boolean,
+    fn: (text: string, sel: Sel, focused: boolean) => [string, number, number?],
+  ) => {
     if (!cursor) return;
     const at: Record<string, number> = { ...cursor.at };
+    const from: Record<string, number> = { ...cursor.from };
     for (const f of files.filter((x) => selected.ids.includes(x.id))) {
       const before = textOf(f, field);
-      const [text, pos] = fn(before, Math.min(cursor.at[f.id] ?? before.length, before.length), f.id === cursor.focus);
+      const head = Math.min(cursor.at[f.id] ?? before.length, before.length);
+      const anchor = Math.min(cursor.from[f.id] ?? head, before.length);
+      const sel = { head, anchor, start: Math.min(head, anchor), end: Math.max(head, anchor) };
+      const [text, pos, keep] = fn(before, sel, f.id === cursor.focus);
       at[f.id] = Math.max(0, Math.min(pos, text.length));
+      from[f.id] = Math.max(0, Math.min(keep ?? pos, text.length));
       if (text !== before)
         onNames([f.id], () =>
           field === "name"
@@ -191,7 +240,7 @@ export function TracksEditor({
             : isLinked ? { outTitle: text, outName: cleanName(text) } : { outTitle: text },
         );
     }
-    setCursor({ ...cursor, at, tick: cursor.tick + 1, all: false });
+    setCursor({ ...cursor, at, from, tick: cursor.tick + 1 });
   };
 
   /** Keys while several boxes are being typed in: each acts at each box's own cursor. */
@@ -201,31 +250,24 @@ export function TracksEditor({
     if (e.nativeEvent.isComposing || e.key === "Process") return;
     const k = e.key;
     const word = e.ctrlKey || e.metaKey; // Ctrl+arrows and Ctrl+Backspace work a word at a time
+    const shift = e.shiftKey; // Shift+arrows, Home and End select
     // AltGr (Ctrl+Alt on Windows) types characters such as @ and € on many keyboards.
     const char = k.length === 1 && (!(e.ctrlKey || e.metaKey || e.altKey) || e.getModifierState("AltGraph"));
-    if (word && !e.altKey && k.toLowerCase() === "a") {
-      // Select all: the next key replaces or moves past the whole text of every box.
-      e.preventDefault();
-      e.currentTarget.select();
-      setCursor({ ...cursor, all: true });
-      return;
-    }
-    let fn: ((text: string, at: number) => [string, number]) | null = null;
-    if (cursor.all) {
-      if (k === "ArrowLeft" || k === "Home") fn = (t) => [t, 0];
-      else if (k === "ArrowRight" || k === "End") fn = (t) => [t, t.length];
-      else if (k === "Backspace" || k === "Delete") fn = () => ["", 0];
-      else if (char) fn = () => [k, 1];
-    } else if (k === "ArrowLeft") fn = (t, a) => [t, word ? wordStart(t, a) : a - 1];
-    else if (k === "ArrowRight") fn = (t, a) => [t, word ? wordEnd(t, a) : a + 1];
-    else if (k === "Home") fn = (t) => [t, 0];
-    else if (k === "End") fn = (t) => [t, t.length];
-    else if (k === "Backspace") fn = (t, a) => {
-      const from = word ? wordStart(t, a) : Math.max(0, a - 1);
-      return [t.slice(0, from) + t.slice(a), from];
-    };
-    else if (k === "Delete") fn = (t, a) => [t.slice(0, a) + t.slice(word ? wordEnd(t, a) : a + 1), a];
-    else if (char) fn = (t, a) => [t.slice(0, a) + k + t.slice(a), a + 1];
+    let fn: ((text: string, sel: Sel) => [string, number, number?]) | null = null;
+    // Moving the cursor to ``to``: with Shift the selection grows from where it started.
+    const move = (t: string, sel: Sel, to: number): [string, number, number] => [t, to, shift ? sel.anchor : to];
+    // Left and Right without Shift first close a selection, at its start or end.
+    const collapse = (sel: Sel) => !shift && sel.start !== sel.end;
+    if (word && !e.altKey && k.toLowerCase() === "a") fn = (t) => [t, t.length, 0];
+    else if (k === "ArrowLeft") fn = (t, sel) => move(t, sel, collapse(sel) ? sel.start : word ? wordStart(t, sel.head) : sel.head - 1);
+    else if (k === "ArrowRight") fn = (t, sel) => move(t, sel, collapse(sel) ? sel.end : word ? wordEnd(t, sel.head) : sel.head + 1);
+    else if (k === "Home") fn = (t, sel) => move(t, sel, 0);
+    else if (k === "End") fn = (t, sel) => move(t, sel, t.length);
+    else if (k === "Backspace")
+      fn = (t, sel) => (sel.start !== sel.end ? replace(t, sel, "") : replace(t, { ...sel, start: word ? wordStart(t, sel.head) : Math.max(0, sel.head - 1) }, ""));
+    else if (k === "Delete")
+      fn = (t, sel) => (sel.start !== sel.end ? replace(t, sel, "") : replace(t, { ...sel, end: word ? wordEnd(t, sel.head) : Math.min(t.length, sel.head + 1) }, ""));
+    else if (char) fn = (t, sel) => replace(t, sel, k);
     if (k === "Escape") {
       e.currentTarget.blur();
       return;
@@ -235,19 +277,39 @@ export function TracksEditor({
     atEveryCursor(files, field, isLinked, fn);
   };
 
+  /** Cutting while several boxes are being typed in: the clipboard gets the focused box's selection, and the
+   *  selection is removed from every box. */
+  const multiCut = (e: React.ClipboardEvent<HTMLInputElement>, files: Source[], src: Source, field: "name" | "title", isLinked: boolean) => {
+    if (!cursor || cursor.field !== field || !multi(src.id)) return;
+    const el = e.currentTarget;
+    e.preventDefault();
+    e.clipboardData.setData("text/plain", el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0));
+    atEveryCursor(files, field, isLinked, (t, sel) => replace(t, sel, ""));
+  };
+
   /** Pasting while several boxes are being typed in: the text goes in at every cursor. */
   const multiPaste = (e: React.ClipboardEvent<HTMLInputElement>, files: Source[], src: Source, field: "name" | "title", isLinked: boolean) => {
     if (!cursor || cursor.field !== field || !multi(src.id)) return;
     e.preventDefault();
     const text = e.clipboardData.getData("text").replace(/[\r\n]+/g, " ");
-    atEveryCursor(files, field, isLinked, (t, a) => [t.slice(0, a) + text + t.slice(a), a + text.length]);
+    atEveryCursor(files, field, isLinked, (t, sel) => replace(t, sel, text));
   };
 
-  /** Clicking inside the box with focus moves every cursor to that place (or the end of a shorter name). */
+  /** Clicking inside the box with focus moves every cursor to that place (or the end of a shorter name), and
+   *  dragging (or double-clicking a word) there selects the same characters in every box. */
   const multiClick = (e: React.MouseEvent<HTMLInputElement>, files: Source[], src: Source, field: "name" | "title") => {
     if (!cursor || cursor.field !== field || cursor.focus !== src.id) return;
-    const pos = e.currentTarget.selectionStart ?? 0;
-    setCursor({ ...cursor, tick: cursor.tick + 1, at: Object.fromEntries(files.filter((f) => selected.ids.includes(f.id)).map((f) => [f.id, Math.min(pos, textOf(f, field).length)])) });
+    const el = e.currentTarget;
+    const [a, b] = [el.selectionStart ?? 0, el.selectionEnd ?? 0];
+    const [anchor, head] = el.selectionDirection === "backward" ? [b, a] : [a, b];
+    const chosen = files.filter((f) => selected.ids.includes(f.id));
+    const clamp = (f: Source, n: number) => Math.min(n, textOf(f, field).length);
+    setCursor({
+      ...cursor,
+      tick: cursor.tick + 1,
+      at: Object.fromEntries(chosen.map((f) => [f.id, clamp(f, head)])),
+      from: Object.fromEntries(chosen.map((f) => [f.id, clamp(f, anchor)])),
+    });
   };
 
   const files = project.sources.filter((src) => src.group === group);
@@ -438,16 +500,17 @@ export function TracksEditor({
                                 placeholder={stem(src.name)}
                                 aria-label={`Output name for ${src.name}`}
                                 onFocus={() => enter(layout.files, src, "name")}
-                                onCompositionStart={(e) => (composing.current = { before: e.currentTarget.value, at: e.currentTarget.selectionStart ?? 0 })}
+                                onCompositionStart={(e) => (composing.current = { before: e.currentTarget.value, start: e.currentTarget.selectionStart ?? 0, end: e.currentTarget.selectionEnd ?? 0 })}
                                 onCompositionEnd={(e) => compositionEnd(e, layout.files, src, "name", linked.has(layout.id))}
                                 onBlur={() => setCursor(null)}
                                 onKeyDown={(e) => multiKey(e, layout.files, src, "name", linked.has(layout.id))}
                                 onPaste={(e) => multiPaste(e, layout.files, src, "name", linked.has(layout.id))}
+                                onCut={(e) => multiCut(e, layout.files, src, "name", linked.has(layout.id))}
                                 onMouseUp={(e) => multiClick(e, layout.files, src, "name")}
                                 onChange={(e) => type(layout.files, src, "name", e.target.value, linked.has(layout.id))}
                               />
                               {cursor?.field === "name" && multi(src.id) && (
-                                <FakeCaret key={cursor.tick} input={boxes.current[`name:${src.id}`]} value={shownText(src, "name")} index={cursor.at[src.id] ?? 0} />
+                                <FakeCaret key={cursor.tick} input={boxes.current[`name:${src.id}`]} value={shownText(src, "name")} index={cursor.at[src.id] ?? 0} from={cursor.from[src.id]} />
                               )}
                             </span>
                             <span className="muted">.{ext}</span>
@@ -464,16 +527,17 @@ export function TracksEditor({
                               placeholder={src.title || "No title"}
                               aria-label={`Title for ${src.name}`}
                               onFocus={() => enter(layout.files, src, "title")}
-                              onCompositionStart={(e) => (composing.current = { before: e.currentTarget.value, at: e.currentTarget.selectionStart ?? 0 })}
+                              onCompositionStart={(e) => (composing.current = { before: e.currentTarget.value, start: e.currentTarget.selectionStart ?? 0, end: e.currentTarget.selectionEnd ?? 0 })}
                               onCompositionEnd={(e) => compositionEnd(e, layout.files, src, "title", linked.has(layout.id))}
                               onBlur={() => setCursor(null)}
                               onKeyDown={(e) => multiKey(e, layout.files, src, "title", linked.has(layout.id))}
                               onPaste={(e) => multiPaste(e, layout.files, src, "title", linked.has(layout.id))}
+                                onCut={(e) => multiCut(e, layout.files, src, "title", linked.has(layout.id))}
                               onMouseUp={(e) => multiClick(e, layout.files, src, "title")}
                               onChange={(e) => type(layout.files, src, "title", e.target.value, linked.has(layout.id))}
                             />
                             {cursor?.field === "title" && multi(src.id) && (
-                              <FakeCaret key={cursor.tick} input={boxes.current[`title:${src.id}`]} value={shownText(src, "title")} index={cursor.at[src.id] ?? 0} />
+                              <FakeCaret key={cursor.tick} input={boxes.current[`title:${src.id}`]} value={shownText(src, "title")} index={cursor.at[src.id] ?? 0} from={cursor.from[src.id]} />
                             )}
                           </span>
                         </td>

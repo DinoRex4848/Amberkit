@@ -80,7 +80,7 @@ Three buttons above the list fill them for every file in the layout: **Names fro
 - Typing, Backspace, Delete and paste happen at every cursor. So do characters typed with AltGr, and words finished in an input method (Japanese, Chinese, Korean): the word goes into every box when it is finished.
 - Left and Right move every cursor by one character, and each stops at the ends of its own name, so in names of different lengths they can end up in different places. Home and End send them all to the start or the end.
 - With Ctrl, Left and Right move by a word, and Backspace and Delete remove a word, in every box.
-- Ctrl+A selects the whole text of every box: the next key replaces it (or, with Left or Right, moves to its start or end).
+- Selecting text selects it in every box, shaded in each: Shift with the arrows, Home or End (each box's selection stops at its own ends), Ctrl+A for the whole text, or dragging or double-clicking in the box you are typing in (the same characters in the others). Typing, pasting, Backspace or Ctrl+X then replaces or removes the selection in every box; Left or Right without Shift closes it at its start or end.
 - Clicking inside the box you are typing in moves every cursor to that place (or to the end of a shorter name).
 - Boxes that were empty show the name they would get, and are only changed when you type. Esc, or clicking elsewhere, ends it.
 
