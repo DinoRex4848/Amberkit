@@ -196,9 +196,12 @@ export function ScriptEditor({
         <section className="script-section form">
           <Eyebrow small>HOW IT RUNS</Eyebrow>
           <div className="form-row">
-            <label>Picture given as</label>
+            <label>
+              Picture it receives
+              <span className="help">What arrives in clip.</span>
+            </label>
             <Select
-              label="Picture given as"
+              label="Picture it receives"
               value={layer.format ?? "any"}
               options={[
                 { value: "any", label: "As it is (any format)" },
@@ -206,6 +209,19 @@ export function ScriptEditor({
               ]}
               onChange={(v) => onChange({ format: v as Layer["format"] })}
             />
+          </div>
+          <div className="form-row">
+            <label>
+              Picture it gives back
+              <span className="help">Whatever the script leaves in clip, in any format: the next layer, or the encoder, converts it as it needs.</span>
+            </label>
+            <span className="muted output-facts">
+              {test?.ok
+                ? `${test.width}×${test.height}, ${test.format} (from the last test)`
+                : layer.keeps_size
+                  ? "The same size it received. Press Test to see its format."
+                  : "Its size may change: Amberkit measures it before each job. Press Test to see it."}
+            </span>
           </div>
           <div className="form-row">
             <label>Keeps the picture size</label>

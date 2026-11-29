@@ -142,6 +142,9 @@ export interface Model {
   scale: number;
   precision: "fp16" | "fp32";
   islands: string;
+  /** The user's own words about it; "" when there are none. */
+  description?: string;
+  arch?: string;
   /** Engines already built for this model on this computer. */
   engines?: { width: number; height: number; precision: string; gpu: string; usable?: boolean }[];
 }
@@ -374,4 +377,14 @@ export interface Profile {
   description: string;
   builtin: boolean;
   encode: EncodePart;
+}
+
+/** The exact script and commands a job would run for one file. */
+export interface CommandPreview {
+  file: string;
+  route: string;
+  script: string;
+  commands: string;
+  output: string;
+  problems: { level: "error" | "warn"; message: string }[];
 }

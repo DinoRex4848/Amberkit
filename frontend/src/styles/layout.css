@@ -1054,3 +1054,25 @@
 .settings-table .input[type="number"] {
   width: 72px;
 }
+
+/* A small dialog with room for a command or a script. */
+.wide-dialog {
+  width: min(900px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  display: flex;
+  flex-direction: column;
+}
+.wide-dialog .small-dialog-body {
+  overflow: auto;
+}
+.command-block {
+  max-height: 40vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+}
+.output-facts {
+  text-align: right;
+  font-size: var(--fs-11);
+}

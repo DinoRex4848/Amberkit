@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { BookOpen, CircleAlert, CircleCheck, Info, Save, SquarePen, TriangleAlert } from "lucide-react";
+import { BookOpen, CircleAlert, CircleCheck, Info, Save, SquarePen, SquareTerminal, TriangleAlert } from "lucide-react";
+import { CommandDialog } from "./CommandDialog";
 import { api } from "../lib/api";
-import type { ArgProblem, EncodePart, EncodeSimple, Encoder, Profile } from "../lib/types";
+import type { ArgProblem, CommandPreview, EncodePart, EncodeSimple, Encoder, Profile } from "../lib/types";
 import { Eyebrow, Segmented, Select, Slider, Switch } from "./controls";
 import { Dialog } from "./Dialog";
 
@@ -20,6 +21,7 @@ export function EncodeEditor({
   profiles,
   onProfile,
   onSaveProfile,
+  onPreview,
 }: {
   encode: EncodePart;
   encoders: Encoder[];
@@ -32,7 +34,10 @@ export function EncodeEditor({
   profiles: Profile[];
   onProfile: (id: string) => void;
   onSaveProfile: () => void;
+  /** The whole command for the selected file, or null when no file is selected. */
+  onPreview: (() => Promise<CommandPreview>) | null;
 }) {
+  const [showCommand, setShowCommand] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [generated, setGenerated] = useState<{ text: string; problems: ArgProblem[] }>({ text: "", problems: [] });
   const [advancedProblems, setAdvancedProblems] = useState<ArgProblem[]>([]);
@@ -116,11 +121,19 @@ export function EncodeEditor({
         <Select
           label="Load an encoder profile"
           value=""
-          options={[{ value: "", label: "Load a profile…" }, ...profiles.map((p) => ({ value: p.id, label: p.builtin ? p.name : `${p.name} · yours` }))]}
+          options={[{ value: "", label: "Load a profile…" }, ...profiles.map((p) => ({ value: p.id, label: p.name }))]}
           onChange={(id) => id && onProfile(id)}
         />
         <button className="btn small" onClick={onSaveProfile} title="Save these settings as an encoder profile, to use in other recipes">
           <Save size={13} /> Save as profile
+        </button>
+        <button
+          className="btn small"
+          onClick={() => setShowCommand(true)}
+          disabled={!onPreview}
+          title={onPreview ? "The whole FFmpeg command a job would run for the selected file" : "Select a file to see its command"}
+        >
+          <SquareTerminal size={13} /> Show command
         </button>
         {encode.mode === "advanced" && (
           <button className="btn small" onClick={() => setRulesOpen(true)} title="Which FFmpeg options are allowed here">
@@ -322,6 +335,7 @@ export function EncodeEditor({
         )}
       </div>
 
+      {showCommand && onPreview && <CommandDialog load={onPreview} onClose={() => setShowCommand(false)} />}
       {rulesOpen && (
         <Dialog
           title="Advanced encoding: video options only"

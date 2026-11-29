@@ -76,7 +76,7 @@ A layout whose files are all unticked in Sources is hidden, and comes back in it
 
 ### Encoding
 
-Click the Encode card in the recipe to open its settings in the middle. At the top, **Load a profile** copies a saved encoder profile into the recipe, and **Save as profile** saves these settings for other recipes. A toggle switches between two modes:
+Click the Encode card in the recipe to open its settings in the middle. At the top, **Load a profile** copies a saved encoder profile into the recipe, **Save as profile** saves these settings for other recipes, and **Show command** opens the whole FFmpeg command (and VapourSynth script) a job would run for the selected file, with a button to copy it. A toggle switches between two modes:
 
 - **Simple**, laid out in two columns: on the left, choose a video encoder (AV1, HEVC, H.264, the NVIDIA hardware encoders, or lossless FFV1), then constant quality or an average bitrate and a speed preset (slowest on the left, fastest on the right); on the right, the bit depth, a tune where the encoder has them, and whether to keep HDR (not wired yet: the switch remembers its setting, but HDR is not carried until milestone 2). The FFmpeg arguments these choices produce are shown underneath, so you always know exactly what will run. **Edit in Advanced** copies them over as a starting point.
 - **Advanced**: type FFmpeg arguments yourself. **These are for the video stream only.** Audio, subtitles, fonts and chapters are handled in Tracks & names, so options such as `-c:a`, `-c:s`, `-map`, `-an` or `-metadata` are refused, and so are `-i`, `-y` and file names, because Amberkit supplies the input and output. A bare `-c` is refused too because it applies to every stream: write `-c:v`. Problems are listed above the box as you type, and a job cannot start until they are fixed. Only video encoding options are allowed: the codec (`-c:v`), each encoder's own quality and speed flags, encoder parameter strings (`-x265-params`, `-svtav1-params` and the like), `-vf` video filters, `-pix_fmt`, rate control (`-b:v`, `-maxrate`, `-bufsize`, `-crf`, `-cq`, `-qp`), GOP settings (`-g`, `-bf`, `-refs`), threads and tiles, and the video colour tags. Any other option is refused by name. Inside parameter strings and filters, anything that reads or writes a file (`stats=`, `pass=`, `movie=`, a path) is refused, and `-c:v copy` is refused because it is not an encode: switch Encode off instead. The first time you open Advanced, a short explanation of these rules appears; after **I understand** it stays away, and the **Rules** button at the top right shows it again. Settings > Advanced > *Explain the rules when opening Advanced encoding* turns the first-time explanation back on.
@@ -112,9 +112,12 @@ How a job runs is described in [the video pipeline](../how-it-works/video-pipeli
 
 Recipes, **VS Filters** (VapourSynth filters), encoder profiles and **Models** (the AI models used for upscaling; only needed if you upscale). The buttons at the top right switch between tiles and a list. Double-click an item to open it; right-click for more.
 
+Using something from the Library (double-click, or right-click > use) applies it and takes you back to Work, with the part it changed open. **Rename…** (right-click, or F2) renames any of your own recipes, VS filters, encoder profiles and models, and gives it a description; built-in ones are read-only. Renaming keeps the item's file and id, so recipes and projects that use it keep working.
+
 - **Recipes**: double-click one to use it for the selected file's group. Right-click to duplicate it, open the recipes folder (to share a file) or delete one of your own. **Import** adds a recipe file someone shared.
 - **VS Filters**: double-click one to add it to the recipe of the selected file's group. Right-click to duplicate a filter as your own, open the filters folder, or delete one of your own. **Import** adds a filter file someone shared; it is a script, so read it first.
 - **Encoder profiles**: double-click one to load it into the recipe's Encode part. Save one from the Encode editor's **Save as profile**.
+- **Models**: each tile shows the model's description (Rename to write one; until then, its scale, architecture and precision). Engines are not listed: Amberkit builds one for each picture size the first time a job needs it.
 
 ## Settings
 

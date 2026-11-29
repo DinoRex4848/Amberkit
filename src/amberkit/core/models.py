@@ -34,10 +34,15 @@ class Model:
     fp32_islands: str
     #: Width and height must be a multiple of this.
     multiple_of: int = 1
+    #: The user's own words about it, from its model.toml; "" when there are none.
+    description: str = ""
+    #: The architecture, when known (converted models record it).
+    arch: str = ""
 
     def to_dict(self) -> dict:
         return {"id": self.id, "name": self.name, "file": self.path.name, "scale": self.scale,
-                "precision": self.graph_precision, "islands": self.fp32_islands}
+                "precision": self.graph_precision, "islands": self.fp32_islands, "description": self.description,
+                "arch": self.arch}
 
 
 def models_dir(setting: str = "") -> Path:
@@ -108,6 +113,8 @@ def inspect(onnx_path: Path, manifest: dict | None = None) -> Model:
         graph_precision=precision,
         fp32_islands=islands,
         multiple_of=int(io.get("multiple_of", 1) or 1),
+        description=str(meta.get("description") or ""),
+        arch=str(meta.get("arch") or ""),
     )
     _cache[key] = model
     return model
@@ -148,6 +155,43 @@ def find(folder: Path, model_id: str) -> Model:
         if m.id == model_id:
             return m
     raise ModelError(f"The model {model_id!r} is not in the models folder any more.")
+
+
+def rename(folder: Path, model_id: str, name: str, description: str | None = None) -> Model:
+    """Give a model a new name (and description), kept in its model.toml. Its id stays the same, so recipes
+    keep finding it, and its engines stay valid (they follow the file's contents). A bare .onnx file is moved
+    into a folder of its own first, so it has somewhere to keep the name."""
+    import tomli_w
+
+    model = find(folder, model_id)
+    name = name.strip()
+    if not name:
+        raise ModelError("Give the model a name.")
+    path = model.path
+    manifest_path = path.parent / "model.toml"
+    if path.parent.resolve() == folder.resolve():
+        home = folder / model.id
+        if home.exists():
+            raise ModelError(f"A folder called {model.id} is already in the models folder.")
+        home.mkdir(parents=True)
+        path = path.replace(home / path.name)
+        manifest_path = home / "model.toml"
+        manifest: dict = {"model": {"id": model.id}}
+    else:
+        try:
+            manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8-sig")) if manifest_path.is_file() else {}
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+            raise ModelError(f"{manifest_path} could not be read ({exc}).") from exc
+    meta = manifest.setdefault("model", {})
+    meta.setdefault("id", model.id)
+    meta["name"] = name
+    if description is not None:
+        meta["description"] = description.strip()
+    header = "# Model details for Amberkit. See docs/how-it-works/models-and-engines.md.\n\n"
+    partial = manifest_path.with_name("model.toml.partial")
+    partial.write_text(header + tomli_w.dumps(manifest), encoding="utf-8")
+    partial.replace(manifest_path)
+    return inspect(path, tomllib.loads(manifest_path.read_text(encoding="utf-8")))
 
 
 def add(folder: Path, source: Path) -> Model:

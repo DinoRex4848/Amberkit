@@ -297,7 +297,7 @@ function SettingRow(props: Props & { setting: Setting; badge?: boolean }) {
       control = <Select label={s.label} value={String(value)} options={s.options ?? []} onChange={(v) => onChange(s.id, v)} />;
       break;
     case "recipe": {
-      const options = props.recipes.map((r) => ({ value: r.id, label: r.builtin ? r.name : `${r.name} · yours` }));
+      const options = props.recipes.map((r) => ({ value: r.id, label: r.name }));
       if (!options.some((o) => o.value === value)) options.unshift({ value: String(value), label: `${String(value)} (no longer there)` });
       control = <Select label={s.label} value={String(value)} options={options} onChange={(v) => onChange(s.id, v)} />;
       break;

@@ -557,6 +557,32 @@ class Session:
             return f"A job in the queue already writes {plan.output.name}. Give this file another output name."
         return ""
 
+    def preview(self, source_id: str, recipe: dict, names: dict | None = None) -> dict[str, Any]:
+        """The exact script and commands a job would run for one file, without queueing it (rule 2)."""
+        plans = self._plans([{"sources": [source_id], "recipe": recipe, "names": names or {}}])
+        if not plans:
+            raise SessionError("That file could not be read, so there is no command to show.")
+        src, plan, _, _ = plans[0]
+        return {"file": src.path.name, "route": plan.route, "script": plan.script,
+                "commands": plan.commands_text("job.vpy"), "output": str(plan.output),
+                "problems": [p.to_dict() for p in plan.problems]}
+
+    def rename(self, kind: str, item_id: str, name: str, description: str | None = None) -> dict[str, Any]:
+        """Rename one of the user's own recipes, VS filters, encoder profiles or models."""
+        if kind == "recipe":
+            recipes.store.rename(item_id, name, description)
+            return {"recipes": self.recipe_list()}
+        if kind == "filter":
+            filters.store.rename(item_id, name, description)
+            return self.filter_list()
+        if kind == "profile":
+            profiles.store.rename(item_id, name, description)
+            return {"profiles": self.profile_list()}
+        if kind == "model":
+            models.rename(self.models_folder(), item_id, name, description)
+            return self.list_models()
+        raise SessionError(f"Amberkit cannot rename a {kind}.")
+
     def rerun(self, job_id: str) -> dict[str, Any]:
         """Queue a finished, failed or cancelled job again, with the recipe and names it had."""
         job = self.queue.job(job_id)

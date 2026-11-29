@@ -81,3 +81,8 @@ A model stored in FP16 always gets an FP16 engine.
 Amberkit runs engines through TensorRT's Python API with the CUDA runtime bindings, from inside the VapourSynth script. Both install from pip on Linux and Windows, so nothing has to be compiled. Two engine sessions work on different frames at once, so copying one frame to the GPU overlaps with running another. On an RTX 4080 Super, PLKSR Mini at 1920×1080 → 3840×2160 runs at about 13.4 fps through the pipeline, about 92% of the engine's own speed.
 
 Why not vs-mlrt: it publishes builds only for Windows, so on Linux it would have to be compiled against TensorRT's headers, and its Windows TensorRT bundle is a 2.7 GB download. The Python route gives the same engines on both systems from one set of pip packages. The model backend sits behind one function (`vs_layers.model`), so another backend can be added later.
+
+## Names and descriptions
+
+Right-click a model in the Library > **Rename…** to change its name and write a description; both are kept in its `model.toml`. The model's id does not change, so recipes keep finding it, and its engines stay valid (they follow the file's contents, not its name). A bare `.onnx` file in the models folder is moved into a folder of its own the first time it is renamed, so it has a `model.toml` to keep them in.
+

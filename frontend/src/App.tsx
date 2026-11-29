@@ -14,25 +14,10 @@ import { useNotify } from "./lib/notify";
 import { ProgressProvider } from "./lib/progress";
 import { findShortcut, isControl, isTyping } from "./lib/shortcuts";
 import { isChanged, savedOf } from "./lib/recipes";
-import type { Bootstrap, FilterEntry, FilterUpdate, Layer, Source, TrackLayout, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus, StartCheck, Theme, Values } from "./lib/types";
+import { namesOf } from "./lib/names";
+import type { Bootstrap, FilterEntry, FilterUpdate, Layer, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus, StartCheck, Theme, Values } from "./lib/types";
 import { LibraryView } from "./views/LibraryView";
 import { WorkView } from "./views/WorkView";
-
-type Names = Record<string, { name?: string; title?: string; drop?: string[] }>;
-
-/** What Tracks & names sets for each file: typed output names and titles (empty boxes keep the source's),
- *  and the tracks unticked in its layout, which are left out. */
-function namesOf(sources: Source[], layouts: TrackLayout[]): Names {
-  const out: Names = {};
-  for (const s of sources) {
-    const name = s.outName?.trim();
-    const title = s.outTitle?.trim();
-    const drop = layouts.find((l) => l.id === s.layout)?.tracks.filter((t) => !t.keep).map((t) => t.id) ?? [];
-    if (name || title || drop.length)
-      out[s.id] = { ...(name ? { name } : {}), ...(title ? { title } : {}), ...(drop.length ? { drop } : {}) };
-  }
-  return out;
-}
 
 /** What the project file keeps (see core/project.py: state_of): groups with their recipes, and per file its
  *  group, tick, typed names and unticked tracks. */
@@ -86,6 +71,10 @@ const CONTROL_KEYS = new Set([" ", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft",
 
 /** Shortcuts handled inside a view: passed on as an "amberkit:shortcut" event. */
 const VIEW_SHORTCUTS = new Set(["zoom_in", "zoom_out", "zoom_reset", "toggle_layer", "layer_up", "layer_down"]);
+
+/** Ask the Work view to open a part of the recipe (after it shows again, so on the next frame). */
+const showPart = (sel: { part: string; id?: string }) =>
+  window.setTimeout(() => window.dispatchEvent(new CustomEvent("amberkit:show", { detail: sel })), 0);
 
 /** What Undo and Redo cover: every group's recipe, and which group each file is in. */
 const undoState = (p: Project) => JSON.stringify({ groups: p.groups, membership: Object.fromEntries(p.sources.map((s) => [s.id, s.group])) });
@@ -725,6 +714,30 @@ export function App() {
     [notify],
   );
 
+  // Rename (and describe) one of the user's own recipes, VS filters, encoder profiles or models.
+  const rename = useCallback(
+    (kind: "recipe" | "filter" | "profile" | "model", item: { id: string; name: string; description?: string }) =>
+      setNameAsk({
+        title: `Rename the ${kind === "filter" ? "VS filter" : kind === "profile" ? "encoder profile" : kind}`,
+        initial: item.name,
+        description: item.description ?? "",
+        note: kind === "model" ? "Recipes keep finding it, and its engines stay valid: only the name and description change." : undefined,
+        submit: (name, description) =>
+          api
+            .rename(kind, item.id, name, description)
+            .then((r) => {
+              if (kind === "recipe") setRecipes(r.recipes as RecipeEntry[]);
+              else if (kind === "filter") setFilters(r.filters as FilterEntry[]);
+              else if (kind === "profile") setProfiles(r.profiles as Profile[]);
+              else setModels(r as unknown as ModelsInfo);
+              notify.push("ok", `Renamed to “${name}”`);
+              return true;
+            })
+            .catch((e: ApiError) => (notify.push("danger", "Could not rename it", e.message), false)),
+      }),
+    [notify],
+  );
+
   /** The group whose recipe the recipe panel shows: the focused file's. */
   const focusGroup = useMemo(() => {
     const src = project?.sources.find((s) => s.id === selection.focus);
@@ -1033,7 +1046,11 @@ export function App() {
           <LibraryView
             recipes={recipes}
             profiles={profiles}
-            onUseRecipe={(id) => loadRecipe(focusGroup, id)}
+            onUseRecipe={(id) => {
+              loadRecipe(focusGroup, id);
+              setSection("work");
+            }}
+            onRename={rename}
             onDeleteRecipe={deleteRecipe}
             onDuplicateRecipe={(entry) =>
               api
@@ -1044,15 +1061,20 @@ export function App() {
             }
             onUseProfile={(id) => {
               applyProfile(focusGroup, id);
+              setSection("work");
+              showPart({ part: "encode" });
               notify.push("ok", "Encoder profile loaded", "The recipe's Encode part now uses it.");
             }}
             onDeleteProfile={deleteProfile}
             filters={filters}
             onAddFilter={(f) => {
+              const id = `filter-${Date.now().toString(36)}`;
               setGroupRecipe(focusGroup, (r) => ({
                 ...r,
-                video: { ...r.video, enabled: true, layers: [...r.video.layers, { ...f.layer, id: `filter-${Date.now().toString(36)}`, settings: f.layer.settings.map((s) => ({ ...s })) }] },
+                video: { ...r.video, enabled: true, layers: [...r.video.layers, { ...f.layer, id, settings: f.layer.settings.map((s) => ({ ...s })) }] },
               }));
+              setSection("work");
+              showPart({ part: "video", id });
               notify.push("ok", `Added ${f.name} to the recipe`, "It is the last video layer. Drag it to change the order.");
             }}
             onDuplicateFilter={(f) =>

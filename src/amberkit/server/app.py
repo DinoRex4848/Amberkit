@@ -343,6 +343,16 @@ def create_app(
               batches: list[dict[str, Any]] | None = Body(None, embed=True)) -> dict:
         return plain(lambda: session.start(sources, recipe, existing, names, batches=batches))
 
+    @app.post("/api/queue/preview")
+    def preview(source: str = Body(..., embed=True), recipe: dict[str, Any] = Body(..., embed=True),
+                names: dict[str, Any] = Body({}, embed=True)) -> dict:
+        return plain(session.preview, source, recipe, names)
+
+    @app.post("/api/library/rename")
+    def rename(kind: str = Body(..., embed=True), id: str = Body(..., embed=True), name: str = Body(..., embed=True),
+               description: str | None = Body(None, embed=True)) -> dict:
+        return plain(session.rename, kind, id, name, description)
+
     @app.post("/api/queue/pause")
     def pause_queue(paused: bool = Body(..., embed=True)) -> dict:
         session.queue.pause(paused)

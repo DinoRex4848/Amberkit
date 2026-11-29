@@ -1,4 +1,4 @@
-import { memo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, CircleAlert, Copy, Download, FileCode, FolderOpen, GripVertical, Plus, Power, Save, SaveAll, Settings2, Trash2 } from "lucide-react";
 import { isChanged, savedOf } from "../lib/recipes";
 import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
@@ -203,6 +203,11 @@ export const RecipePanel = memo(function RecipePanel({
   const justDragged = useRef(false);
   const recipe = group.recipe;
   const layers = recipe.video.layers;
+  // A layer picked from elsewhere (the Library adding a filter) opens too.
+  const pickedLayer = selection.part === "video" ? selection.id : "";
+  useEffect(() => {
+    if (pickedLayer) setOpenId(pickedLayer);
+  }, [pickedLayer]);
 
   const setLayers = (fn: (list: Layer[]) => Layer[]) =>
     onChange((r) => ({ ...r, video: { ...r.video, layers: fn(r.video.layers) } }));
@@ -318,7 +323,7 @@ export const RecipePanel = memo(function RecipePanel({
         ...filters
           .filter((f) => (f.category || "Other") === cat)
           .map((f) => ({
-            label: f.builtin ? f.name : `${f.name} · yours`,
+            label: f.name,
             icon: <FileCode size={14} />,
             onSelect: () => addLayer({ ...f.layer, id: newId("filter"), settings: f.layer.settings.map((s) => ({ ...s })) }),
           })),
@@ -371,7 +376,7 @@ export const RecipePanel = memo(function RecipePanel({
   const current = saved && !changed ? saved.id : "__current__";
   const recipeOptions = [
     ...(current === "__current__" ? [{ value: "__current__", label: `${recipe.name}${saved ? " (changed)" : " (not saved)"}` }] : []),
-    ...recipes.map((r) => ({ value: r.id, label: r.builtin ? r.name : `${r.name} · yours` })),
+    ...recipes.map((r) => ({ value: r.id, label: r.name })),
   ];
   const saveMenu = (e: React.MouseEvent | React.KeyboardEvent): void =>
     openMenu(e, [

@@ -340,3 +340,21 @@ def test_keep_hdr_into_mp4_end_to_end(tmp_path):
 
     assert Fraction(kinds["Mastering display metadata"]["max_luminance"]) == 1000
     assert kinds["Content light level metadata"]["max_content"] == 1000
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="needs FFmpeg")
+def test_command_preview(tmp_path):
+    import subprocess
+
+    videos = tmp_path / "v"
+    videos.mkdir()
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=4:duration=1",
+                    "-c:v", "ffv1", str(videos / "A.mkv")], check=True)
+    c = TestClient(create_app(TOKEN, web_dir=tmp_path / "noweb"), base_url="http://127.0.0.1:1")
+    proj = c.post("/api/project/open", json={"folder": str(videos)}, headers=HDR).json()["project"]
+    recipe = proj["groups"][0]["recipe"]
+    recipe["video"]["enabled"] = False
+    r = c.post("/api/queue/preview", json={"source": "s1", "recipe": recipe, "names": {"s1": {"name": "Pilot"}}},
+               headers=HDR).json()
+    assert r["route"] == "Encode → mux" and "libsvtav1" in r["commands"] and "Pilot.partial.mkv" in r["commands"]
+    assert r["script"] == "" and c.get("/api/bootstrap", headers=HDR).json()["queue"] == []

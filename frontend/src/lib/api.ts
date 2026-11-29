@@ -1,6 +1,6 @@
 import type {
   ArgProblem, Bootstrap, EncodePart, EncodeSimple, JobDetails, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe,
-  RecipeEntry, RuntimeStatus, StartCheck, Theme, Values, FilterEntry, FilterTest, Layer,
+  RecipeEntry, RuntimeStatus, StartCheck, Theme, Values, FilterEntry, FilterTest, Layer, CommandPreview,
 } from "./types";
 
 const TOKEN_KEY = "amberkit-token";
@@ -117,6 +117,10 @@ export const api = {
     call<{ profiles: Profile[] }>("POST", "/api/profiles/save", { encode, name, description, overwrite }),
   deleteProfile: (id: string) => call<{ profiles: Profile[] }>("POST", "/api/profiles/delete", { id }),
   importProfile: (path: string) => call<{ imported: string; profiles: Profile[] }>("POST", "/api/profiles/import", { path }),
+  previewCommand: (source: string, recipe: Recipe, names: StartBatch["names"]) =>
+    call<CommandPreview>("POST", "/api/queue/preview", { source, recipe, names }),
+  rename: (kind: "recipe" | "filter" | "profile" | "model", id: string, name: string, description: string) =>
+    call<Record<string, unknown>>("POST", "/api/library/rename", { kind, id, name, description }),
   pauseQueue: (paused: boolean) => call<{ paused: boolean }>("POST", "/api/queue/pause", { paused }),
   rerunJob: (job: string) => call<{ queued: number; skipped: string[] }>("POST", "/api/queue/rerun", { job }),
   cancelJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/cancel", { job }),

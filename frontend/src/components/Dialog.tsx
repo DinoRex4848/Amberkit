@@ -8,12 +8,15 @@ export function Dialog({
   children,
   actions,
   onClose,
+  wide,
 }: {
   title: string;
   icon?: ReactNode;
   children: ReactNode;
   actions: ReactNode;
   onClose: () => void;
+  /** For long content, such as a command or a script. */
+  wide?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -33,7 +36,7 @@ export function Dialog({
     >
       <div
         ref={ref}
-        className="dialog small-dialog"
+        className={wide ? "dialog small-dialog wide-dialog" : "dialog small-dialog"}
         role="dialog"
         aria-modal="true"
         aria-label={title}

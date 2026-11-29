@@ -112,6 +112,22 @@ class Store:
         partial.replace(target)
         return Item(item_id, name, str(data.get("description") or ""), False, target, data)
 
+    def rename(self, item_id: str, name: str, description: str | None = None) -> Item:
+        """Give the user's own item a new name (and description). Its file and id stay the same, so recipes
+        and projects that refer to it keep working."""
+        item = self.find(item_id)
+        if item.builtin:
+            raise LibraryError(f"{item.name} is built in and cannot be renamed. Duplicate it to make your own.")
+        name = name.strip()
+        if not name:
+            raise LibraryError(f"Give the {self.kind} a name.")
+        if any(o.name.lower() == name.lower() and o.id != item.id for o in self.items()[0]):
+            raise LibraryError(f"There is already a {self.kind} called {name}. Choose another name.")
+        data = {**item.data, "name": name}
+        if description is not None:
+            data["description"] = description.strip()
+        return self.write(name, data, overwrite=True, item_id=item.id)
+
     def free_name(self, name: str) -> str:
         """``name``, or ``name (2)``, ``name (3)`` … if the user already has one called that."""
         candidate, n = name, 2

@@ -105,6 +105,8 @@ A FastAPI app (`app.py`), run by Uvicorn in a background thread (`runner.py`).
 | `GET /api/profiles`, `POST /api/profiles/save`, `/delete`, `/import` | Encoder profiles |
 | `GET /api/filters`, `POST /api/filters/save`, `/delete`, `/import`, `/test` | VS filters; `/test` runs one on the selected file |
 | `POST /api/queue/update-filter` | Give waiting jobs a filter's new version |
+| `POST /api/queue/preview` | The script and commands a job would run for one file, without queueing it |
+| `POST /api/library/rename` | Rename the user's own recipe, VS filter, encoder profile or model (`kind`, `id`, `name`, `description`) |
 | `GET /api/queue/{job}` | A job's script, commands, output and log (rule 2) |
 | `POST /api/shell/pick-files`, `/show-file` | Native file picker; open the folder of a finished output (window only) |
 | `WS /ws` | Events from the core: `queue` (the whole queue when it changes), `progress` (a running job's percent, speed and time left), `log` (a new log line). |

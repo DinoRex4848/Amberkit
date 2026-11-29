@@ -34,7 +34,8 @@ The script receives the picture as `clip` and leaves its result in `clip`. Each 
 - **Test** runs the recipe's filters, up to and including this one, on the selected file, and renders one frame from the middle. It reports the size and format the filter gives, or the mistake, with the line it is on marked in red. Models above the filter are stood in for by a plain enlargement, so testing is quick and needs no engine.
 - **Settings on the layer** are the sliders, switches and lists the layer shows. Each has a name used in the script, a label, and a range or list of choices.
 - **How it runs**:
-  - *Picture given as*: as it is, or 16-bit YUV, which most filters expect. An RGB picture becomes 4:4:4 YUV.
+  - *Picture it receives*: as it is, or 16-bit YUV, which most filters expect. An RGB picture becomes 4:4:4 YUV.
+  - *Picture it gives back*: whatever the script leaves in `clip`, in any format; the next layer, or the encoder, converts it as it needs. After a **Test**, its size and format are shown.
   - *Keeps the picture size*: off for a script that resizes or crops. Amberkit then works out the size it gives before each job, by running the filters on a blank picture of the source's shape, so a model after it gets an engine of the right size.
   - *Switched off at 0 by*: the setting that leaves the layer out at 0.
   - *Needs plugins*: VapourSynth plugin namespaces (`knlm`, `cas`), checked before a job.

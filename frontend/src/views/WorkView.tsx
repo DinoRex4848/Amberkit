@@ -6,6 +6,7 @@ import { PreviewStage, type CompareMode } from "../components/PreviewStage";
 import { PREVIEW, RecipePanel, type RecipeSel } from "../components/RecipePanel";
 import { ScriptEditor } from "../components/ScriptEditor";
 import { api, type ApiError } from "../lib/api";
+import { namesOf } from "../lib/names";
 import { SourcesPanel, type SourceSelection } from "../components/SourcesPanel";
 import { uiZoom } from "../lib/appearance";
 import { trackPointer } from "../lib/pointer";
@@ -134,7 +135,19 @@ export function WorkView({
       setRecipe((r) => ({ ...r, video: { ...r.video, layers: r.video.layers.map((l) => (l.id === id ? { ...l, ...patch } : l)) } })),
     [setRecipe],
   );
+  // The Encode editor's Show command: the job for the selected file, with its names and unticked tracks.
+  const previewCommand = useCallback(
+    () => (source ? api.previewCommand(source.id, group.recipe, namesOf([source], project.layouts)) : Promise.reject(new Error("Select a file first."))),
+    [source, group.recipe, project.layouts],
+  );
   const scriptLayer = sel.part === "script" ? group.recipe.video.layers.find((l) => l.id === sel.id) : undefined;
+
+  // The Library asks for a part to be shown after using something from it.
+  useEffect(() => {
+    const onShow = (e: Event) => setSel((e as CustomEvent<RecipeSel>).detail);
+    window.addEventListener("amberkit:show", onShow);
+    return () => window.removeEventListener("amberkit:show", onShow);
+  }, []);
 
   // E, Alt+Up and Alt+Down act on the selected layer (passed on by the app's shortcut handler).
   const layerId = sel.part === "video" || sel.part === "script" ? sel.id : "";
@@ -215,6 +228,7 @@ export function WorkView({
         profiles={profiles}
         onProfile={(id) => onApplyProfile(groupId, id)}
         onSaveProfile={() => onSaveProfile(groupId)}
+        onPreview={source ? previewCommand : null}
       />
     );
   else if (!source)

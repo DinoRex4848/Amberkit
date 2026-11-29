@@ -66,6 +66,7 @@ export function LibraryView({
   onDeleteFilter,
   onImport,
   onOpenFolder,
+  onRename,
   models,
   onAddModel,
   onOpenModels,
@@ -87,6 +88,7 @@ export function LibraryView({
   onDeleteFilter: (entry: FilterEntry) => void;
   onImport: (kind: "recipe" | "profile" | "filter") => void;
   onOpenFolder: (target: "recipes" | "profiles" | "filters") => void;
+  onRename: (kind: "recipe" | "filter" | "profile" | "model", item: { id: string; name: string; description?: string }) => void;
   models: ModelsInfo;
   onAddModel: () => void;
   onOpenModels: () => void;
@@ -109,13 +111,15 @@ export function LibraryView({
     filters: filters.map((f) => ({ id: f.id, name: f.name, tag: (f.category || "Other").toUpperCase(), description: f.description, builtin: f.builtin })),
     profiles: profiles.map((p) => ({ id: p.id, name: p.name, tag: p.builtin ? "BUILT IN" : "YOURS", description: p.description, builtin: p.builtin })),
     models: models.models.map((m) => {
-      const built = m.engines?.length ? `Engines: ${m.engines.map((e) => sizeText(e.width, e.height)).join(", ")}` : "No engine yet";
       const busy = activeBuild(queue, m.id);
+      // The user's own description; until there is one, what Amberkit knows about it. Engines are built
+      // for each size when needed, so they are not listed here.
+      const about = m.description || `${m.scale}× upscaler${m.arch ? ` · ${m.arch}` : ""} · ${m.precision.toUpperCase()}. Right-click > Rename to describe it.`;
       return {
         id: m.id,
         name: m.name,
         tag: `${m.scale}×`,
-        description: `${busy ? `Building an engine for ${sizeText(busy.size![0], busy.size![1])}…` : built} · ${m.precision.toUpperCase()} model`,
+        description: busy ? `Building an engine for ${sizeText(busy.size![0], busy.size![1])}… ${m.description ?? ""}` : about,
         builtin: false,
       };
     }),
@@ -132,6 +136,12 @@ export function LibraryView({
           ? onAddFilter(filterOf(e)!)
           : notWired(`Open the ${e.name} ${kind.one}`, kind.milestone);
   const filterOf = (e: Entry) => filters.find((f) => f.id === e.id);
+  const renameEntry = (e: Entry) => {
+    if (!e.id || e.builtin) return;
+    const kind = ({ recipes: "recipe", filters: "filter", profiles: "profile", models: "model" } as const)[tab];
+    const own = tab === "models" ? models.models.find((m) => m.id === e.id)?.description : e.description;
+    onRename(kind, { id: e.id, name: e.name, description: own ?? "" });
+  };
   const recipeOf = (e: Entry) => recipes.find((r) => r.id === e.id);
   const profileOf = (e: Entry) => profiles.find((p) => p.id === e.id);
   const menu = (e: Entry): MenuItem[] => [
@@ -151,6 +161,13 @@ export function LibraryView({
           { separator: true } as MenuItem,
         ]
       : []),
+    {
+      label: e.builtin ? "Rename (built-ins are read-only)" : "Rename…",
+      icon: <Pencil size={14} />,
+      keys: "F2",
+      disabled: e.builtin,
+      onSelect: () => renameEntry(e),
+    },
     {
       label: tab === "filters" ? "Add to the recipe" : tab === "recipes" ? "Use for this group" : tab === "profiles" ? "Load into Encode" : "Open…",
       icon: <Pencil size={14} />,
@@ -269,6 +286,7 @@ export function LibraryView({
                 onContextMenu={(ev) => openMenu(ev, menu(e))}
                 onKeyDown={(ev) => {
                   if (ev.key === "Enter") open(e);
+                  if (ev.key === "F2") renameEntry(e);
                   if (isMenuKey(ev)) openMenu(ev, menu(e));
                 }}
               >

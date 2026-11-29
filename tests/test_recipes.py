@@ -173,3 +173,40 @@ def test_groups_start_with_their_own_recipes(tmp_path):
     assert [(g["id"], g["kind"], g["recipe"]["name"]) for g in again["groups"]] == [
         ("A", "video", "Shrink: HEVC"), ("B", "encode", "Remux: keep chosen languages")]
     assert [(s["name"], s["group"]) for s in again["sources"]] == [("E01.mkv", "A"), ("NCOP.mkv", "B")]
+
+
+def test_rename_keeps_the_id():
+    r = recipes.load("shrink-av1")
+    item = recipes.save(r, "Small files")
+    recipes.store.rename(item.id, "Tiny files", "For the phone")
+    again = recipes.store.find(item.id)
+    assert (again.id, again.name, again.description) == ("small-files", "Tiny files", "For the phone")
+    with pytest.raises(LibraryError, match="built in"):
+        recipes.store.rename("shrink-av1", "Mine")
+    recipes.save(r, "Other")
+    with pytest.raises(LibraryError, match="already"):
+        recipes.store.rename("other", "tiny files")
+
+
+def test_rename_a_bare_onnx_model(tmp_path):
+    onnx = pytest.importorskip("onnx")
+    from onnx import TensorProto, helper
+
+    from amberkit.core import models
+
+    graph = helper.make_graph(
+        [helper.make_node("Conv", ["input", "w"], ["c"]), helper.make_node("DepthToSpace", ["c"], ["output"], blocksize=2)],
+        "g", [helper.make_tensor_value_info("input", TensorProto.FLOAT, [1, 3, None, None])],
+        [helper.make_tensor_value_info("output", TensorProto.FLOAT, [1, 3, None, None])],
+        [helper.make_tensor("w", TensorProto.FLOAT, [12, 3, 1, 1], [0.0] * 36)])
+    folder = tmp_path / "models"
+    folder.mkdir()
+    onnx.save(helper.make_model(graph), str(folder / "My_Model.onnx"))
+    before = models.list_models(folder)[0][0]
+    renamed = models.rename(folder, before.id, "Anime 2×", "Sharp lines, keeps grain")
+    assert (renamed.id, renamed.name, renamed.description, renamed.scale) == (before.id, "Anime 2×",
+                                                                              "Sharp lines, keeps grain", 2)
+    assert renamed.path == folder / before.id / "My_Model.onnx"
+    again = models.rename(folder, before.id, "Anime 2× v2")
+    assert (again.name, again.description) == ("Anime 2× v2", "Sharp lines, keeps grain")
+    assert [m.id for m in models.list_models(folder)[0]] == [before.id]
