@@ -1227,12 +1227,19 @@
   font-style: italic;
 }
 /* Audio, subtitles, and fonts and chapters each start with a heading row: tracks move within their own. */
+.track-table td {
+  vertical-align: middle;
+}
 .track-table tr.track-section td {
-  padding-top: 10px;
-  padding-bottom: 4px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  line-height: 1;
   background: color-mix(in srgb, var(--raised) 60%, transparent);
   border-top: 1px solid var(--line);
 }
 .track-table tbody tr.track-section:first-child td {
   border-top: none;
+}
+.track-table tr.track-section .eyebrow {
+  display: block;
 }
