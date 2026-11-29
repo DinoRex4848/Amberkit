@@ -100,7 +100,8 @@ def run_engine(job: dict) -> int:
 def run_convert(job: dict) -> int:
     from . import convert
 
-    convert.convert(Path(job["weights"]), Path(job["models"]), log=log)
+    convert.convert(Path(job["weights"]), Path(job["models"]), log=log, extra=job.get("extra"),
+                    model_id=str(job.get("model_id") or ""))
     return 0
 
 

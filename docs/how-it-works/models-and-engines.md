@@ -26,7 +26,50 @@ fp32_islands = "mish"   # "softplus" (default for Mish models), "mish", or "" fo
 multiple_of = 1          # width and height must be a multiple of this
 ```
 
-The model catalog arrives in milestone 5.
+## The catalog
+
+**Library > Models > Catalog** lists models you can download. Nothing in it ships with Amberkit: a model downloads from its author's own release when you ask for it.
+
+1. Pick a model and press **Download…**. Its **licence** is shown first, with links to the licence and the model's page. Some models are free for non-commercial use only (licences with NC, such as CC BY-NC-SA); the licence is the author's, so read it before using the model. Nothing downloads until you accept.
+2. The download shows in the queue. It is checked against the size and SHA-256 the catalog gives; a file that does not match is thrown away.
+3. Weights (`.pth`, `.safetensors`) are then converted to ONNX, as when you add them yourself (this needs the convert extra); an `.onnx` file is added as it is.
+4. The model package's `model.toml` records its author, licence, page and where it came from (catalog id, address, checksum). The catalog then shows it as **In your models**.
+
+Amberkit's own catalog (`src/amberkit/data/catalog.toml`) starts with models whose licences and downloads were checked:
+
+| Model | Scale | For | Licence |
+| --- | --- | --- | --- |
+| Real-ESRGAN x4plus, x2plus | 4×, 2× | photos and real-world pictures (heavy) | BSD-3-Clause |
+| Real-ESRGAN x4plus anime 6B | 4× | anime illustrations and stills | BSD-3-Clause |
+| realesr-animevideov3 | 4× | anime video, very fast | BSD-3-Clause |
+| realesr-general-x4v3 | 4× | general, fast | BSD-3-Clause |
+| 2x-AnimeSharpV4, and its Fast version | 2× | anime | CC BY-NC-SA 4.0 |
+| 2x-AnimeUp | 2× | anime, fast (a ready ONNX model) | CC BY-NC-SA 4.0 |
+
+**More catalogs.** Settings > Models & engines > **Catalog addresses** takes the addresses (https) of more catalog files, separated by spaces or commas, such as a models repository's. They are read when the catalog opens; one that cannot be read is named at the top, and the rest still show. A model id already listed is not listed again.
+
+### Catalog file format
+
+TOML, with one `[[model]]` table per model:
+
+```toml
+format = 1
+
+[[model]]
+id = "my-model-2x"                 # lower-case letters, digits, . _ -; also the model package's folder name
+name = "My Model 2x"
+author = "Me"
+scale = 2
+description = "What it is good for."
+licence = "CC-BY-4.0"              # required: shown before downloading
+licence_url = "https://..."        # optional links (https)
+page = "https://..."
+url = "https://.../my-model.safetensors"   # https; .onnx, or weights (.pth, .pt, .safetensors, .ckpt)
+size = 12345678                    # bytes, exactly
+sha256 = "64 hexadecimal characters"
+```
+
+An entry without an https address, a size, a SHA-256 or a licence is left out, and the catalog says why.
 
 ## Converting weights
 

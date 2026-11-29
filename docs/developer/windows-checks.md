@@ -85,3 +85,4 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] Settings > Tools & runtime > MKVToolNix > Use my own, with a folder holding `mkvpropedit.exe`: in-place edits use it.
 - [ ] Show command for a file with Japanese or accented characters in its name, on the in-place and kept-output routes: the command is quoted so it runs when pasted into a terminal.
 - [ ] An mkvpropedit failure (a read-only file, for one) shows its message readably, also with a non-UTF-8 console code page.
+- [ ] Model catalog: download a weights model and the ONNX one (2x-AnimeUp) on Windows, also behind a proxy if you use one: both download, pass their checksum, and appear in Library > Models; the licence links open in the browser.

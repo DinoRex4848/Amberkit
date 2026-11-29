@@ -16,7 +16,7 @@ import shlex
 import subprocess
 import sys
 
-from . import convert, engines, filters, models, outputs, paths, pipeline, probe, profiles, project, recipes, titles, tools, tracks
+from . import catalog, convert, engines, filters, models, outputs, paths, pipeline, probe, profiles, project, recipes, titles, tools, tracks
 from .models import Model
 from .indexer import Indexer
 from .preview import FrameCache, PreviewBusy, PreviewError, PreviewWorker, script_key
@@ -315,6 +315,33 @@ class Session:
             return {"converting": job, **self.list_models()}
         model = models.add(self.models_folder(), path)
         return {"added": model.to_dict(), **self.list_models()}
+
+    def catalog(self) -> dict[str, Any]:
+        """The models that can be downloaded (Amberkit's catalog and any added in Settings), each saying
+        whether it is installed or being downloaded, and problems reading the catalogs."""
+        found, problems = catalog.entries(catalog.addresses(self.settings().get("models.catalogs")))
+        ids, sums = catalog.installed(self.models_folder())
+        busy = {j.download["id"] for j in self.queue.jobs() if j.kind == "download" and j.download
+                and j.state in ("queued", "running")}
+        for e in found:
+            e["installed"] = e["id"] in ids or e["sha256"] in sums
+            e["downloading"] = e["id"] in busy
+        return {"models": found, "problems": problems, "convert": convert.available()}
+
+    def download_model(self, model_id: str) -> dict[str, Any]:
+        """Queue downloading a catalog model (its licence was shown and accepted in the window)."""
+        found = {e["id"]: e for e in self.catalog()["models"]}
+        entry = found.get(model_id)
+        if entry is None:
+            raise SessionError("That model is not in the catalog any more. Open the catalog again.")
+        if entry["installed"]:
+            raise SessionError(f"{entry['name']} is already in your models.")
+        if entry["kind"] == "weights" and not convert.available():
+            raise SessionError(f"{entry['name']} comes as weights, and converting them needs PyTorch, which is not "
+                               "installed. Run the setup script again (it installs the convert extra).")
+        job = self.queue.add_download(entry)
+        self.queue.changed()
+        return {"queued": job}
 
     def build_engine(self, model_id: str, width: int, height: int) -> dict[str, Any]:
         """Queue an engine build by hand, ahead of any job needing it."""

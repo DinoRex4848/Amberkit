@@ -14,6 +14,7 @@ import shutil
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from . import paths
 
@@ -198,6 +199,34 @@ def rename(folder: Path, model_id: str, name: str, description: str | None = Non
     partial.write_text(header + tomli_w.dumps(manifest), encoding="utf-8")
     partial.replace(manifest_path)
     return inspect(path, tomllib.loads(manifest_path.read_text(encoding="utf-8")))
+
+
+def add_package(folder: Path, onnx: Path, model_id: str, extra: dict[str, Any]) -> Path:
+    """Make a model package (``<id>/model.onnx`` and its model.toml) from a downloaded ONNX file, which is
+    moved into it. ``extra`` is what the manifest records (name, author, licence, source)."""
+    import tomli_w
+
+    model = inspect(onnx)  # refuse a broken file before keeping it
+    target = folder / model_id
+    if target.exists():
+        raise ModelError(f"A model called {model_id} is already in the models folder.")
+    work = folder / f".{model_id}.partial"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    try:
+        shutil.move(str(onnx), str(work / "model.onnx"))
+        manifest: dict[str, Any] = {"model": {"id": model_id, "name": model.name, "scale": model.scale},
+                                    "precision": {"fp32_islands": model.fp32_islands}}
+        for table, values in extra.items():
+            if isinstance(values, dict):
+                manifest.setdefault(table, {}).update(values)
+        header = "# Downloaded by Amberkit from its model catalog. See docs/how-it-works/models-and-engines.md.\n\n"
+        (work / "model.toml").write_text(header + tomli_w.dumps(manifest), encoding="utf-8")
+        work.rename(target)
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    return target
 
 
 def add(folder: Path, source: Path) -> Model:

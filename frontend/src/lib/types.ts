@@ -470,3 +470,21 @@ export interface Skipped {
   file: string;
   why: string;
 }
+
+/** A model in the catalog (core/catalog.py), with whether it is installed or being downloaded. */
+export interface CatalogModel {
+  id: string;
+  name: string;
+  author: string;
+  scale: number;
+  description: string;
+  licence: string;
+  licence_url: string;
+  page: string;
+  url: string;
+  kind: "weights" | "onnx";
+  size: number;
+  sha256: string;
+  installed: boolean;
+  downloading: boolean;
+}

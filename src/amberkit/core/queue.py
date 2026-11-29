@@ -36,7 +36,7 @@ LOG_LIMIT = 2000
 @dataclass
 class Job:
     id: str
-    kind: str  # "engine", "convert" or "video"
+    kind: str  # "engine", "convert", "download" or "video"
     name: str
     source: str = ""
     path: Path | None = None
@@ -44,6 +44,8 @@ class Job:
     recipe: dict | None = None
     need: EngineNeed | None = None
     weights: Path | None = None
+    #: A catalog entry to download (see core/catalog.py), for a "download" job.
+    download: dict | None = None
     #: Output name (no extension) and title for this file, when the user set them.
     out_name: str = ""
     out_title: str | None = None
@@ -75,7 +77,8 @@ class Job:
     def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id, "source": self.source, "name": self.name,
-            "kind": "video", "engine": self.kind == "engine", "convert": self.kind == "convert",
+            # A download adds a model, as a conversion does: the window reads the model list again after either.
+            "kind": "video", "engine": self.kind == "engine", "convert": self.kind in ("convert", "download"),
             "route": self.route, "state": self.state, "progress": round(self.progress, 2), "detail": self.detail,
             "fps": self.fps, "output": self.output,
             # Which model an engine build is for, so the window can show it beside the model.
@@ -217,6 +220,11 @@ class Queue:
 
     # ------------------------------------------------------------ changing
 
+    def jobs(self) -> list[Job]:
+        """The jobs, as they are now (a copy of the list)."""
+        with self._lock:
+            return list(self._jobs)
+
     def active_files(self) -> tuple[set[Path], set[Path]]:
         """Sources and planned outputs of video jobs still waiting or running."""
         with self._lock:
@@ -268,6 +276,19 @@ class Queue:
                       name=f"Engine: {need.model.name} · {need.width}×{need.height}", route="Engine build")
             self._jobs.append(job)
         self.log(f"Queued an engine build for {need.model.name} at {need.width}×{need.height}.")
+        return job.id
+
+    def add_download(self, entry: dict) -> str:
+        """Queue downloading a catalog model (then converting it, if it is weights), unless it is waiting."""
+        with self._lock:
+            for j in self._jobs:
+                if j.kind == "download" and j.state in ACTIVE and j.download and j.download["id"] == entry["id"]:
+                    return j.id
+            job = Job(id=f"j{next(self._ids)}", kind="download", download=dict(entry),
+                      name=f"Download: {entry['name']}", route="Catalog → model")
+            self._jobs.append(job)
+            self._wake.notify_all()
+        self.log(f"Queued downloading {entry['name']} ({entry['licence']}) from {entry['url']}.")
         return job.id
 
     def add_convert(self, weights: Path) -> str:
@@ -439,6 +460,8 @@ class Queue:
             self._run_engine(job, ctx)
         elif job.kind == "convert":
             self._run_convert(job, ctx)
+        elif job.kind == "download":
+            self._run_download(job, ctx)
         else:
             self._run_video(job, ctx)
 
@@ -472,6 +495,48 @@ class Queue:
             from .convert import slug
 
             shutil.rmtree(ctx.models_folder / f".{slug(job.weights.stem)}.partial", ignore_errors=True)
+
+    def _run_download(self, job: Job, ctx: Context) -> None:
+        """Download a catalog model, check it, and make it a model: converted if it is weights."""
+        from . import catalog, convert, models
+
+        entry = job.download or {}
+        folder = paths.cache_dir() / "downloads"
+        job.detail = "Downloading"
+        self.changed()
+        last = [0.0]
+
+        def progress(done: int, total: int) -> None:
+            job.progress = 90 * done / max(1, total) if entry.get("kind") == "weights" else 100 * done / max(1, total)
+            job.detail = f"Downloading {done / 1e6:.0f} of {total / 1e6:.0f} MB"
+            if time.time() - last[0] > 0.5:
+                last[0] = time.time()
+                self.changed()
+
+        got = catalog.download(entry, folder, progress, lambda: job.id in self._cancelled)
+        if got is None:
+            self._was_cancelled(job)
+            return
+        self.log(f"{job.name}: downloaded and checked ({entry['size'] / 1e6:.0f} MB, SHA-256 matches).")
+        extra = catalog.manifest_extra(entry)
+        try:
+            if entry["kind"] == "onnx":
+                models.add_package(ctx.models_folder, got, entry["id"], extra)
+            else:
+                if not convert.available():
+                    raise RuntimeError("Converting weights needs PyTorch, which is not installed. Run the setup "
+                                       "script again (it installs the convert extra).")
+                job.detail = "Converting"
+                self.changed()
+                spec = {"kind": "convert", "weights": str(got), "models": str(ctx.models_folder), "extra": extra,
+                        "model_id": entry["id"]}
+                if not self._spawn(job, spec):
+                    shutil.rmtree(ctx.models_folder / f".{entry['id']}.partial", ignore_errors=True)
+                    return
+        finally:
+            got.unlink(missing_ok=True)  # the model has it now (or it was refused)
+        job.state, job.progress, job.detail = "done", 100, "Added. Ready to use"
+        self.log(f"{job.name}: added to your models. Its engine is built the first time a job needs it.", "ok")
 
     def _run_video(self, job: Job, ctx: Context) -> None:
         assert job.path and job.recipe is not None

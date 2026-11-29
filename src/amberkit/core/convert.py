@@ -168,15 +168,18 @@ def check(model: Any, onnx_path: Path, scale: int, log: Callable[[str], None]) -
     log(f"Checked against PyTorch: largest difference {diff:.1e}.")
 
 
-def convert(weights: Path, models_folder: Path, log: Callable[[str], None] = print) -> Path:
-    """Convert ``weights`` into a model package in ``models_folder``. Returns the package folder."""
+def convert(weights: Path, models_folder: Path, log: Callable[[str], None] = print,
+            extra: dict[str, Any] | None = None, model_id: str = "") -> Path:
+    """Convert ``weights`` into a model package in ``models_folder``. Returns the package folder. ``extra``
+    adds to the manifest's tables (a catalog download's name, author, licence and source), and ``model_id``
+    names the package instead of the file."""
     log(f"Reading {weights.name}.")
     state_dict = load_state_dict(weights)
     built = build(state_dict)
     params = sum(p.numel() for p in built.model.parameters())
     log(f"Recognised {built.arch}, {built.scale}×, {params:,} parameters.")
 
-    model_id = slug(weights.stem)
+    model_id = model_id or slug(weights.stem)
     target = models_folder / model_id
     digest = file_hash(weights)
     if target.exists():
@@ -200,11 +203,15 @@ def convert(weights: Path, models_folder: Path, log: Callable[[str], None] = pri
             # How the ONNX was made, so it can be made again (rule 2).
             "source": {"weights": weights.name, "sha256": digest, "converter": "amberkit", "opset": OPSET},
         }
+        for table, values in (extra or {}).items():
+            if isinstance(values, dict):
+                manifest.setdefault(table, {}).update(values)
         header = "# Made by Amberkit from model weights. See docs/how-it-works/models-and-engines.md.\n\n"
         (work / "model.toml").write_text(header + tomli_w.dumps(manifest), encoding="utf-8")
         work.rename(target)
     except BaseException:
         shutil.rmtree(work, ignore_errors=True)
         raise
-    log(f"Saved as the model {weights.stem}. It is ready to use; its engine is built the first time a job needs it.")
+    log(f"Saved as the model {manifest['model']['name']}. It is ready to use; its engine is built the first time a job "
+        "needs it.")
     return target

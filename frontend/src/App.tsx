@@ -244,7 +244,8 @@ export function App() {
                 })),
               },
             );
-          notify.push("ok", "Model converted", `${fresh.map((j) => j.name.replace(/^Convert: /, "")).join(", ")} is ready. Pick it in the Model layer.`);
+          const names = fresh.map((j) => j.name.replace(/^(Convert|Download): /, "")).join(", ");
+          notify.push("ok", "Model added", `${names} ${fresh.length === 1 ? "is" : "are"} ready. Pick it in the Model layer.`);
         })
         .catch(() => undefined);
     },

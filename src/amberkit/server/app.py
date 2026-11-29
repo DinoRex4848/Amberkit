@@ -239,6 +239,14 @@ def create_app(
     def remove_sources(sources: list[str] = Body(..., embed=True)) -> dict:
         return session.remove_sources(sources)
 
+    @app.get("/api/catalog")
+    def model_catalog() -> dict:
+        return session.catalog()
+
+    @app.post("/api/catalog/download")
+    def catalog_download(model: str = Body(..., embed=True)) -> dict:
+        return plain(session.download_model, model)
+
     @app.post("/api/titles/search")
     def title_search(query: str = Body(..., embed=True)) -> dict:
         return plain(session.title_search, query)

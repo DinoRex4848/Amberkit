@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Box, Clapperboard, Copy, Download, FileCode, FolderOpen, Gauge, Globe, LayoutGrid, List, Pencil, Plus, RefreshCw, ScrollText, Trash2, Upload } from "lucide-react";
+import { CatalogDialog } from "../components/CatalogDialog";
 import { Eyebrow, Segmented, Tag } from "../components/controls";
 import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
 import { useNotify } from "../lib/notify";
@@ -43,7 +44,7 @@ const KIND: Record<Tab, { one: string; icon: ReactNode; milestone: string; banne
     icon: <Box size={22} />,
     milestone: "milestone 5",
     banner:
-      "AI models for upscaling. Add an .onnx model, or .pth / .safetensors weights, which are converted to ONNX. Right-click a model to build its engine ahead of time. The catalog arrives in milestone 5.",
+      "AI models for upscaling. Download one from the Catalog, or add an .onnx model or .pth / .safetensors weights, which are converted to ONNX. Right-click a model to build its engine ahead of time.",
   },
 };
 
@@ -105,6 +106,7 @@ export function LibraryView({
   const [view, setViewState] = useState<View>(lastView);
   const setTab = (t: Tab) => setTabState((lastTab = t));
   const setView = (v: View) => setViewState((lastView = v));
+  const [catalogOpen, setCatalogOpen] = useState(false);
 
   const entries: Record<Tab, Entry[]> = {
     recipes: recipes.map((r) => ({ id: r.id, name: r.name, tag: r.builtin ? "BUILT IN" : "YOURS", description: r.description, builtin: r.builtin })),
@@ -229,7 +231,7 @@ export function LibraryView({
                 <button className="btn small" onClick={onOpenEngines} title="Engines built on this computer. Safe to delete; they are built again when needed">
                   <FolderOpen size={13} /> Engines folder
                 </button>
-                <button className="btn small" onClick={() => notWired("Model catalog", "milestone 5")}>
+                <button className="btn small" onClick={() => setCatalogOpen(true)} title="Download models from the catalog, with their licences">
                   <Globe size={13} /> Catalog
                 </button>
               </>
@@ -300,6 +302,12 @@ export function LibraryView({
           <Eyebrow small>DOUBLE-CLICK TO OPEN · RIGHT-CLICK FOR MORE</Eyebrow>
         </div>
       </section>
+      {catalogOpen && (
+        <CatalogDialog
+          onClose={() => setCatalogOpen(false)}
+          onQueued={(name) => notify.push("ok", `Downloading ${name}`, "It is in the queue, and appears with your models when it is ready.")}
+        />
+      )}
     </div>
   );
 }
