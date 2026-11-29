@@ -63,13 +63,25 @@ def test_classifying_an_existing_output():
     assert outputs.classify(p.fingerprint, p.expected, other, True)[0] == outputs.FULL
 
 
-def test_editing_names_in_place_says_every_track():
-    p = plan(title="", arrangement=[{"id": "a2", "name": "", "lang": "und", "default": True},
-                                    {"id": "a1", "default": False}])
+def test_editing_names_in_place_sets_only_what_differs():
+    p = plan(title="", arrangement=[{"id": "a1", "name": "", "lang": "und", "default": False},
+                                    {"id": "a2", "default": True}])
     args = outputs.propedit_args(Path("/o/E01.mkv"), p.expected, media())
-    assert args[:4] == ["/o/E01.mkv", "--edit", "info", "--delete"]
-    assert args[args.index("track:a1") + 1:args.index("track:a1") + 3] == ["--delete", "name"]
-    assert "flag-default=1" in args and "name=JP" in args
+    assert args[:5] == ["/o/E01.mkv", "--edit", "info", "--delete", "title"]
+    a1 = args[args.index("track:a1") + 1:args.index("track:a2") - 1]
+    assert a1 == ["--delete", "name", "--set", "language=und", "--set", "flag-default=0"]
+    assert args[args.index("track:a2") + 1:] == ["--set", "flag-default=1"]
+    # Nothing that is already right is set again: a language keeps its own region or script tags.
+    same = plan(title="Episode 1")
+    assert outputs.propedit_args(Path("/o/E01.mkv"), same.expected, media()) == ["/o/E01.mkv"]
+
+
+def test_the_fingerprint_knows_the_source_file(tmp_path):
+    a, b = tmp_path / "E01.mkv", tmp_path / "E02.mkv"
+    a.write_bytes(b"first episode" * 1000)
+    b.write_bytes(b"other episode" * 1000)  # the same size: only the content differs
+    assert outputs.source_key(a) and outputs.source_key(a) != outputs.source_key(b)
+    assert outputs.source_key(tmp_path / "gone.mkv") == ""
 
 
 @needs_ffmpeg
@@ -222,3 +234,31 @@ def test_show_command_says_what_an_in_place_edit_runs(tmp_path):
         assert "title=New" in got["commands"]
     finally:
         session.close()
+
+
+def test_a_change_of_case_is_a_rename(tmp_path):
+    a = tmp_path / "episode 1.mkv"
+    a.write_bytes(b"x")
+    assert outputs.same_place(a, tmp_path / "episode 1.mkv")
+    assert not outputs.same_place(a, tmp_path / "Episode 1.mkv")
+
+
+def test_unknown_language_audio_is_always_kept():
+    from amberkit.core import tracks
+
+    info = media(tracks=[Track(1, "Audio", 1, "Unknown", "FLAC 2.0", "", True, codec="flac", code="und", channels=2),
+                         Track(2, "Audio", 2, "Unknown", "AAC 2.0", "", False, codec="aac", code="und", channels=2)])
+    start = tracks.default_arrangement(info, tracks.rules_from({"tracks.audio_per_language": "best-language"}))
+    assert all(c["keep"] for c in start if c["id"].startswith("a"))
+    assert tracks.rules_from({"tracks.audio_languages": "ja, en"}).audio_languages == ["jpn", "eng"]
+
+
+def test_a_queued_job_keeps_the_arrangement_start_showed(tmp_path):
+    p = plan()
+    assert [c["id"] for c in p.arrangement][:2] == ["a1", "a2"] and all("keep" in c for c in p.arrangement)
+
+
+def test_dispositions_change_only_default_and_forced():
+    cmd = plan().ffmpeg
+    flags = [cmd[i + 1] for i, a in enumerate(cmd) if a.startswith("-disposition:")]
+    assert flags and all(f.startswith(("+default", "-default")) and "forced" in f for f in flags)

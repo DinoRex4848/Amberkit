@@ -8,28 +8,32 @@ Two tags are stored in each output (Matroska global tags; MP4 metadata):
 
 | Tag | A hash of |
 | --- | --- |
-| `AMBERKIT_VIDEO` | Everything that makes the picture: the source's video (format, size, frame rate, length), the active video layers and their settings (models, filters, scripts, Recover Detail), the encoder's arguments (Keep HDR included), the model precision, and the trim. |
+| `AMBERKIT_VIDEO` | Everything that makes the picture: the source file itself (its size and samples of its content, so another episode of the same length, or a different release, is never taken for it), the active video layers and their settings (filters, scripts, Recover Detail, and each model by its file, so new weights under the same name count as a change), the encoder's arguments (Keep HDR included), the model precision, and the trim. |
 | `AMBERKIT_TRACKS` | Which of the source's tracks the output carries, in what order, and its container. |
 
 Names, titles, languages and the default and forced flags are not in the fingerprint: Amberkit reads them from the output itself and compares. Nothing in the tags says anything about you or your files beyond those hashes.
 
 ## What Start does with an output made before
 
-Start looks for an output made before for each file: at the place the job will write, or else where the file's **last output** went (the project file remembers it, so an output that is to get a new name is still found). Then:
+Start looks for an output made before for each file: first where the file's **last output** went (the project file remembers it, so an output that is to get a new name is still found), else at the place the job will write. Then:
 
 | What changed | What Amberkit does | Time |
 | --- | --- | --- |
 | Nothing | Skips the file: it is up to date. The log says so. | None |
 | Only the output name | Renames the file. | Instant |
 | Only the title, track names, languages or default and forced flags | Edits the output **in place** with MKVToolNix (`mkvpropedit`). The picture and tracks are not touched. | Seconds |
-| The tracks (one left out, moved, or added back from the source) | A remux takes the video from the existing output and the tracks from the source, checks the new file, and replaces the old one. | About as long as copying the file |
+| The tracks (one left out, moved, or added back from the source) | A remux takes the video from the existing output and the tracks from the source, checks the new file, and replaces the old one. (When the recipe copies the video anyway, Encode off, it simply remuxes the source again.) | About as long as copying the file |
 | The picture (layers, encoder, trim), or the output has no fingerprint | The whole job runs. Start asks first what to do with the existing output (skip, replace, or keep both), as before. | The whole job |
 
-The check before Start lists the outputs whose picture is kept and what will happen to each, and **Show command** (in the Encode editor) shows the command that will run instead: the `mkvpropedit` edit, the remux, or a note that nothing needs to. Outputs made before milestone 4 have no fingerprint, so they are made again the first time.
+When the check before Start opens (for another question, such as a warning), it lists the outputs whose picture is kept and what will happen to each; the log always says what was done. **Show command** (in the Encode editor) shows the command that will run instead: the `mkvpropedit` edit, the remux, or a note that nothing needs to. Outputs made before milestone 4 have no fingerprint, so they are made again the first time.
 
-**In place** is the one time Amberkit changes a file without writing a new one (rule 9): only the output's own header is rewritten, and only when you asked for new names. Afterwards the output is checked again: its names and flags must be the ones asked for. Without MKVToolNix, or for MP4 outputs, Amberkit remuxes instead, which still keeps the picture. Settings > Tools & runtime > **MKVToolNix** chooses which copy is used.
+**Run again** (in the queue) always runs the whole job and replaces the output: the way to remake an output that is up to date, for example after a VS filter's file was edited outside Amberkit.
+
+**In place** is the one time Amberkit changes a file without writing a new one (rule 9): only the output's own header is rewritten, and only when you asked for new names. Only what differs is set, so a track whose language is already right keeps its own tags (a region or script, such as `zh-Hans`). Afterwards the output is checked again: its names and flags must be the ones asked for. Without MKVToolNix, or for MP4 outputs, Amberkit remuxes instead, which still keeps the picture. Settings > Tools & runtime > **MKVToolNix** chooses which copy is used.
 
 **Keeping the picture** needs the source too, when tracks change: the audio, subtitles, fonts and chapters always come from the source, so they can be added back as well as left out. A trimmed output keeps its trim: the source's tracks are cut to match it.
+
+Track flags other than Default and Forced (commentary, hearing impaired, original language) are carried from the source as they are.
 
 If an output made before changes between Start and its turn in the queue (for example, a different picture), the job notices and makes the whole output, following your answer about existing outputs.
 

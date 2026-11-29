@@ -1142,7 +1142,7 @@ export function OutputEditor({
         </div>
       </div>
       <div className="editor-body">
-        <Banner text="Outputs are written as .partial, checked, then renamed into place. The source is never changed." />
+        <Banner text="Outputs are written as .partial, checked, then renamed into place. The source is never changed, unless you turn on Edit the files in place below." />
         <section className="surface">
           <div className="form-row padded">
             <label>

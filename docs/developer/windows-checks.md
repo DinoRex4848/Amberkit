@@ -79,3 +79,9 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] Existing outputs: with MKVToolNix installed in Program Files (not on PATH), change only an episode's title and Start: the output is edited in place (the log shows the mkvpropedit command). Try it while the output is open in a player (a locked file): the job fails with a plain message, and the output is unharmed.
 - [ ] Rename an output (new name only) and Start: the file is renamed, also when the output folder is on another drive than the project (then only outputs at the new name's place are found, which is expected).
 - [ ] Edit the files in place (Fix names and metadata) on a file that is shown in the preview (BestSource or the preview worker may hold it open): the edit works, or fails with a plain message, and the file stays playable.
+- [ ] Existing outputs: untick a track of a finished episode while its output is open in a player, and Start (a remux that replaces the output): a plain message if the output cannot be replaced, and the old output stays whole.
+- [ ] Change the recipe's output folder to one on another drive (and to one that does not exist yet), then Start on a finished episode: the kept output is moved (copied across drives), not made again.
+- [ ] Change only the case of an output name (`episode 1` to `Episode 1`) and Start: the file ends up with the new case (NTFS treats both names as the same file).
+- [ ] Settings > Tools & runtime > MKVToolNix > Use my own, with a folder holding `mkvpropedit.exe`: in-place edits use it.
+- [ ] Show command for a file with Japanese or accented characters in its name, on the in-place and kept-output routes: the command is quoted so it runs when pasted into a terminal.
+- [ ] An mkvpropedit failure (a read-only file, for one) shows its message readably, also with a non-UTF-8 console code page.

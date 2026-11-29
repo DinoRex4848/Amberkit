@@ -21,7 +21,7 @@ The list shows the tracks in the order the outputs will have them, in three sect
 | Track | Which track of the source it is (Audio 2 is the source's second audio track), and its format. |
 | Language | The language stored in the output. Pick one from the list, or type to jump to it: a name (`ger` for German) or a code (`jpn`). The list holds the languages in `data/languages.toml`, and the file's own code when it is not listed. |
 | Name | The track's name in the output, which players show in their track menus. Empty leaves it without one. |
-| Default | The track players pick first. One per kind, or none: ticking one unticks the others. |
+| Default | The track players pick first. One per kind, or none: ticking one unticks the others. A track's other flags in the source (commentary, hearing impaired, original language) are kept. |
 | Forced | Subtitles a player shows even with subtitles off: signs, songs, lines in another language. |
 
 Default and Forced are greyed out on a track that is not kept, since it will not be in the output.
@@ -46,7 +46,9 @@ These rules arrange a file's tracks before you touch them. They change nothing y
 
 **Signs and songs** subtitles are told apart by name (signs, songs or forced in the track's name) or by size: a track with a quarter of the lines of the largest track in its language, or fewer, is taken to be signs and songs only. The line counts come from the statistics most Matroska files carry; without them, only the name counts.
 
-Tracks the rules leave out are unticked in the editor, so you can see them and tick them back.
+Tracks the rules leave out are unticked in the editor, so you can see them and tick them back. A job takes the arrangement the editor showed when Start was pressed: changing a rule afterwards does not change jobs already in the queue. Files of one layout all start from the arrangement its first file gets, and a file added later (or found by a refresh) takes the arrangement of the files already in its layout and group.
+
+Preferred languages take three-letter codes (`jpn`) or the two-letter ones (`ja`). Audio of an unknown language is always kept, even with *the best one*, since unknown tracks may be different languages.
 
 The recipe's **Audio & subtitles** row says how many tracks are left out, or *Arranged* when tracks are only moved, renamed or flagged. The output is checked after the job: it must have exactly the tracks kept.
 

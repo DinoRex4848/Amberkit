@@ -72,8 +72,9 @@ def test_a_plan_follows_the_arrangement():
     pairs = list(zip(cmd, cmd[1:]))
     assert ("-metadata:s:a:0", "title=English 5.1") in pairs
     assert ("-metadata:s:a:1", "language=und") in pairs
-    assert ("-disposition:a:0", "default") in pairs and ("-disposition:a:1", "0") in pairs
-    assert ("-disposition:s:0", "default") in pairs
+    # Only Default and Forced change; the source's other flags (commentary...) are kept.
+    assert ("-disposition:a:0", "+default-forced") in pairs and ("-disposition:a:1", "-default-forced") in pairs
+    assert ("-disposition:s:0", "+default-forced") in pairs
     assert cmd[cmd.index("-map_chapters") + 1] == "-1"
     assert p.keeps == {"Audio": 2, "Subtitles": 1, "attachments": 2, "chapters": 0}
 

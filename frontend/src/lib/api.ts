@@ -102,7 +102,7 @@ export const api = {
     call<{ episodes: TitleEpisode[] }>("POST", "/api/titles/episodes", { show, seasons }),
   titleKey: (key?: string) =>
     key === undefined ? call<{ set: boolean; file: string }>("GET", "/api/titles/key") : call<{ set: boolean; file: string }>("POST", "/api/titles/key", { key }),
-  trackStarts: () => call<{ layouts: { id: string; start: TrackChoice[] }[] }>("GET", "/api/project/starts"),
+  trackStarts: () => call<{ sources: Record<string, TrackChoice[]> }>("GET", "/api/project/starts"),
   removeSources: (sources: string[]) => call<{ removed: string[] }>("POST", "/api/project/remove", { sources }),
   saveProject: (groups: { id: string; kind: string; recipe: Recipe }[], files: Record<string, unknown>, closing = false) =>
     call<{ saved: string; message: string }>("POST", "/api/project/save", { groups, files }, closing),

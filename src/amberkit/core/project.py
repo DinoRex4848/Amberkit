@@ -123,6 +123,7 @@ class Project:
         names) say where files without an arrangement of their own start."""
         layouts: dict[tuple, str] = {}
         layout_list = []
+        starts: dict[tuple, list[dict]] = {}
         sources = []
         group_ids = {g["id"] for g in self.groups}
         for s in self.sources:
@@ -132,9 +133,11 @@ class Project:
             key = info.layout_key() if info else ("unreadable", s.id)
             if key not in layouts:
                 layouts[key] = f"L{len(layouts) + 1}"
-                # "start": the arrangement a file of this layout starts with, and Reset goes back to.
-                layout_list.append({"id": layouts[key], "tracks": _layout_tracks(info),
-                                    "start": tracks.default_arrangement(info, rules) if info else []})
+                # "start": the arrangement a file of this layout starts with, and Reset goes back to. From
+                # its first file, so every file of the layout starts the same (line counts, which tell
+                # signs from dialogue, differ a little from episode to episode).
+                starts[key] = tracks.default_arrangement(info, rules) if info else []
+                layout_list.append({"id": layouts[key], "tracks": _layout_tracks(info), "start": starts[key]})
             badges = []
             if info and info.hdr:
                 badges.append(info.hdr)
@@ -145,7 +148,8 @@ class Project:
                 "progress": 0, "badges": badges, "group": s.group if s.group in group_ids else self.groups[0]["id"],
                 "layout": layouts[key],
                 # Its track arrangement: the one set in Tracks & names, or else the source's.
-                "tracks": tracks.arrangement_of(info, s.tracks, s.drop, rules) if info else [],
+                "tracks": (tracks.arrangement_of(info, s.tracks, s.drop, rules) if s.tracks or s.drop
+                           else copy.deepcopy(starts[key])) if info else [],
                 "info": info.info if info else s.problem,
                 "size": [info.width, info.height] if info else [0, 0],
                 "title": info.title if info else "",
@@ -271,7 +275,11 @@ def apply_state(project: Project, state: dict[str, Any], normalize: Any) -> None
         src.removed = bool(saved.get("removed", False))
         src.trim = trim_of(saved.get("trim"))
         out = saved.get("output")
-        src.last_output = out if isinstance(out, str) and not Path(out).is_absolute() else ""
+        # Only a relative path, as Amberkit writes it: never absolute or rooted (a folder beside the project's,
+        # "../Done/E01.mkv", is fine). Whatever it names is only renamed or replaced if its fingerprint says
+        # it was made from this very file.
+        ok = isinstance(out, str) and bool(out) and not out.startswith(("/", "\\")) and ":" not in out
+        src.last_output = out if ok else ""
 
 
 def _relative_output(recipe: dict[str, Any], folder: Path | None) -> dict[str, Any]:

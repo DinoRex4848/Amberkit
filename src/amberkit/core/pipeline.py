@@ -97,6 +97,9 @@ class Plan:
     #: What the output's names and flags should be: "title", and for each audio and subtitle track kept, in
     #: order, its "kind", "name", "lang", "default" and "forced". Compared with an existing output.
     expected: dict[str, Any] = field(default_factory=dict)
+    #: The track arrangement the job uses, complete (see core/tracks.py): queued with the job, so the job
+    #: does what Start showed even if Settings > Tracks & names changes before it runs.
+    arrangement: list[dict[str, Any]] = field(default_factory=list)
     problems: list[Problem] = field(default_factory=list)
 
     @property
@@ -445,7 +448,9 @@ def _carry_streams(audio: int, other: int, info: MediaInfo | None = None, drop: 
                     meta += [f"-metadata:s:{letter}:{k}", f"title={choice['name']}"]
                 if choice["lang"] != t.code:
                     meta += [f"-metadata:s:{letter}:{k}", f"language={choice['lang']}"]
-                flags = "+".join(f for f in ("default", "forced") if choice[f]) or "0"
+                # Only Default and Forced change: the source's other flags (commentary, hearing impaired,
+                # original language...) stay as the source has them.
+                flags = "".join(f"{'+' if choice[f] else '-'}{f}" for f in ("default", "forced"))
                 meta += [f"-disposition:{letter}:{k}", flags]
             if kind == "Subtitles":
                 kept_subs = [t for _, t in mine]
@@ -580,9 +585,21 @@ def plan_job(
     if title is not None:
         # The file's title, which players show. After -map_metadata, so it replaces the source's.
         rest += ["-metadata", f"title={title}"]
+    plan.arrangement = arrangement
+    model_files = {}
+    for layer in layers:
+        if layer.get("type") == "model" and layer.get("model"):
+            try:
+                model_files[str(layer["model"])] = outputs.model_key(find_model(layer["model"]).path)
+            except Exception:  # noqa: BLE001 - a missing model is reported by the model layer below
+                model_files[str(layer["model"])] = ""
     plan.fingerprint = outputs.fingerprint(info, layers, video_args, precision if layers else "",
-                                           [first, last] if seek else None, arrangement, drop, container)
-    plan.expected = outputs.expected(info, arrangement, drop, title)
+                                           [first, last] if seek else None, arrangement, drop, container,
+                                           outputs.source_key(source), model_files)
+    plan.expected = outputs.expected(info, arrangement, drop, title, container)
+    if container == "mp4" and any(t.get("name") for t in outputs.expected(info, arrangement, drop, title)["tracks"]):
+        problems.append(Problem("warn", "MP4 cannot store track names, so the outputs' tracks have none. MKV keeps "
+                                        "them."))
     rest += outputs.tag_args(plan.fingerprint)
     muxer = (["-f", "mp4", "-movflags", "+faststart+use_metadata_tags"] if container == "mp4"
              else ["-f", "matroska"])
@@ -631,6 +648,7 @@ def plan_job(
             problems.append(Problem("error", f"{source.name} cannot be edited in place: {why}. Turn off Edit in "
                                              "place in Output to write a new file instead."))
         plan.expected = outputs.expected(info, arrangement, drop, title)
+        plan.arrangement = arrangement
         return plan
     if reuse_from is not None:
         # The picture is already made: copied from the earlier output, whose timing it keeps (a trim is in

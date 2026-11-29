@@ -798,6 +798,13 @@ class Session:
                            f"the default recipe and the file is left as it is. Changes are not saved until you "
                            f"move it away.")
                 self.queue.log(blocked, "warn")
+        # Where each file's last output went is kept when the same folder is read again (F5), even when
+        # project files are off and so cannot carry it.
+        if self.project.folder is not None and self.project.folder == opened.folder:
+            before = {s.path: s.last_output for s in self.project.sources if s.last_output}
+            for s in opened.sources:
+                if not s.last_output and s.path in before:
+                    s.last_output = before[s.path]
         self.project = opened
         self._save_blocked = blocked
         for g in self.project.groups:
@@ -1011,21 +1018,23 @@ class Session:
             raise SessionError(f"{job.path.name} is not in the open project any more. Open its folder again.")
         names = {src.id: {"name": job.out_name, "title": job.out_title, "drop": job.drop, "trim": job.trim,
                           "tracks": job.tracks}}
-        # It was asked for by name, so an output it wrote last time is replaced.
+        # It was asked for by name, so it runs again in full, and an output it wrote last time is replaced:
+        # the way to remake an output that is up to date (new model weights, a changed filter file...).
         return self.start(batches=[{"sources": [src.id], "recipe": job.recipe, "names": names}],
-                          existing="overwrite" if job.state == "done" else job.existing)
+                          existing="overwrite" if job.state == "done" else job.existing, force=True)
 
     def _earlier(self, src: project.SourceFile, plan: pipeline.Plan) -> tuple[str, str, Path] | None:
         """An output made before for this file (where this job writes, or the file's last output under the
         name it had), and what can be kept of it (see core/outputs.py): (route, why, its path)."""
-        old = plan.output if plan.output.is_file() else self._last_output(src)
+        # The file's own last output first: whatever sits where this job writes may be another file's.
+        old = self._last_output(src) or (plan.output if plan.output.is_file() else None)
         if old is None or not old.is_file():
             return None
         try:
             existing = probe.probe(old, self.tool("ffprobe"))
         except (probe.ProbeError, tools.ToolError, subprocess.TimeoutExpired):
             return None
-        route, why = outputs.classify(plan.fingerprint, plan.expected, existing, old.resolve() == plan.output.resolve())
+        route, why = outputs.classify(plan.fingerprint, plan.expected, existing, outputs.same_place(old, plan.output))
         if route == outputs.NAMES and (plan.output.suffix.lower() != ".mkv" or self.mkvpropedit() is None):
             route, why = outputs.REUSE, "only names or flags change: a remux keeps the picture"
         return route, why, old
@@ -1036,7 +1045,7 @@ class Session:
         path = Path(src.last_output)
         if not path.is_absolute() and self.project.folder is not None:
             path = self.project.folder / path
-        return path if path.is_file() else None
+        return path if path.is_file() and path.suffix.lower() in (".mkv", ".mp4") else None
 
     def _note_output(self, job: Any) -> None:
         """A file job wrote its output: remember it for the file, so renaming it later can keep its picture."""
@@ -1097,8 +1106,9 @@ class Session:
                 "engines": list(engines_needed.values()), "kept": kept, "inPlace": in_place}
 
     def start(self, source_ids: list[str] | None = None, recipe: dict | None = None, existing: str = "overwrite",
-              names: dict | None = None, *, batches: list[dict] | None = None) -> dict[str, Any]:
-        """Queue jobs. Files with problems, or whose output exists when ``existing`` is "skip", are left out."""
+              names: dict | None = None, *, batches: list[dict] | None = None, force: bool = False) -> dict[str, Any]:
+        """Queue jobs. Files with problems, or whose output exists when ``existing`` is "skip", are left out.
+        ``force`` runs each job in full, keeping nothing of an output made before (Run again)."""
         if existing not in ("skip", "overwrite", "rename"):
             raise SessionError("Choose skip, overwrite or rename for outputs that already exist.")
         queued, skipped = 0, []
@@ -1116,7 +1126,7 @@ class Session:
             if plan.errors:
                 skip(plan.errors[0].message, "warn")
                 continue
-            earlier = None if plan.route == pipeline.ROUTE_IN_PLACE else self._earlier(src, plan)
+            earlier = None if plan.route == pipeline.ROUTE_IN_PLACE or force else self._earlier(src, plan)
             if earlier and earlier[0] == outputs.DONE:
                 skip(f"Nothing changed: its output {earlier[2].name} is already up to date.")
                 continue
@@ -1128,7 +1138,8 @@ class Session:
             # A kept output is replaced by its update; ``existing`` still holds if it must be made again.
             self.queue.add_video(src.id, src.path, src.info, recipe, plan.route, depends, existing,
                                  out_name=given["name"], out_title=given["title"], trim=given["trim"],
-                                 target=plan.output, drop=given["drop"], tracks=given["tracks"], reuse=reuse)
+                                 target=plan.output, drop=given["drop"], tracks=plan.arrangement or given["tracks"],
+                                 reuse=reuse)
             queued += 1
         self.queue.changed()
         return {"queued": queued, "skipped": skipped, "queue": self.queue.snapshot()}

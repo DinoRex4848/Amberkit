@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import sys
 import tomllib
 import urllib.error
 import urllib.parse
@@ -61,9 +60,11 @@ def write_key(service: str, key: str) -> None:
     text = "# Keys for online services (Settings > Tracks & names). Do not share this file.\n" + "".join(
         f"{name} = {json.dumps(value)}\n" for name, value in sorted(data.items()) if re.match(r"^[a-z]+$", name))
     partial = path.with_name(path.name + ".partial")
-    partial.write_text(text, encoding="utf-8")
-    if sys.platform != "win32":
-        os.chmod(partial, 0o600)
+    partial.unlink(missing_ok=True)
+    # Created readable by its owner only from the start (Windows keeps the user's folder private anyway).
+    fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
     partial.replace(path)
 
 
@@ -128,7 +129,7 @@ def search(service: str, query: str, key: str = "") -> list[dict[str, Any]]:
 def episodes(service: str, show: str, seasons: list[int], key: str = "") -> list[dict[str, Any]]:
     """Episode titles of a show: [{"season", "episode", "title"}], for the seasons asked (every season when
     the list is empty, for TVMaze)."""
-    if not re.match(r"^\d+$", str(show)):
+    if not re.fullmatch(r"\d{1,12}", str(show)):
         raise TitleError("Pick a show from the list first.")
     wanted = {int(s) for s in seasons if int(s) >= 0}
     out: list[dict[str, Any]] = []

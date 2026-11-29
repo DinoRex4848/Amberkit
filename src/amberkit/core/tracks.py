@@ -21,6 +21,14 @@ from typing import Any
 from .probe import MediaInfo, Track, language_code, language_name
 
 KINDS = ("Audio", "Subtitles")
+#: Two-letter codes (ISO 639-1) for the languages in data/languages.toml, as typed in Settings.
+TWO_LETTER = {"ar": "ara", "bn": "ben", "bg": "bul", "ca": "cat", "zh": "chi", "cs": "cze", "da": "dan",
+              "nl": "dut", "en": "eng", "et": "est", "fi": "fin", "fr": "fre", "de": "ger", "el": "gre",
+              "he": "heb", "hi": "hin", "hr": "hrv", "hu": "hun", "is": "ice", "id": "ind", "it": "ita",
+              "ja": "jpn", "ko": "kor", "lv": "lav", "lt": "lit", "ms": "may", "nb": "nob", "no": "nor",
+              "fa": "per", "pl": "pol", "pt": "por", "ro": "rum", "ru": "rus", "sk": "slo", "sl": "slv",
+              "es": "spa", "sr": "srp", "sv": "swe", "ta": "tam", "te": "tel", "th": "tha", "tr": "tur",
+              "uk": "ukr", "ur": "urd", "vi": "vie"}
 _CODE = re.compile(r"^[a-z]{3}$")
 
 
@@ -69,9 +77,12 @@ class Rules:
 
 
 def _codes(text: Any) -> list[str]:
+    """Language codes from a setting: three-letter codes, or the two-letter ones many people know (ja, en)."""
     out = []
     for part in re.split(r"[,\s;]+", str(text or "")):
-        code = language_code(part) if _CODE.match(part.strip().lower()) else ""
+        part = part.strip().lower()
+        part = TWO_LETTER.get(part, part)
+        code = language_code(part) if _CODE.match(part) else ""
         if code and code not in out:
             out.append(code)
     return out
@@ -167,8 +178,8 @@ def default_arrangement(info: MediaInfo, rules: Rules | None = None) -> list[dic
     best: dict[Any, Track] = {}
     if rules.audio_choice != "all":
         for t in info.tracks:
-            if t.kind != "Audio" or (rules.drop_commentary and is_commentary(t)):
-                continue
+            if t.kind != "Audio" or (rules.drop_commentary and is_commentary(t)) or language_code(t.code) == "und":
+                continue  # unknown-language tracks are all kept: they may be different languages
             key = language_code(t.code) if rules.audio_choice == "best-language" else (language_code(t.code), t.channels)
             rank = (_quality(t), -t.channels) if rules.audio_choice == "best-language" else (_quality(t),)
             old = best.get(key)
@@ -191,7 +202,7 @@ def default_arrangement(info: MediaInfo, rules: Rules | None = None) -> list[dic
         if t.kind == "Audio":
             key = language_code(t.code) if rules.audio_choice == "best-language" else (language_code(t.code), t.channels)
             choice["keep"] = (wanted(t, rules.audio_languages) and not (rules.drop_commentary and is_commentary(t))
-                              and (rules.audio_choice == "all" or best.get(key) is t))
+                              and (rules.audio_choice == "all" or language_code(t.code) == "und" or best.get(key) is t))
         else:
             choice["keep"] = wanted(t, rules.subtitle_languages)
         choice["name"] = track_name(t, rules.naming, choice["id"] in signs)

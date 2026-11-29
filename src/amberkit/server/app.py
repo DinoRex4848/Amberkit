@@ -259,7 +259,10 @@ def create_app(
     def track_starts() -> dict:
         """Where each layout's files start in Tracks & names under the current settings (after a change to
         Settings > Tracks & names)."""
-        return {"layouts": [{"id": l["id"], "start": l["start"]} for l in session.project_dict()["layouts"]]}
+        shown = session.project_dict()
+        start = {l["id"]: l["start"] for l in shown["layouts"]}
+        # By file: layout ids are numbered afresh each time, so they may not match the window's.
+        return {"sources": {s["id"]: start.get(s["layout"], []) for s in shown["sources"]}}
 
     @app.post("/api/project/save")
     def save_project(groups: list[dict[str, Any]] = Body(..., embed=True),

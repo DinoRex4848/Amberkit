@@ -15,7 +15,7 @@ import { ProgressProvider } from "./lib/progress";
 import { findShortcut, isControl, isTextEntry, isTyping } from "./lib/shortcuts";
 import { isChanged, savedOf } from "./lib/recipes";
 import { namesOf, tracksChanged } from "./lib/names";
-import type { Bootstrap, FilterEntry, FilterUpdate, Layer, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus, Skipped, StartCheck, Theme, TrackChoice, Values } from "./lib/types";
+import type { Bootstrap, FilterEntry, FilterUpdate, Layer, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus, Skipped, Source, StartCheck, Theme, TrackChoice, Values } from "./lib/types";
 import { LibraryView } from "./views/LibraryView";
 import { WorkView } from "./views/WorkView";
 
@@ -86,13 +86,28 @@ const VIEW_SHORTCUTS = new Set([
 const showPart = (sel: { part: string; id?: string }) =>
   window.setTimeout(() => window.dispatchEvent(new CustomEvent("amberkit:show", { detail: sel })), 0);
 
-/** What Undo and Redo cover: every group's recipe, and which group each file is in. */
+/** What Undo and Redo cover: every group's recipe, which group each file is in, and each file's trim, track
+ *  arrangement, output name and title. */
 const undoState = (p: Project) =>
   JSON.stringify({
     groups: p.groups,
     membership: Object.fromEntries(p.sources.map((s) => [s.id, s.group])),
     trims: Object.fromEntries(p.sources.map((s) => [s.id, s.trim ?? null])),
+    files: Object.fromEntries(p.sources.map((s) => [s.id, { tracks: s.tracks, name: s.outName ?? null, title: s.outTitle ?? null }])),
   });
+
+/** New files (added, or found by a refresh) join their layout's arrangement in their group: a layout in a
+ *  group always means one arrangement, so a 13th episode gets the tracks the other 12 were given. */
+function adoptArrangements(p: Project, isNew: (s: Source) => boolean): Project {
+  return {
+    ...p,
+    sources: p.sources.map((s) => {
+      if (!isNew(s)) return s;
+      const like = p.sources.find((x) => !isNew(x) && x.group === s.group && x.layout === s.layout);
+      return like ? { ...s, tracks: like.tracks } : s;
+    }),
+  };
+}
 
 /** When each unwired shortcut's feature arrives, for the "not wired" message. */
 const SHORTCUT_MILESTONE: Record<string, string> = {};
@@ -275,16 +290,18 @@ export function App() {
     api
       .trackStarts()
       .then((r) => {
-        const fresh = new Map(r.layouts.map((l) => [l.id, l.start]));
         setProjectState((p) => {
           if (!p) return p;
           const same = (a: TrackChoice[] | undefined, b: TrackChoice[] | undefined) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
           const old = new Map(p.layouts.map((l) => [l.id, l.start]));
-          return {
-            ...p,
-            layouts: p.layouts.map((l) => ({ ...l, start: fresh.get(l.id) ?? l.start })),
-            sources: p.sources.map((s) => (fresh.has(s.layout) && same(s.tracks, old.get(s.layout)) ? { ...s, tracks: fresh.get(s.layout)! } : s)),
-          };
+          const fresh = new Map<string, TrackChoice[]>();
+          const sources = p.sources.map((s) => {
+            const start = r.sources[s.id];
+            if (!start) return s;
+            if (!fresh.has(s.layout)) fresh.set(s.layout, start);
+            return same(s.tracks, old.get(s.layout)) ? { ...s, tracks: start } : s;
+          });
+          return { ...p, sources, layouts: p.layouts.map((l) => ({ ...l, start: fresh.get(l.id) ?? l.start })) };
         });
       })
       .catch(() => undefined);
@@ -415,8 +432,10 @@ export function App() {
         await api.saveProject(state.groups, state.files);
       }
       const r = await api.addFiles(paths);
+      const known = new Set(project?.sources.map((s) => s.id) ?? []);
+      const next = adoptArrangements(r.project, (s) => !known.has(s.id));
       savedState.current = JSON.stringify(projectState(r.project));
-      setProjectState(r.project);
+      setProjectState(next);
       setLog(r.log);
     } catch (e) {
       notify.push("danger", "Could not add those files", (e as ApiError).message);
@@ -510,17 +529,18 @@ export function App() {
       const from = back ? h.past : h.future;
       const target = from.pop();
       if (!target) {
-        notify.push("info", back ? "Nothing to undo" : "Nothing to redo", "Undo covers changes to recipes, groups and trims.");
+        notify.push("info", back ? "Nothing to undo" : "Nothing to redo", "Undo covers changes to recipes, groups, trims, tracks and names.");
         return;
       }
       (back ? h.future : h.past).push(h.last);
       if (h.burst !== undefined) window.clearTimeout(h.burst);
       h.burst = undefined;
       h.applying = true;
-      const { groups, membership, trims } = JSON.parse(target) as {
+      const { groups, membership, trims, files } = JSON.parse(target) as {
         groups: Project["groups"];
         membership: Record<string, string>;
         trims?: Record<string, [number, number] | null>;
+        files?: Record<string, { tracks: TrackChoice[]; name: string | null; title: string | null }>;
       };
       // A file never points at a group that no longer exists, or Start would leave it out.
       const ids = new Set(groups.map((g) => g.id));
@@ -530,7 +550,9 @@ export function App() {
         sources: p.sources.map((s) => {
           const group = membership[s.id] ?? s.group;
           const trim = trims && s.id in trims ? (trims[s.id] ?? undefined) : s.trim;
-          return { ...s, group: ids.has(group) ? group : groups[0].id, trim };
+          const f = files?.[s.id];
+          const named = f ? { tracks: f.tracks, outName: f.name ?? undefined, outTitle: f.title ?? undefined } : {};
+          return { ...s, group: ids.has(group) ? group : groups[0].id, trim, ...named };
         }),
       }));
     },
@@ -1043,7 +1065,7 @@ export function App() {
       const layouts = r.project.layouts;
       // Files have new ids now, so earlier undo steps would point at nothing.
       history.current = { past: [], future: [], last: "", applying: false };
-      setProjectState({ ...r.project, sources, groups, layouts });
+      setProjectState(adoptArrangements({ ...r.project, sources, groups, layouts }, (s) => !before.has(s.path ?? s.name)));
       setLog(r.log);
       // Keep the selection on the same files, under their new ids.
       const idOf = new Map(sources.map((s) => [s.path ?? s.name, s.id]));

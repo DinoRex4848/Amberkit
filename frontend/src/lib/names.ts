@@ -8,14 +8,15 @@ export function tracksChanged(s: Source, layouts: TrackLayout[]): boolean {
   return JSON.stringify(s.tracks ?? []) !== JSON.stringify(start);
 }
 
-/** What Tracks & names sets for each file: typed output names and titles (empty boxes keep the source's),
- *  and its track arrangement when it changes anything. */
-export function namesOf(sources: Source[], layouts: TrackLayout[]): Names {
+/** What Tracks & names sets for each file, for Start, the check and Show command: typed output names and
+ *  titles (empty boxes keep the source's) and its track arrangement, always, so a job does exactly what the
+ *  editor shows. */
+export function namesOf(sources: Source[], _layouts?: TrackLayout[]): Names {
   const out: Names = {};
   for (const s of sources) {
     const name = s.outName?.trim();
     const title = s.outTitle?.trim();
-    const tracks = tracksChanged(s, layouts) ? s.tracks : undefined;
+    const tracks = s.tracks?.length ? s.tracks : undefined;
     if (name || title || tracks || s.trim)
       out[s.id] = { ...(name ? { name } : {}), ...(title ? { title } : {}), ...(tracks ? { tracks } : {}), ...(s.trim ? { trim: s.trim } : {}) };
   }
