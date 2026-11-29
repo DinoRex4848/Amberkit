@@ -247,3 +247,11 @@ def test_a_name_with_a_line_break_stays_a_comment():
     custom = {**filters.custom_layer(), "title": "Nice\nimport os", "code": "clip = clip"}
     script = plan(with_layers(custom)).script
     assert "\nimport os" not in script
+
+
+def test_names_from_a_file_never_start_a_line_of_code():
+    """Only a layer's code runs, and only once trusted: its version and title from a project file are
+    written into comments, which a line break must not end."""
+    layer = {**filters.custom_layer(), "id": "x", "version": "1)\nMARKER = 1\n#", "title": "T\nMARKER = 2"}
+    lines = pipeline.filter_lines(layer, 1)
+    assert not any(line.startswith("MARKER") for line in lines)

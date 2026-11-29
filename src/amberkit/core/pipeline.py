@@ -206,7 +206,7 @@ def filter_lines(layer: dict, n: int, matrix: str = "709") -> list[str]:
     name = f"layer_{n}"
     code = str(layer.get("code") or "").strip("\n") or "pass"
     lines = [f"# VS filter: {one_line(layer.get('title', 'Filter'))}"
-             + (f" (version {layer['version']})" if layer.get("version") else "")]
+             + (f" (version {one_line(layer['version'])})" if layer.get("version") else "")]
     if layer.get("format") == "yuv16":
         lines.append(f"clip = to_16bit(clip, matrix={matrix!r})")
     lines += [f"def {name}(clip{', ' if args else ''}{args}):", textwrap.indent(code, "    "), "    return clip",
@@ -691,7 +691,7 @@ def plan_job(
                 engine_text = str(engine)
             n_model += 1
             rgb_fmt = "vs.RGBH" if effective == "fp16" else "vs.RGBS"
-            lines += ["", f"# Model: {m.name} ({m.scale}×)"]
+            lines += ["", f"# Model: {one_line(m.name)} ({m.scale}×)"]
             if in_yuv_float:
                 lines += ["before = clip", f"rgb = core.resize.Bicubic(clip, format={rgb_fmt}, matrix_in_s={matrix!r})"]
             else:
