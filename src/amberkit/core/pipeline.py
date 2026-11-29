@@ -644,6 +644,9 @@ def plan_job(
             if stand_in:
                 # Preview only: no engine yet, so a plain enlargement shows the size and the layers after it.
                 lines += [f"up = core.resize.Bicubic(rgb, width=rgb.width * {m.scale}, height=rgb.height * {m.scale})"]
+            elif preview:
+                # One session: the preview renders one frame at a time, and each holds GPU memory.
+                lines += [f"up = model(rgb, {engine_text!r}, sessions=1)"]
             else:
                 lines += [f"up = model(rgb, {engine_text!r})"]
             lines += [f"clip = core.resize.Bicubic(up, format=vs.YUV444PS, matrix_s={matrix!r})"]

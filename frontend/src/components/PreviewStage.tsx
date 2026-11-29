@@ -117,7 +117,9 @@ export const PreviewStage = memo(function PreviewStage({
   onTrim,
   mode,
   onMode,
+  gpuBusy = false,
 }: {
+  gpuBusy?: boolean;
   source: Source;
   recipe: Recipe;
   frame: number;
@@ -132,7 +134,8 @@ export const PreviewStage = memo(function PreviewStage({
   const live = useProgress();
   const indexed = live.index[source.id] ?? source.index ?? -1;
   // Once the file is indexed, the frame is asked for again: exact now, not found by time.
-  const { shown, error, busy } = usePreview(source.id, at, recipe, true, indexed >= 100 ? 1 : 0);
+  // Asked again when the file has been indexed (exact now), and when a GPU job ends (models come back).
+  const { shown, error, busy } = usePreview(source.id, at, recipe, true, (indexed >= 100 ? 1 : 0) + (gpuBusy ? 2 : 0));
   // Only show a frame of this file: switching files keeps the old picture until the new one is ready.
   const current = shown && shown.sourceId === source.id ? shown : null;
   const meta = current?.meta;
@@ -427,7 +430,10 @@ export const PreviewStage = memo(function PreviewStage({
         <div className="stage-messages">
           {error && <div className="stage-msg danger">{error}</div>}
           {!error && meta?.message && <div className="stage-msg danger">Result not shown: {meta.message}</div>}
-          {meta && meta.standIns.length > 0 && (
+          {meta?.gpuBusy && (
+            <div className="stage-msg">A job is using the GPU, so the model is shown as a plain enlargement until it finishes.</div>
+          )}
+          {meta && !meta.gpuBusy && meta.standIns.length > 0 && (
             <div className="stage-msg">
               No engine yet for {meta.standIns.join(", ")}: the model is shown as a plain enlargement. Its engine is built before the first job, or with
               Build now in the Model layer.

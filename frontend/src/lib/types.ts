@@ -274,6 +274,8 @@ export interface PreviewFrame {
   index: number;
   /** Pictures are this many times smaller than the real frames (Settings > Preview > Preview resolution). */
   scale: number;
+  /** A job is using the GPU, so models are shown as plain enlargements until it ends. */
+  gpuBusy?: boolean;
   pictures: PreviewPicture[];
 }
 

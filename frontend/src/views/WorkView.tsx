@@ -289,6 +289,7 @@ export function WorkView({
         onTrim={onTrim}
         mode={mode}
         onMode={setMode}
+        gpuBusy={project.queue.some((q) => q.state === "running" && !q.convert)}
       />
     );
 

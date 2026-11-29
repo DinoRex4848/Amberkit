@@ -99,6 +99,9 @@ class Session:
         # Events go through the queue's sender, which the server may replace after this.
         self.indexer = Indexer(lambda e: self.queue._emit(e), self.queue.running_video)
         self.preview_worker = PreviewWorker()
+        # A model's engine needs a lot of GPU memory, and the preview worker keeps its own loaded: it is
+        # stopped when a job starts, and the preview shows models as plain enlargements until the job ends.
+        self.queue.before_gpu = self.preview_worker.stop
         self._frames = FrameCache(int(self.settings().get("preview.cache_mb") or 1024) * 1024 * 1024)
 
     def close(self) -> None:
@@ -610,11 +613,13 @@ class Session:
             at = frame - start
 
         message, stand_ins, layers, display = "", [], [], []
+        gpu_busy = self.queue.running_gpu()
         try:
             self._refuse_untrusted(recipe)
             plan = pipeline.plan_job(src.path, info, recipe, values, ffmpeg=self.tool("ffmpeg"),
                                      find_model=lambda m: models.find(self.models_folder(), m),
-                                     engine_path=self.engine_path, measure=self.measure, plugins=self.plugins(),
+                                     engine_path=(lambda *a: None) if gpu_busy else self.engine_path,
+                                     measure=self.measure, plugins=self.plugins(),
                                      index_dir=str(paths.index_dir()), preview=True)
             problems = [p.message for p in plan.errors if not p.message.startswith(("The output", "Its output"))]
             if problems:
@@ -652,7 +657,7 @@ class Session:
             return None
         return {"frames": rendered["frames"], "frame": frame, "total": total, "approx": not exact,
                 "message": message, "standIns": stand_ins, "index": self.indexer.state.get(source_id, -1),
-                "scale": scale}
+                "scale": scale, "gpuBusy": gpu_busy and bool(stand_ins)}
 
     def _render(self, script: str, frame: int, ticket: int | None) -> dict | None:
         key = (script_key(script), frame)

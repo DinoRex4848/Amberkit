@@ -144,6 +144,8 @@ class Queue:
         self._stopping = False
         #: Paused: the running job finishes, the next one waits until resumed.
         self.paused = False
+        #: Called just before a job that uses the GPU starts: the preview gives its GPU memory back.
+        self.before_gpu: Callable[[], None] = lambda: None
         self._session = time.strftime("%Y%m%d-%H%M%S")
         self._thread = threading.Thread(target=self._run, name="amberkit-queue", daemon=True)
         self._thread.start()
@@ -294,6 +296,11 @@ class Queue:
             self._jobs = [j for j in self._jobs if j.state in ACTIVE]
         self.changed()
 
+    def running_gpu(self) -> bool:
+        """Whether an engine build or a file job is running (they may need all of the GPU's memory)."""
+        with self._lock:
+            return any(j.kind in ("engine", "video") and j.state == "running" for j in self._jobs)
+
     def running_video(self) -> bool:
         """Whether a file job is running now (background indexing waits meanwhile)."""
         with self._lock:
@@ -373,6 +380,11 @@ class Queue:
         ctx = self._context()
         job.folder = ctx.jobs_dir / f"{self._session}-{job.id}"
         job.folder.mkdir(parents=True, exist_ok=True)
+        if job.kind in ("engine", "video"):
+            try:
+                self.before_gpu()
+            except Exception:  # noqa: BLE001 - freeing memory is a courtesy; the job goes ahead either way
+                pass
         if job.kind == "engine":
             self._run_engine(job, ctx)
         elif job.kind == "convert":

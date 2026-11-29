@@ -214,6 +214,7 @@ def run_preview(folder: Path) -> int:
     variables of those names, as 8-bit RGB. The last few scripts stay open, so the next frame of the same
     script only costs decoding it.
     """
+    import gc
     import os
     import traceback
     from collections import OrderedDict
@@ -234,12 +235,17 @@ def run_preview(folder: Path) -> int:
         try:
             outs = opened.get(script)
             if outs is None:
+                # Close older scripts first: each one running a model holds that model's GPU memory, and a
+                # new one needs room. The last one stays, so going back to it is quick.
+                while len(opened) > 1:
+                    opened.popitem(last=False)
+                if "model(" in script and any("model(" in old for old in opened):
+                    opened.clear()
+                gc.collect()
                 namespace: dict = {"__name__": "__vapoursynth__"}
                 exec(compile(script, "<preview>", "exec"), namespace)
                 outs = {k: v for k, v in namespace.items() if k in ("source", "result") and isinstance(v, vs.VideoNode)}
                 opened[script] = outs
-                while len(opened) > 3:  # each open script can hold an engine on the GPU
-                    opened.popitem(last=False)
             else:
                 opened.move_to_end(script)
             frames, total = {}, 0

@@ -58,6 +58,7 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] A file path with **spaces and non-English characters**: the preview shows it, before and after indexing.
 - [ ] Close Amberkit while the preview has frames shown and a file is indexing: no `python.exe` is left in Task Manager.
 - [ ] Set a **trim** (I and O) and run the job: the output starts and ends at those frames, with audio in sync.
+- [ ] Preview a model recipe, then Start a model job: the job runs (Task Manager's GPU memory for the preview's `python.exe` drops away), the preview says the GPU is busy, and the model comes back in the preview when the job ends.
 
 ### The window
 

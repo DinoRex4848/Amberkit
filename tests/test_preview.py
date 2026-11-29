@@ -184,3 +184,39 @@ def test_a_trimmed_job_for_real(tmp_path):
     data = json.loads(out)
     assert abs(float(data["format"]["duration"]) - 2.0) < 0.15  # frames 12–35 at 12 fps
     assert [s["codec_type"] for s in data["streams"]] == ["video", "audio"]
+
+
+def test_the_preview_uses_one_model_session():
+    r = recipes.load("upscale-finish")
+    r["video"]["layers"][0]["model"] = "m"
+    from amberkit.core.models import Model
+
+    model = Model(id="m", name="M", path=Path("/m.onnx"), scale=2, graph_precision="fp32", fp32_islands="")
+    p = pipeline.plan_job(Path("/v/E01.mkv"), media(), r, {}, ffmpeg=Path("/bin/ffmpeg"), find_model=lambda i: model,
+                          engine_path=lambda *a: Path("/e.engine"), preview=True)
+    assert "model(rgb, '/e.engine', sessions=1)" in p.script
+
+
+def test_a_gpu_job_frees_the_preview_first(tmp_path):
+    from amberkit.core.session import Session
+    from amberkit.core.settings import SettingsStore
+
+    session = Session(SettingsStore())
+    try:
+        assert session.queue.before_gpu == session.preview_worker.stop
+        freed = []
+        session.queue.before_gpu = lambda: freed.append(True)
+        session.queue._stopping = True
+        job = session.queue._jobs  # an engine job that fails at once still asks first
+        from amberkit.core.queue import Job
+
+        engine = Job(id="j1", kind="engine", name="x", state="running")
+        job.append(engine)
+        assert session.queue.running_gpu()
+        try:
+            session.queue._run_job(engine)
+        except Exception:
+            pass
+        assert freed == [True]
+    finally:
+        session.close()
