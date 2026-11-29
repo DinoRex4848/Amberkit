@@ -1,6 +1,8 @@
 """What is inside a media file, read with ffprobe."""
 from __future__ import annotations
 
+import functools
+
 import json
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -68,6 +70,8 @@ class MediaInfo:
     video_index: int = 0
     #: Seconds the video starts after the file's earliest stream (often audio), as players line them up.
     video_start: float = 0.0
+    #: The video has B-frames (frames stored out of order), which changes where FFmpeg's -ss lands.
+    b_frames: bool = False
     #: Pixel shape: width over height of one pixel. 1 for square pixels.
     sar: Fraction = Fraction(1)
     #: Cover pictures stored as video streams (MP4 and MKV cover art).
@@ -107,13 +111,28 @@ class MediaInfo:
 
 
 def keyframe_before(path: Path, ffprobe: Path, stream: int, seconds: float) -> float:
-    """The time of the last keyframe of stream ``stream`` at or before ``seconds``: where FFmpeg starts
-    a copy of the video opened there. Reads only the minute before it."""
+    """The time of the last keyframe of stream ``stream`` at or before ``seconds``, both counted from the
+    file's start as FFmpeg's ``-ss`` counts them: where a copy of the video opened there starts.
+    Reads only the minute before it. Kept for the session, since every check of a trim asks again."""
+    st = path.stat()
+    return _keyframe_before(str(path), st.st_mtime_ns, st.st_size, str(ffprobe), stream, round(seconds, 6))
+
+
+@functools.lru_cache(maxsize=256)
+def _keyframe_before(path: str, _mtime: int, _size: int, ffprobe: str, stream: int, seconds: float) -> float:
+    origin = 0.0
+    fmt = tools.run([ffprobe, "-v", "error", "-show_entries", "format=start_time", "-of", "csv=p=0", path],
+                    timeout=60)
+    try:
+        origin = float(fmt.stdout.strip() or 0)
+    except ValueError:
+        pass
+    at = origin + seconds
     result = tools.run([ffprobe, "-v", "error", "-select_streams", str(stream), "-read_intervals",
-                        f"{max(0.0, seconds - 60):.6f}%{seconds + 0.001:.6f}", "-show_entries",
+                        f"{max(0.0, at - 60):.6f}%{at + 0.001:.6f}", "-show_entries",
                         "packet=pts_time,flags", "-of", "csv=p=0", path], timeout=60)
     if result.returncode != 0:
-        raise ProbeError(f"Could not read {path.name}: {result.stderr.strip() or 'ffprobe failed'}")
+        raise ProbeError(f"Could not read {Path(path).name}: {result.stderr.strip() or 'ffprobe failed'}")
     best = None
     for line in result.stdout.splitlines():
         time, _, flags = line.partition(",")
@@ -121,11 +140,11 @@ def keyframe_before(path: Path, ffprobe: Path, stream: int, seconds: float) -> f
             t = float(time)
         except ValueError:
             continue
-        if "K" in flags and t <= seconds + 0.001 and (best is None or t > best):
+        if "K" in flags and t <= at + 0.001 and (best is None or t > best):
             best = t
     if best is None:
-        raise ProbeError(f"Could not find a keyframe before {seconds:.1f} seconds in {path.name}")
-    return best
+        raise ProbeError(f"Could not find a keyframe before {seconds:.1f} seconds in {Path(path).name}")
+    return max(0.0, best - origin)
 
 
 def audio_lead(path: Path, ffprobe: Path) -> float:
@@ -316,6 +335,7 @@ def parse(path: Path, data: dict) -> MediaInfo:
         title=str(fmt.get("tags", {}).get("title") or fmt.get("tags", {}).get("TITLE") or ""),
         video_index=int(video.get("index", 0)),
         video_start=round(video_start, 6),
+        b_frames=int(video.get("has_b_frames") or 0) > 0,
         sar=sar,
         covers=sum(1 for st in streams if st.get("codec_type") == "video"
                    and st.get("disposition", {}).get("attached_pic")),

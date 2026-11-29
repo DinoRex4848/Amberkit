@@ -431,7 +431,8 @@ class Queue:
         plan = pipeline.plan_job(job.path, info, job.recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
                                  find_model=ctx.find_model, engine_path=ctx.engine_path, name=job.out_name,
                                  title=job.out_title, drop=job.drop, measure=ctx.measure, trim=job.trim,
-                                 plugins=ctx.plugins, index_dir=str(paths.index_dir()))
+                                 plugins=ctx.plugins, index_dir=str(paths.index_dir()),
+                                 keyframe=lambda path, stream, at: keyframe_before(path, ctx.ffprobe, stream, at))
         job.plan, job.route = plan, plan.route
         if plan.errors:
             raise RuntimeError(plan.errors[0].message)
@@ -459,15 +460,7 @@ class Queue:
 
         job.detail = "Checking the output"
         self.changed()
-        duration = plan.duration
-        if plan.cut_from is not None and duration is not None:
-            # A copied video starts at the keyframe before the trim, so it is that much longer.
-            try:
-                duration += max(0.0, plan.cut_from - keyframe_before(job.path, ctx.ffprobe, info.video_index,
-                                                                     plan.cut_from))
-            except (ProbeError, subprocess.TimeoutExpired):
-                pass
-        problem = self._verify(plan.partial, info, ctx.ffprobe, plan.size, plan.keeps, duration)
+        problem = self._verify(plan.partial, info, ctx.ffprobe, plan.size, plan.keeps, plan.duration)
         if job.id in self._cancelled:  # cancelled while checking
             self._was_cancelled(job)
             return

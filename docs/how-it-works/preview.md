@@ -56,10 +56,10 @@ A trim keeps part of a file: from the **In** frame to the **Out** frame, both ke
 - **Shift+X**, or the × beside them, clears it. Ctrl+Z undoes a trim like other edits.
 - Each file has its own trim. It is kept in the project file.
 
-In a job, the trim cuts everything together: the video, and the audio, subtitles and chapters copied from the source. The output is checked against the trimmed length.
+In a job, the trim cuts everything together: the video, and the audio, subtitles and chapters copied from the source. Chapters after the Out frame are left out, and the rest are moved to where their moment now is. The output is checked against the trimmed length.
 
-- When the video is encoded, the cut is on the exact frames.
-- When the video is copied (Encode off: a remux), it can only start at a keyframe, so the output starts at the keyframe before the In frame, up to a few seconds early. The check before the job says so, and the check after it expects the output to be longer by just that much (it finds the keyframe in the source).
+- When the video is encoded, it is cut on the exact frames, and the copied audio and subtitles start with it.
+- When the video is copied (Encode off: a remux), it can only start at a keyframe, so the output starts at the keyframe before the In frame, with the audio and subtitles from the same moment. The check before the job says how many seconds early that is; an In frame on a keyframe starts exactly there. The check after the job expects the output to be longer by just that much.
 - Copied audio is cut at its own packets, a few milliseconds from the frame.
 
 Trims assume a constant frame rate, as Amberkit's jobs do today (variable frame rate sources are a [follow-up](../developer/follow-ups.md#variable-frame-rate-sources-before-release)).

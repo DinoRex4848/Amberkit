@@ -20,7 +20,7 @@ import textwrap
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from . import encode, filters, library
 from .models import Model
@@ -77,9 +77,6 @@ class Plan:
     keeps: dict[str, int] = field(default_factory=dict)
     #: The video's length in seconds when a filter or a trim changes it; else None.
     duration: float | None = None
-    #: A trim with the video copied: where in the source it starts. The copy starts at the keyframe
-    #: before it, so the output is that much longer than ``duration``; the check after the job finds it.
-    cut_from: float | None = None
     #: For the preview (VapourSynth route): the script's opening lines up to opening the source, the lines
     #: of the layers, and how to show the result (``display_lines``).
     script_head: list[str] = field(default_factory=list)
@@ -351,6 +348,10 @@ def _colour_tags(info: MediaInfo, video_args: list[str], matrix: str = "") -> li
 INTERLEAVE_DELTA = "1000000"
 
 
+#: How much earlier than -ss FFmpeg seeks when a video has B-frames (3/23 of a second, in its source).
+SEEK_BACK = 3 / 23
+
+
 def _source_inputs(source: Path, seek: list[str] | None = None) -> list[str]:
     """The source opened twice more: once for audio, once for subtitles, fonts and chapters.
 
@@ -463,6 +464,7 @@ def plan_job(
     index_dir: str = "",
     trim: tuple[int, int] | list[int] | None = None,
     preview: bool = False,
+    keyframe: Callable[[Path, int, float], float] | None = None,
 ) -> Plan:
     """Plan one job.
 
@@ -474,6 +476,8 @@ def plan_job(
     ``plugins`` are the VapourSynth plugins installed, to check each filter's ``requires``.
     ``index_dir`` is where BestSource keeps its frame index (otherwise a folder in the user's home).
     ``trim`` is the first and last frame to keep (both kept); ``None`` keeps the whole file.
+    ``keyframe(path, stream, seconds)`` finds the last keyframe at or before a time, for a trim with the
+    video copied, which starts there (``None`` in tests: the trim start is taken as a keyframe).
     ``preview`` plans for the preview: a model whose engine is not built is stood in by a plain
     enlargement (named in ``plan.stand_ins``) instead of needing a build.
     """
@@ -505,13 +509,15 @@ def plan_job(
     fps = info.fps or 24
     first, last = 0, max(0, info.frames - 1)
     seek: list[str] = []
+    end = 0.0
     if trim is not None:
         first, last = sorted((max(0, min(int(trim[0]), last)), max(0, min(int(trim[1]), last))))
         if (first, last) == (0, max(0, info.frames - 1)):
             trim = None
     if trim is not None:
         start = info.video_start + first / fps
-        seek = ["-ss", f"{float(start):.6f}", "-to", f"{float(info.video_start + (last + 1) / fps):.6f}"]
+        end = float(info.video_start + (last + 1) / fps)
+        seek = ["-ss", f"{float(start):.6f}", "-to", f"{end:.6f}"]
         plan.frames = last - first + 1
         plan.duration = plan.frames / float(fps)
         plan.keeps["chapters"] = -1  # a trim may leave out some or all chapters: not checked
@@ -539,6 +545,11 @@ def plan_job(
         # The file's title, which players show. After -map_metadata, so it replaces the source's.
         rest += ["-metadata", f"title={title}"]
     muxer = ["-f", "mp4", "-movflags", "+faststart"] if container == "mp4" else ["-f", "matroska"]
+    if seek and encode_on:
+        # The copied audio and subtitles start at the trim too, not at the keyframe before it as a copy
+        # otherwise would (the encoded picture starts on the exact frame). -t leaves out chapters after
+        # the end; -frames:v keeps exactly the frames asked for.
+        rest += ["-copypriorss", "0", "-t", f"{float(plan.duration or 0):.6f}", "-frames:v", str(plan.frames)]
     rest += ["-max_interleave_delta", INTERLEAVE_DELTA, *muxer, str(plan.partial)]
     tail = [*_colour_tags(info, video_args), *rest] if encode_on else rest
 
@@ -563,13 +574,35 @@ def plan_job(
             plan.encode_preview = _encode_preview(video_args, depth, matrix_of(info), rng, rgb)
         plan.size = None if resizes else (info.width, info.height)
         plan.route = ROUTE_FFMPEG if encode_on else ROUTE_REMUX
+        chapters: list[str] = []
+        carry = _carry_streams(1, 2, info, drop, container)
         if seek and not encode_on:
-            plan.cut_from = info.video_start + first / fps
-            problems.append(Problem("warn", f"{source.name}: copying the video can only cut at keyframes, so the "
-                                            "output starts at the keyframe before the trim start. Turn Encode on "
-                                            "to cut on the exact frame."))
+            # A copied video starts at the keyframe before the trim, and the audio and subtitles with it.
+            start = info.video_start + first / fps
+            key = start
+            if keyframe is not None:
+                try:
+                    key = min(start, keyframe(source, info.video_index, start))
+                except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+                    key = start
+            if info.b_frames:
+                # With B-frames FFmpeg seeks a little before -ss, which from a keyframe (or just after one)
+                # would land on the keyframe before it, a whole stretch earlier. Asking for a moment just
+                # after the keyframe plus that much lands on it.
+                seek[1] = f"{max(start, key + SEEK_BACK + 0.001):.6f}"
+            if first > 0 and key < start - 0.5 / float(fps):
+                problems.append(Problem("warn", f"{source.name}: copying the video can only cut at keyframes, so "
+                                                f"the output starts {start - key:.1f} seconds before the trim "
+                                                "start, at a keyframe. Turn Encode on to cut on the exact frame."))
+            plan.duration = end - key
+            # Chapters come from a source opened at no time but moved by the keyframe's, so they land where
+            # the picture is; -t leaves out those after the end.
+            if "-map_chapters" in carry and carry[carry.index("-map_chapters") + 1] != "-1":
+                carry[carry.index("-map_chapters") + 1] = "3"
+                chapters = ["-itsoffset", f"{-key:.6f}", "-i", str(source)]
+            tail = ["-t", f"{plan.duration:.6f}", *tail]
         plan.ffmpeg = [*head, "-progress", "pipe:1", *seek, "-i", str(source), *_source_inputs(source, seek),
-                       "-map", f"0:{info.video_index}", *_carry_streams(1, 2, info, drop, container), *video_args, *tail]
+                       *chapters, "-map", f"0:{info.video_index}", *carry, *video_args, *tail]
         return plan
 
     plan.route = ROUTE_VS

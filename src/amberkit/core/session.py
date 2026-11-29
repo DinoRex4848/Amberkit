@@ -14,7 +14,7 @@ import hashlib
 import subprocess
 import sys
 
-from . import convert, engines, filters, models, paths, pipeline, profiles, project, recipes, tools
+from . import convert, engines, filters, models, paths, pipeline, probe, profiles, project, recipes, tools
 from .models import Model
 from .indexer import Indexer
 from .preview import FrameCache, PreviewError, PreviewWorker, script_key
@@ -851,7 +851,9 @@ class Session:
                                          name=given["name"], title=given["title"], drop=given["drop"],
                                          trim=given["trim"],
                                          measure=self.measure, plugins=self.plugins(),
-                                         index_dir=str(paths.index_dir()))
+                                         index_dir=str(paths.index_dir()),
+                                         keyframe=lambda path, stream, at: probe.keyframe_before(
+                                             path, ctx.ffprobe, stream, at))
                 out.append((src, plan, batch["recipe"], given))
         # Two files must never write the same output, in one group or across groups, and no output may land on
         # a source: one in the project (ep1 named "ep2" beside ep2.mkv) or one a queued job still reads.

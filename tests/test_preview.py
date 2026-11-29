@@ -55,9 +55,36 @@ def test_a_whole_file_trim_is_no_trim():
     assert "-ss" not in p.ffmpeg and p.duration is None
 
 
-def test_a_copied_video_trim_warns_about_keyframes():
-    p = plan(recipes.load("remux-languages"), trim=(30, 60))
-    assert any("keyframe" in w.message for w in p.problems)
+def test_a_copied_video_trim_starts_at_a_keyframe():
+    asked = []
+
+    def keyframe(path, stream, at):
+        asked.append(at)
+        return 0.5
+
+    # Frames 30-59 at 24 fps: 1.25 s to 2.5 s; the copy starts at the keyframe at 0.5 s.
+    p = plan(recipes.load("remux-languages"), media(b_frames=True), trim=(30, 59), keyframe=keyframe)
+    assert asked == [1.25]
+    # FFmpeg seeks a little before -ss with B-frames: from a keyframe that would be the one before it.
+    assert p.ffmpeg[p.ffmpeg.index("-ss") + 1] == "1.250000"
+    p2 = plan(recipes.load("remux-languages"), media(b_frames=True), trim=(13, 59), keyframe=lambda *a: 0.5)
+    assert p2.ffmpeg[p2.ffmpeg.index("-ss") + 1] == f"{0.5 + 3 / 23 + 0.001:.6f}"  # 13/24 is just after 0.5
+    assert any("0.8 seconds before" in w.message for w in p.problems)
+    assert p.duration == pytest.approx(2.0)
+    cmd = p.ffmpeg
+    # Chapters come from a fourth input moved back by the keyframe's time, and stop at the end.
+    assert cmd[cmd.index("-itsoffset") + 1] == "-0.500000" and cmd[cmd.index("-map_chapters") + 1] == "3"
+    assert cmd[cmd.index("-t") + 1] == "2.000000" and "-copypriorss" not in cmd
+    # A trim of the end only, or one starting on a keyframe, says nothing.
+    p = plan(recipes.load("remux-languages"), trim=(0, 59), keyframe=lambda *a: 0.0)
+    assert not any("keyframe" in w.message for w in p.problems)
+
+
+def test_an_encoded_trim_cuts_the_copied_tracks_at_the_frame():
+    p = plan(recipes.load("shrink-av1"), trim=(48, 95))
+    cmd = p.ffmpeg
+    assert cmd[cmd.index("-copypriorss") + 1] == "0"
+    assert cmd[cmd.index("-t") + 1] == "2.000000" and cmd[cmd.index("-frames:v") + 1] == "48"
 
 
 def test_trims_are_kept_in_the_project_file():
@@ -186,37 +213,88 @@ def test_a_trimmed_job_for_real(tmp_path):
     assert [s["codec_type"] for s in data["streams"]] == ["video", "audio"]
 
 
+def _has_encoder(name: str) -> bool:
+    out = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
+    return f" {name} " in out
+
+
+def _run_job(c, hdr, body):
+    assert c.post("/api/queue/start", json=body, headers=hdr).json()["queued"] == 1
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        jobs = c.get("/api/bootstrap", headers=hdr).json()["queue"]
+        job = jobs[-1]
+        if job["state"] not in ("queued", "running"):
+            break
+        time.sleep(0.3)
+    assert job["state"] == "done", c.get(f"/api/queue/{job['id']}", headers=hdr).json()["log"]
+    return job["output"]
+
+
+def _streams(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,start_time:chapter=start_time",
+                          "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "json", path],
+                         capture_output=True, text=True).stdout
+    return json.loads(out)
+
+
 @needs_ffmpeg
-def test_a_copied_video_trim_passes_its_check(tmp_path):
-    """Copying the video starts at the keyframe before the trim, so the output is longer than the trim;
-    the check after the job allows for exactly that."""
+def test_trims_of_a_file_with_b_frames_for_real(tmp_path):
+    """Keyframes every 10 s and B-frames, like most H.264 and HEVC: the cases where FFmpeg's seeking is
+    least obvious."""
+    if not _has_encoder("libx264"):
+        pytest.skip("needs FFmpeg with libx264")
     from fastapi.testclient import TestClient
 
     from amberkit.server.app import create_app
 
     src = tmp_path / "v" / "Long.mkv"
     src.parent.mkdir(parents=True)
-    # A keyframe every 5 seconds (12 fps): the trim from 6.7 s starts copying at 5 s.
-    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=12:duration=12",
-                    "-f", "lavfi", "-i", "sine=frequency=440:duration=12", "-c:v", "mpeg4", "-g", "60",
-                    "-c:a", "flac", str(src)], check=True)
+    meta = tmp_path / "chapters.txt"
+    meta.write_text(";FFMETADATA1\n" + "".join(f"[CHAPTER]\nTIMEBASE=1/1000\nSTART={a}\nEND={b}\ntitle=C\n"
+                                                for a, b in ((0, 8000), (8000, 16000), (16000, 30000))),
+                    encoding="utf-8")
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=24:duration=30",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=30", "-i", str(meta), "-map", "0", "-map", "1",
+                    "-map_chapters", "2", "-c:v", "libx264", "-g", "240", "-keyint_min", "240", "-sc_threshold", "0",
+                    "-bf", "3", "-c:a", "aac", str(src)], check=True)
     hdr = {"x-amberkit-token": "t"}
     c = TestClient(create_app("t", web_dir=tmp_path / "noweb"), base_url="http://127.0.0.1:1")
     proj = c.post("/api/project/open", json={"folder": str(src.parent)}, headers=hdr).json()["project"]
     recipe = proj["groups"][0]["recipe"]
     recipe["video"]["layers"] = []
+
+    # Copied, with In on the keyframe at 10 s: it starts there, not at 0 s, and passes its check.
     recipe["encode"]["enabled"] = False
-    body = {"sources": ["s1"], "recipe": recipe, "names": {"s1": {"trim": [80, 119]}}}
+    body = {"sources": ["s1"], "recipe": recipe, "names": {"s1": {"trim": [240, 359]}}, "existing": "overwrite"}
     check = c.post("/api/queue/check", json=body, headers=hdr).json()
-    assert check["errors"] == [] and any("keyframe" in w for w in check["warnings"])
-    assert c.post("/api/queue/start", json=body, headers=hdr).json()["queued"] == 1
-    deadline = time.time() + 60
-    while time.time() < deadline:
-        job = c.get("/api/bootstrap", headers=hdr).json()["queue"][0]
-        if job["state"] not in ("queued", "running"):
-            break
-        time.sleep(0.3)
-    assert job["state"] == "done", c.get(f"/api/queue/{job['id']}", headers=hdr).json()["log"]
+    assert check["errors"] == [] and not any("keyframe" in w for w in check["warnings"])
+    data = _streams(_run_job(c, hdr, body))
+    assert [round(float(ch["start_time"]), 2) for ch in data["chapters"]] == [0.0]  # 16 s is after the end
+
+    # Copied, from 12.5 s: starts at the keyframe at 10 s, says so, and the chapter at 16 s is 6 s in.
+    body["names"]["s1"]["trim"] = [300, 419]
+    check = c.post("/api/queue/check", json=body, headers=hdr).json()
+    assert any("2.5 seconds before" in w for w in check["warnings"])
+    data = _streams(_run_job(c, hdr, body))
+    assert [round(float(ch["start_time"]), 2) for ch in data["chapters"]] == [0.0, 6.0]
+
+    # Encoded, from 12.5 s to 17.5 s: exactly 120 frames, audio from the same moment, the chapter at 3.5 s.
+    recipe["encode"]["enabled"] = True
+    recipe["encode"]["simple"] = {**recipe["encode"]["simple"], "encoder": "ffv1", "depth": 8}
+    data = _streams(_run_job(c, hdr, body))
+    video, audio = (next(s for s in data["streams"] if s["codec_type"] == k) for k in ("video", "audio"))
+    assert int(video["nb_read_packets"]) == 120
+    assert float(video["start_time"]) < 0.01 and float(audio["start_time"]) < 0.1
+    assert [round(float(ch["start_time"]), 2) for ch in data["chapters"]] == [0.0, 3.5]
+
+    # The same through VapourSynth.
+    pytest.importorskip("vapoursynth")
+    recipe["video"]["layers"] = [{**filters.custom_layer(), "id": "x", "code": "clip = clip.std.Invert()"}]
+    data = _streams(_run_job(c, hdr, body))
+    video, audio = (next(s for s in data["streams"] if s["codec_type"] == k) for k in ("video", "audio"))
+    assert int(video["nb_read_packets"]) == 120
+    assert float(video["start_time"]) < 0.01 and float(audio["start_time"]) < 0.1
 
 
 def test_the_preview_uses_one_model_session():
