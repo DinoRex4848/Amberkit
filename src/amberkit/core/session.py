@@ -19,6 +19,8 @@ from .queue import Context, Queue, cleanup_jobs_dir
 from .settings import SettingsStore
 
 STATE_FILE = "state.json"
+#: Frames a VS filter Test runs on, from the middle of the file.
+SNIPPET_FRAMES = 9
 
 
 class SessionError(ValueError):
@@ -396,8 +398,11 @@ class Session:
         mistake = filters.check_code(str(target.get("code") or ""))
         if mistake:
             raise ScriptError(mistake.split(": ", 1)[-1], 0, "")
+        # A few frames from the middle, cut out with FFmpeg, which jumps straight there: opening the whole
+        # file would make BestSource index all of it first (half a minute for an episode).
+        snippet = self._snippet(src)
         lines = ["import vapoursynth as vs", "from amberkit.core.vs_layers import to_16bit", "core = vs.core",
-                 f"clip = core.bs.VideoSource({str(src.path)!r})"]
+                 pipeline.source_line(snippet, str(snippet.parent))]
         for n, layer in enumerate(layers, start=1):
             if layer is not target and not (layer.get("enabled") and layer in pipeline.active_layers(recipe)):
                 continue
@@ -413,9 +418,32 @@ class Session:
             if layer is target:
                 break
         frames = src.info.frames if src.info else 1
-        report = self._run_script("test", "\n".join(lines) + "\n", frame=frames // 2)
-        return {"width": report["width"], "height": report["height"], "frames": report["frames"],
-                "format": report.get("format", ""), "frame": report.get("frame", 0)}
+        report = self._run_script("test", "\n".join(lines) + "\n", frame=SNIPPET_FRAMES // 2)
+        return {"width": report["width"], "height": report["height"], "frames": frames,
+                "format": report.get("format", ""), "frame": frames // 2}
+
+    def _snippet(self, src: project.SourceFile) -> Path:
+        """``SNIPPET_FRAMES`` frames from the middle of a file, losslessly, for testing VS filters. Filters that
+        look at neighbouring frames still have them. Only the latest one is kept."""
+        folder = self.jobs_dir() / "checks"
+        folder.mkdir(parents=True, exist_ok=True)
+        stat = src.path.stat()
+        digest = hashlib.sha256(f"{src.path}|{stat.st_size}|{stat.st_mtime}".encode()).hexdigest()[:16]
+        target = folder / f"snippet-{digest}.mkv"
+        if target.is_file():
+            return target
+        for old in folder.glob("snippet-*"):
+            old.unlink(missing_ok=True)
+        middle = max(0.0, (src.info.duration if src.info else 0) / 2 - 0.2)
+        partial = target.with_name(target.stem + ".partial.mkv")
+        result = tools.run([self.tool("ffmpeg"), "-v", "error", "-nostdin", "-y", "-ss", f"{middle:.3f}", "-i", src.path,
+                            "-map", f"0:{src.info.video_index if src.info else 0}", "-frames:v", str(SNIPPET_FRAMES),
+                            "-c:v", "ffv1", "-an", "-sn", "-f", "matroska", partial], timeout=60)
+        if result.returncode != 0 or not partial.is_file():
+            raise SessionError(f"Could not read frames from {src.path.name} to test on: "
+                               f"{result.stderr.strip().splitlines()[-1] if result.stderr.strip() else 'FFmpeg failed'}")
+        partial.replace(target)
+        return target
 
     # ------------------------------------------------------------ project
 
@@ -537,7 +565,8 @@ class Session:
                 plan = pipeline.plan_job(src.path, src.info, batch["recipe"], ctx.settings, ffmpeg=ctx.ffmpeg,
                                          find_model=ctx.find_model, engine_path=self.engine_path,
                                          name=given["name"], title=given["title"], drop=given["drop"],
-                                         measure=self.measure, plugins=self.plugins())
+                                         measure=self.measure, plugins=self.plugins(),
+                                         index_dir=str(paths.index_dir()))
                 out.append((src, plan, batch["recipe"], given))
         # Two files must never write the same output, in one group or across groups.
         seen: dict[Path, str] = {}

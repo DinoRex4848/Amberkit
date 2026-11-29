@@ -32,6 +32,17 @@ def data_dir() -> Path:
     return home / "data" if home else Path(_dirs.user_data_dir)
 
 
+def cache_dir() -> Path:
+    """Things Amberkit can make again, such as BestSource's frame indexes. Safe to delete."""
+    home = _home()
+    return home / "cache" if home else Path(_dirs.user_cache_dir)
+
+
+def index_dir() -> Path:
+    """Where BestSource keeps the frame index of each video it has opened."""
+    return cache_dir() / "index"
+
+
 def user_themes_dir() -> Path:
     return data_dir() / "themes"
 

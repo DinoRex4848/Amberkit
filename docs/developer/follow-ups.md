@@ -54,7 +54,7 @@ Frames go to FFmpeg as Y4M, which has one frame rate. A variable-frame-rate sour
 
 ### Index files in the background (milestone 3)
 
-BestSource indexes a whole file the first time it opens it, to seek to exact frames: 20–30 seconds for a 24-minute 1080p episode. The index is cached, so later opens are quick. Today that first cost lands on the first VS filter Test or the first job. The preview will need frames the moment a file is clicked, so it should start indexing the opened folder's files in the background (one worker, lowest priority, in list order) and show progress on the file until its index is ready.
+BestSource indexes a whole file the first time it opens it, to seek to exact frames: 20–30 seconds for a 24-minute 1080p episode. The index is cached, so later opens are quick. Today that first cost lands on the first job (VS filter Test avoids it by cutting a few frames out with FFmpeg). The preview will need frames the moment a file is clicked, so it should start indexing the opened folder's files in the background (one worker, lowest priority, in list order) and show progress on the file until its index is ready.
 
 ## Interface
 

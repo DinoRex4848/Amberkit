@@ -35,6 +35,8 @@ source file
   → checked, then renamed to <name>.mkv
 ```
 
+BestSource reads frames exactly, which needs an index of the file: the first time a file is opened, it is read through once (a pass that takes some seconds to half a minute for an episode). The index is kept in Amberkit's cache folder (`~/.cache/Amberkit/index` on Linux, `%LOCALAPPDATA%\Amberkit\Cache\index` on Windows), so later jobs on the same file start straight away. The cache can be deleted at any time; it is made again when needed.
+
 The script is a plain `.vpy` file. The **Report** tab shows it, with the FFmpeg command and the job folder it was written to (rule 2). It can be run by hand with `vspipe` from Amberkit's environment.
 
 ## Colour

@@ -157,6 +157,13 @@ def vs_format(pix_fmt: str) -> str:
     return "YUV420P10" if "10" in pix_fmt else "YUV420P8"
 
 
+def source_line(source: Path, index_dir: str = "") -> str:
+    """The script line that opens the video. BestSource indexes a file the first time it opens it (a pass
+    through the whole file) and keeps the index in ``index_dir``, so later opens are quick."""
+    cache = f", cachepath={index_dir!r}" if index_dir else ""
+    return f"clip = core.bs.VideoSource({str(source)!r}{cache})"
+
+
 def filter_lines(layer: dict, n: int, matrix: str = "709") -> list[str]:
     """A filter layer as script lines: its code in a function of its own, so one layer's variables never
     leak into the next, called with its settings."""
@@ -393,6 +400,7 @@ def plan_job(
     drop: frozenset[str] | set[str] | list[str] = frozenset(),
     measure: Any = None,
     plugins: set[str] | None = None,
+    index_dir: str = "",
 ) -> Plan:
     """Plan one job.
 
@@ -402,6 +410,7 @@ def plan_job(
     ``measure(script) -> {"width", "height", "frames", "fps"}`` runs a script on a blank picture of the
     source's shape, for filters that change the size (``None`` in tests: such filters are an error).
     ``plugins`` are the VapourSynth plugins installed, to check each filter's ``requires``.
+    ``index_dir`` is where BestSource keeps its frame index (otherwise a folder in the user's home).
     """
     # Tracks & names switched off (the part, or one of its cards): its choices are not used.
     tracks_part = recipe.get("tracks", {})
@@ -462,7 +471,7 @@ def plan_job(
         "from amberkit.core.vs_layers import model, recover_detail, to_16bit",
         "core = vs.core",
         "",
-        f"clip = core.bs.VideoSource({str(source)!r})",
+        source_line(source, index_dir),
     ]
     # The same script on a blank picture of the source's shape, with each model as a plain enlargement:
     # it tells the size after filters that change it, without opening the file or running a model.

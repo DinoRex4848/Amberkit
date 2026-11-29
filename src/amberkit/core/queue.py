@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from . import pipeline, tools
+from . import paths, pipeline, tools
 from .pipeline import EngineNeed, Plan
 from .probe import MediaInfo, ProbeError, audio_lead, probe
 
@@ -410,7 +410,7 @@ class Queue:
         plan = pipeline.plan_job(job.path, info, job.recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
                                  find_model=ctx.find_model, engine_path=ctx.engine_path, name=job.out_name,
                                  title=job.out_title, drop=job.drop, measure=ctx.measure,
-                                 plugins=ctx.plugins)
+                                 plugins=ctx.plugins, index_dir=str(paths.index_dir()))
         job.plan, job.route = plan, plan.route
         if plan.errors:
             raise RuntimeError(plan.errors[0].message)
