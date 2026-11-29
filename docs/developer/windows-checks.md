@@ -73,3 +73,5 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] **G-Sync** drops the monitor to about 50 Hz while Amberkit is open. Try the two fixes in [follow-ups](follow-ups.md#windows-g-sync-drops-the-monitor-to-about-50-hz-milestone-1), one at a time, and note which keeps the full refresh rate.
 - [ ] **Refresh files** (right-click the empty space in Sources, or F5) picks up a file added in Explorer, and keeps ticks and typed names.
 - [ ] **Models folder** and **Engines folder** buttons in Library open Explorer at the right place.
+- [ ] Tracks & names: rename a track with non-English characters (Japanese, accents) and give it another language, then remux: the output's track menu in a player shows the name and language, and the default and forced flags hold.
+- [ ] Rename episodes with a pattern containing characters Windows does not allow in file names (`:`, `?`): they are left out of the output names.
