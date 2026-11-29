@@ -119,8 +119,10 @@ p {
   border-radius: var(--r-btn);
 }
 
+/* Selected text is solid accent with dark text, so it is plain to see in boxes and lists alike. */
 ::selection {
-  background: var(--accent-soft);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 ::-webkit-scrollbar {

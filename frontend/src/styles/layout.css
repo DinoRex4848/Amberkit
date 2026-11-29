@@ -1010,7 +1010,8 @@
   resize: none;
 }
 .code-input::selection {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: inherit;
 }
 .code-editor.read-only .code-input {
   cursor: default;
@@ -1136,7 +1137,7 @@
 .fake-selection {
   position: absolute;
   /* Stronger than the page's selection colour: these rows are already shaded as selected. */
-  background: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
   pointer-events: none;
 }
 
