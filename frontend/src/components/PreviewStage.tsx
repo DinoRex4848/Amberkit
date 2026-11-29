@@ -433,12 +433,6 @@ export const PreviewStage = memo(function PreviewStage({
               Build now in the Model layer.
             </div>
           )}
-          {meta?.approx && (
-            <div className="stage-msg">
-              {indexed >= 0 && indexed < 100 ? `Indexing this file (${indexed}%). ` : ""}Until it is indexed, frames are found by time and can be a frame
-              off.
-            </div>
-          )}
         </div>
         {busy && (
           <span className="stage-busy" title="Rendering the frame">
@@ -448,6 +442,12 @@ export const PreviewStage = memo(function PreviewStage({
         <span className="stage-note">
           {holdable ? `Hold to see the ${mode === "source" ? "result" : "source"} · ` : ""}
           Scroll to zoom{canPanAtAll ? " · drag to move" : ""}
+          {meta?.approx && (
+            <span title="Until the file is indexed, frames are found by time: quick, but now and then one frame off the number a job uses. Trims set now still work.">
+              {" · "}
+              {indexed > 0 && indexed < 100 ? `indexing ${indexed}%` : "not indexed yet"}
+            </span>
+          )}
         </span>
       </div>
 

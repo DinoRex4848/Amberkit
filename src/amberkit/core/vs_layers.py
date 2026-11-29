@@ -108,3 +108,56 @@ def to_16bit(clip: vs.VideoNode, matrix: str = "709") -> vs.VideoNode:
     if fmt.sample_type == vs.INTEGER:
         return core.resize.Point(clip, format=target.id)
     return core.resize.Point(clip, format=target.id, dither_type="error_diffusion")
+
+
+#: VapourSynth formats and the planar FFmpeg pixel format with the same layout, for ``ffmpeg_frames``.
+_RAW = {"YUV420P8": "yuv420p", "YUV420P10": "yuv420p10le", "YUV420P12": "yuv420p12le", "YUV420P16": "yuv420p16le",
+        "YUV422P8": "yuv422p", "YUV422P10": "yuv422p10le", "YUV422P12": "yuv422p12le",
+        "YUV444P8": "yuv444p", "YUV444P10": "yuv444p10le", "YUV444P12": "yuv444p12le", "YUV444P16": "yuv444p16le",
+        "GRAY8": "gray", "GRAY10": "gray10le", "GRAY16": "gray16le",
+        "RGB24": "gbrp", "RGB30": "gbrp10le", "RGB48": "gbrp16le"}
+
+
+def ffmpeg_frames(ffmpeg: str, source: str, start: float, count: int, stream: int, width: int, height: int,
+                  fmt: str, fpsnum: int, fpsden: int) -> vs.VideoNode:
+    """``count`` frames of a video from ``start`` seconds, decoded by FFmpeg straight into memory.
+
+    The preview uses this for a file that is not indexed yet: FFmpeg jumps to a time without reading the
+    file first, so a frame shows in a fraction of a second. Found by time, a frame can be one off the
+    number an index would give it."""
+    import subprocess
+
+    from .tools import CREATE_FLAGS
+
+    vf = getattr(vs, fmt)
+    info = core.get_video_format(vf)
+    pix = _RAW[fmt]
+    cmd = [ffmpeg, "-v", "error", "-nostdin", "-ss", f"{start:.6f}", "-i", source, "-map", f"0:{stream}",
+           "-frames:v", str(count), "-f", "rawvideo", "-pix_fmt", pix, "-s", f"{width}x{height}", "-"]
+    data = subprocess.run(cmd, capture_output=True, creationflags=CREATE_FLAGS, timeout=60).stdout
+    bps = info.bytes_per_sample
+    dtype = np.uint8 if bps == 1 else np.uint16
+    shapes = [(height, width)] + [(height >> info.subsampling_h, width >> info.subsampling_w)] * (info.num_planes - 1)
+    frame_size = sum(h * w * bps for h, w in shapes)
+    got = len(data) // frame_size
+    if got == 0:
+        raise vs.Error(f"FFmpeg could not read frames from {source} at {start:.2f} seconds.")
+    # FFmpeg's planar RGB is G, B, R; VapourSynth's is R, G, B.
+    order = [2, 0, 1] if info.color_family == vs.RGB else list(range(info.num_planes))
+    frames = []
+    for n in range(got):
+        offset, planes = n * frame_size, []
+        for h, w in shapes:
+            planes.append(np.frombuffer(data, dtype=dtype, count=h * w, offset=offset).reshape(h, w))
+            offset += h * w * bps
+        frames.append([planes[i] for i in order])
+    blank = core.std.BlankClip(format=vf, width=width, height=height, length=got, fpsnum=fpsnum, fpsden=fpsden,
+                               keep=True)
+
+    def put(n: int, f: vs.VideoFrame) -> vs.VideoFrame:
+        out = f.copy()
+        for p, plane in enumerate(frames[n]):
+            np.copyto(np.asarray(out[p]), plane)
+        return out
+
+    return blank.std.ModifyFrame(clips=blank, selector=put)

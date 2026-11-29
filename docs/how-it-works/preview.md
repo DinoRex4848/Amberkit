@@ -21,7 +21,7 @@ To go to an exact frame, the VapourSynth source (BestSource) first reads the who
 
 When a folder opens, Amberkit indexes its files **in the background**, one at a time in list order, at the lowest priority so the window and other programs stay quick. Sources shows **Indexing 45%** on the file being indexed. The file you select goes to the front. While a job runs, indexing waits.
 
-Until a file is indexed, the preview still shows it at once: a block of frames around the one wanted is cut out with FFmpeg, which jumps straight there by time. A frame found by time can be a frame or two off the one a job would number the same way, so the preview says so until the file is indexed; it then asks for the frame again, exactly.
+**The preview never waits for indexing.** Until a file is indexed, FFmpeg decodes a few frames around the one wanted straight into the preview worker, jumping there by time without reading the file first. A new place in the file then takes about half a second (on a 1080p HEVC episode; most of it is decoding from the nearest keyframe), the next frames a few hundredths. Once indexed, a jump takes about a fifth of a second. A frame found by time is now and then one off the number a job gives it, so the note at the bottom of the picture says **not indexed yet** (or **indexing 45%**) until then; the frame is then asked for again, exactly.
 
 ## Moving around
 

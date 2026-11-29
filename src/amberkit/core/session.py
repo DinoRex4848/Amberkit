@@ -100,7 +100,6 @@ class Session:
         self.indexer = Indexer(lambda e: self.queue._emit(e), self.queue.running_video)
         self.preview_worker = PreviewWorker()
         self._frames = FrameCache(int(self.settings().get("preview.cache_mb") or 1024) * 1024 * 1024)
-        self._snippets: dict[tuple, Path] = {}
 
     def close(self) -> None:
         """The app is closing: stop the queue (and its running job), the indexing and the preview."""
@@ -570,9 +569,9 @@ class Session:
 
     # ------------------------------------------------------------ preview
 
-    #: Frames cut out at a time for the preview of a file not indexed yet: a block of this many, with a few
+    #: Frames decoded at a time for the preview of a file not indexed yet: a block of this many, with a few
     #: more on each side for filters that look at neighbouring frames.
-    PREVIEW_BLOCK = 24
+    PREVIEW_BLOCK = 12
     PREVIEW_MARGIN = 4
 
     def preview_frame(self, source_id: str, frame: int, recipe: dict[str, Any],
@@ -580,9 +579,9 @@ class Session:
         """One frame of a file as the preview shows it: the source, and the result of ``recipe`` (what the
         encoder would get), as 8-bit RGB. None when a newer request overtook this one.
 
-        A file already indexed is opened as a job opens it, so the frame is exact. Until then a block of
-        frames around it is cut out with FFmpeg (``approx``: its numbering can be a frame or two off), and the
-        file is moved to the front of the indexing."""
+        A file already indexed is opened as a job opens it, so the frame is exact. Until then FFmpeg decodes
+        a block of frames around it straight into the preview worker (a fraction of a second; ``approx``: found
+        by time, a frame can be one off), and the file is moved to the front of the indexing."""
         try:
             src = self.project.find(source_id)
         except KeyError:
@@ -603,8 +602,12 @@ class Session:
             opening, at = [pipeline.source_line(src.path, str(paths.index_dir()))], frame
         else:
             start = max(0, (frame // self.PREVIEW_BLOCK) * self.PREVIEW_BLOCK - self.PREVIEW_MARGIN)
-            cut = self._preview_cut(src, start, self.PREVIEW_BLOCK + 2 * self.PREVIEW_MARGIN)
-            opening, at = [pipeline.source_line(cut, str(cut.parent))], frame - start
+            fps = info.fps or 24
+            opening = [f"clip = ffmpeg_frames({str(self.tool('ffmpeg'))!r}, {str(src.path)!r}, "
+                       f"{float(info.video_start + start / fps):.6f}, {self.PREVIEW_BLOCK + 2 * self.PREVIEW_MARGIN}, "
+                       f"{info.video_index}, {info.width}, {info.height}, {pipeline.vs_format(info.pix_fmt)!r}, "
+                       f"{fps.numerator}, {fps.denominator})"]
+            at = frame - start
 
         message, stand_ins, layers, display = "", [], [], []
         try:
@@ -622,7 +625,8 @@ class Session:
             message = str(exc)
 
         def script(with_layers: bool) -> str:
-            lines = ["import vapoursynth as vs", "from amberkit.core.vs_layers import model, recover_detail, to_16bit",
+            lines = ["import vapoursynth as vs",
+                     "from amberkit.core.vs_layers import ffmpeg_frames, model, recover_detail, to_16bit",
                      "core = vs.core", *opening, "source = clip"]
             if with_layers:
                 lines += [*layers, *display, "result = clip"]
@@ -663,38 +667,6 @@ class Session:
             self._frames.limit = int(self.settings().get("preview.cache_mb") or 1024) * 1024 * 1024
             self._frames.put(key, rendered)
         return rendered
-
-    def _preview_cut(self, src: project.SourceFile, start: int, count: int) -> Path:
-        """Frames ``start`` to ``start + count`` of a file, cut out losslessly with FFmpeg, which jumps straight
-        there. The last few cuts are kept, so stepping through them costs nothing."""
-        folder = paths.cache_dir() / "preview" / "cuts"
-        folder.mkdir(parents=True, exist_ok=True)
-        stat = src.path.stat()
-        key = (str(src.path), stat.st_size, stat.st_mtime, start)
-        known = self._snippets.get(key)
-        if known is not None and known.is_file():
-            return known
-        info = src.info
-        assert info is not None
-        fps = info.fps or 24
-        digest = hashlib.sha256(repr(key).encode()).hexdigest()[:16]
-        target = folder / f"cut-{digest}.mkv"
-        partial = target.with_name(target.stem + ".partial.mkv")
-        at = info.video_start + start / fps
-        result = tools.run([self.tool("ffmpeg"), "-v", "error", "-nostdin", "-y", "-ss", f"{float(at):.6f}",
-                            "-i", src.path, "-map", f"0:{info.video_index}", "-frames:v", str(count),
-                            "-c:v", "ffv1", "-an", "-sn", "-f", "matroska", partial], timeout=60)
-        if result.returncode != 0 or not partial.is_file():
-            raise SessionError(f"Could not read frames from {src.path.name}: "
-                               f"{result.stderr.strip().splitlines()[-1] if result.stderr.strip() else 'FFmpeg failed'}")
-        partial.replace(target)
-        self._snippets[key] = target
-        while len(self._snippets) > 6:
-            old = self._snippets.pop(next(iter(self._snippets)))
-            old.unlink(missing_ok=True)
-            for idx in old.parent.glob(old.name + "*.bsindex"):
-                idx.unlink(missing_ok=True)
-        return target
 
     # ------------------------------------------------------------ project
 

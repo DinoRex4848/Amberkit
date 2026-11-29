@@ -184,6 +184,8 @@ VS_FORMATS = {"yuv420p": "YUV420P8", "yuvj420p": "YUV420P8", "nv12": "YUV420P8",
 def vs_format(pix_fmt: str) -> str:
     if pix_fmt in VS_FORMATS:
         return VS_FORMATS[pix_fmt]
+    if pix_fmt.startswith(("gbr", "rgb", "bgr")):  # packed or with alpha (bgr0, rgba, rgb48le …)
+        return "RGB48" if any(n in pix_fmt for n in ("48", "64", "16")) else "RGB24"
     return "YUV420P10" if "10" in pix_fmt else "YUV420P8"
 
 
