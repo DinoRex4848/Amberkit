@@ -2,8 +2,9 @@
 
 Every output carries a small **fingerprint** in two tags:
 
-* ``AMBERKIT_VIDEO``: a hash of everything that makes its picture: the source file itself (its size and
-  samples of its content, so another episode of the same length is never taken for it), the active video
+* ``AMBERKIT_VIDEO``: a hash of everything that makes its picture: the source's video itself (samples of
+  its packets, so another episode of the same length is never taken for it, while a metadata edit of the
+  source changes nothing), the active video
   layers and their settings (a model by its file, so new weights under the same name count as a change), the
   encoder's arguments, the model precision and the trim.
 * ``AMBERKIT_TRACKS``: a hash of which of the source's tracks it carries, in what order, and its container.
@@ -26,6 +27,8 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import os
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +37,7 @@ from .probe import MediaInfo, language_code
 TAG_VIDEO = "AMBERKIT_VIDEO"
 TAG_TRACKS = "AMBERKIT_TRACKS"
 #: Raised when what goes into a fingerprint changes meaning, so older outputs are not taken for new ones.
-VERSION = 2
+VERSION = 3
 
 DONE, RENAME, NAMES, REUSE, FULL = "done", "rename", "names", "reuse", "full"
 
@@ -52,41 +55,50 @@ def _layer_key(layer: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-#: How much of the source is read for its identity: this much from its start, middle and end.
-SAMPLE = 1 << 20
-
-
-def source_key(path: Path) -> str:
-    """The source file's identity for the fingerprint: its size and a hash of three samples of its content.
-    Quick for any size of file, and different for two episodes even of the same length. "" when it cannot
-    be read."""
+def source_key(path: Path, ffmpeg: Path | None = None, duration: float = 0.0) -> str:
+    """The source's identity for the fingerprint: a hash of its video itself (two stretches of its packets,
+    at the start and the middle), so another episode of the same length, or another release, is never taken
+    for it, while editing its names or flags (in place, with MKVToolNix) changes nothing. Quick for any size
+    of file. "" when it cannot be read."""
     try:
         st = path.stat()
     except OSError:
         return ""
-    return _source_key(str(path), st.st_size, st.st_mtime_ns)
-
-
-@functools.lru_cache(maxsize=512)
-def _source_key(path: str, size: int, _mtime: int) -> str:
-    h = hashlib.sha256(str(size).encode("ascii"))
-    try:
-        with open(path, "rb") as f:
-            for at in sorted({0, max(0, size // 2 - SAMPLE // 2), max(0, size - SAMPLE)}):
-                f.seek(at)
-                h.update(f.read(SAMPLE))
-    except OSError:
+    if ffmpeg is None:
         return ""
+    return _source_key(str(path), st.st_size, st.st_mtime_ns, str(ffmpeg), round(duration, 1))
+
+
+@functools.lru_cache(maxsize=2048)
+def _source_key(path: str, _size: int, _mtime: int, ffmpeg: str, duration: float) -> str:
+    from . import tools
+
+    h = hashlib.sha256()
+    for at in (0.0, duration / 2) if duration > 4 else (0.0,):
+        try:
+            done = tools.run([ffmpeg, "-v", "error", "-nostdin", "-ss", f"{at:.3f}", "-i", path, "-map", "0:v:0",
+                              "-c", "copy", "-frames:v", "24", "-f", "streamhash", "-hash", "sha256", "-"], timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+        if done.returncode != 0 or "=" not in done.stdout:
+            return ""
+        h.update(done.stdout.encode("utf-8"))
     return h.hexdigest()[:20]
 
 
 def model_key(path: Path) -> str:
-    """A model file's identity: new weights under the same name are another picture."""
+    """A model file's identity: its size and a hash of its start and end, so new weights under the same name
+    are another picture, while copying or restoring the models folder (new file times) is not."""
     try:
-        st = path.stat()
+        size = path.stat().st_size
+        h = hashlib.sha256(str(size).encode("ascii"))
+        with open(path, "rb") as f:
+            h.update(f.read(1 << 20))
+            f.seek(max(0, size - (1 << 20)))
+            h.update(f.read(1 << 20))
     except OSError:
         return ""
-    return f"{path.name}:{st.st_size}:{st.st_mtime_ns}"
+    return h.hexdigest()[:20]
 
 
 def fingerprint(info: MediaInfo, layers: list[dict[str, Any]], video_args: list[str], precision: str,
@@ -157,11 +169,41 @@ def classify(fp: dict[str, str], wanted: dict[str, Any], existing: MediaInfo, sa
         return FULL, "it was not made by Amberkit (or before outputs carried a fingerprint)"
     if video != fp.get("video"):
         return FULL, "its picture was made with other settings"
-    if existing.tags.get(TAG_TRACKS, "") != fp.get("tracks"):
+    if existing.tags.get(TAG_TRACKS, "") != fp.get("tracks") or \
+            len(existing.tracks) != len(wanted.get("tracks", [])):  # (a track taken out by another program)
         return REUSE, "only its tracks change: the video is taken from it"
     if not same_meta(actual(existing), wanted):
         return NAMES, "only names or flags change"
     return (DONE, "it is up to date") if same_path else (RENAME, "it only needs its new file name")
+
+
+#: Lightest first: of two outputs made before, the one needing less work is kept.
+RANK = {DONE: 0, RENAME: 1, NAMES: 2, REUSE: 3, FULL: 4}
+
+
+def decide(fp: dict[str, str], wanted: dict[str, Any], existing: MediaInfo, old: Path, target: Path, *,
+           remux: bool, can_edit: bool) -> tuple[str, str, Path]:
+    """What to do with ``old``, an output made before, for a job that writes ``target``: (route, why, where
+    the result goes). When ``target`` is another file (an output kept beside it with "Keep both", or a name
+    another episode has), the kept output stays where it is rather than replace it. ``remux``: the job
+    copies the video anyway; ``can_edit``: MKVToolNix can edit ``old`` in place."""
+    same = same_place(old, target)
+    taken = not same and target.exists() and not _same_file(old, target)
+    route, why = classify(fp, wanted, existing, same or taken)
+    if taken and route == DONE:
+        why = f"it is up to date as {old.name} ({target.name} is another file, so it keeps its own name)"
+    if route == NAMES and not can_edit:
+        route, why = REUSE, "only names or flags change: a remux keeps the picture"
+    if route == REUSE and remux:
+        why = "only its tracks change: the source is remuxed again (its video is copied either way)"
+    return route, why, old if taken else target
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
 
 
 def same_place(a: Path, b: Path) -> bool:

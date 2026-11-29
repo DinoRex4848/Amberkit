@@ -139,7 +139,16 @@ def move_file(old: Path, new: Path) -> None:
         except OSError as exc:
             if exc.errno != errno.EXDEV:
                 raise
-            shutil.move(str(old), str(new))  # another disk: copied, then the old one removed
+            # Another disk: copied beside the new name as .moving, renamed into place once complete, and
+            # only then is the old one removed, so a full disk or unplugged drive never leaves half a file.
+            moving = new.with_name(new.name + ".moving")
+            try:
+                shutil.copy2(old, moving)
+                os.replace(moving, new)
+            except OSError:
+                moving.unlink(missing_ok=True)
+                raise
+            old.unlink()
     except OSError as exc:
         raise RuntimeError(f"{old.name} could not be moved to {new.parent}: {exc.strerror or exc}. Is the "
                            "file open in another program, or the folder read-only?") from None
@@ -578,25 +587,19 @@ class Queue:
             existing = probe(old, ctx.ffprobe)
         except ProbeError:
             return False
-        same = outputs.same_place(old, plan.output)
-        route, why = outputs.classify(plan.fingerprint, plan.expected, existing, same)
-        if route == outputs.NAMES and (plan.output.suffix.lower() != ".mkv" or ctx.mkvpropedit is None):
-            route = outputs.REUSE  # names cannot be edited in place: remux it, keeping the video
+        route, why, final = outputs.decide(plan.fingerprint, plan.expected, existing, old, plan.output,
+                                           remux=plan.route == pipeline.ROUTE_REMUX,
+                                           can_edit=ctx.mkvpropedit is not None and old.suffix.lower() == ".mkv")
+        same = outputs.same_place(old, final)
         if route == outputs.FULL:
-            if same and job.existing == "skip":
+            if outputs.same_place(old, plan.output) and job.existing == "skip":
                 raise RuntimeError(f"{old.name} changed since Start was pressed and can no longer be kept, and "
                                    "outputs that exist are being skipped. Start the file again to choose.")
             self.log(f"{job.name}: the earlier output cannot be kept ({why}); making it again.")
             return False
-        final = plan.output
-        # (On Windows a new name differing only in case "exists": it is this very file.)
-        if not same and final.exists() and not _same_file(old, final):
-            if job.existing != "rename":
-                raise RuntimeError(f"{final.name} already exists, so {old.name} was not renamed to it.")
-            final = free_name(final)
         if route == outputs.DONE:
             job.route = "Up to date"
-            self._finished(job, ctx, old, "already up to date: nothing to do.")
+            self._finished(job, ctx, old, f"nothing to do: {why}.")
             return True
         if route == outputs.RENAME:
             job.route = "Rename"
@@ -608,6 +611,9 @@ class Queue:
             job.detail = "Updating names"
             self.changed()
             args = outputs.propedit_args(old, plan.expected, existing)
+            if len(args) == 1:
+                raise RuntimeError(f"{old.name} could not be matched track for track with what is asked for. Use "
+                                   "Run again to make it afresh.")
             self.log(f"{job.name}: updating names in place: mkvpropedit {' '.join(args[1:])}")
             done = tools.run([ctx.mkvpropedit, *args], timeout=300)
             if done.returncode not in (0, 1):  # 1: done, with warnings
@@ -647,13 +653,14 @@ class Queue:
             return True
         if problem:
             raise RuntimeError(f"The output did not pass its check: {problem}. It was kept as {kept.partial.name}.")
-        final.parent.mkdir(parents=True, exist_ok=True)
         # The old name may be the new one in another case (Windows): then it is this file, not one to remove.
         alias = _same_file(old, final)
-        os.replace(kept.partial, final)
+        move_file(kept.partial, final)
         if not same and not alias:
             remove_file(old)
-        self._finished(job, ctx, final, f"finished. The picture was kept from the earlier output; saved as {final.name}.")
+        said = (f"finished. The source was remuxed again and replaces {old.name}; saved as {final.name}."
+                if kept is plan else f"finished. The picture was kept from the earlier output; saved as {final.name}.")
+        self._finished(job, ctx, final, said)
         return True
 
     def _verify(self, path: Path, source: MediaInfo, ffprobe: Path, size: tuple[int, int] | None = None,

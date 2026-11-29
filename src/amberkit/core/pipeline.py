@@ -595,7 +595,7 @@ def plan_job(
                 model_files[str(layer["model"])] = ""
     plan.fingerprint = outputs.fingerprint(info, layers, video_args, precision if layers else "",
                                            [first, last] if seek else None, arrangement, drop, container,
-                                           outputs.source_key(source), model_files)
+                                           outputs.source_key(source, ffmpeg, info.duration), model_files)
     plan.expected = outputs.expected(info, arrangement, drop, title, container)
     if container == "mp4" and any(t.get("name") for t in outputs.expected(info, arrangement, drop, title)["tracks"]):
         problems.append(Problem("warn", "MP4 cannot store track names, so the outputs' tracks have none. MKV keeps "

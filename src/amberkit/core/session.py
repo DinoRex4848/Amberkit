@@ -962,23 +962,27 @@ class Session:
         quote = subprocess.list2cmdline if sys.platform == "win32" else shlex.join
         route, script, commands = plan.route, plan.script, plan.commands_text("job.vpy")
         if plan.route == pipeline.ROUTE_IN_PLACE and src.info is not None:
-            commands = quote(["mkvpropedit", *outputs.propedit_args(src.path, plan.expected, src.info)])
+            args = outputs.propedit_args(src.path, plan.expected, src.info)
+            commands = quote(["mkvpropedit", *args]) if len(args) > 1 else \
+                f"# {src.path.name} already has these names and flags: nothing to run."
         else:
             # An output made before whose picture is kept: what the job will do with it instead.
             earlier = self._earlier(src, plan)
             if earlier and earlier[0] != outputs.FULL:
-                kind, why, old = earlier
+                kind, why, old, final = earlier
                 script = ""
                 if kind == outputs.DONE:
                     route, commands = "Up to date", f"# {old.name} is up to date: nothing to run."
                 elif kind == outputs.RENAME:
-                    route, commands = "Rename", f"# Rename {old} to {plan.output}: nothing else changes."
+                    route, commands = "Rename", f"# Rename {old} to {final}: nothing else changes."
                 elif kind == outputs.NAMES:
                     existing = probe.probe(old, self.tool("ffprobe"))
                     route = "Names updated in place"
                     commands = quote(["mkvpropedit", *outputs.propedit_args(old, plan.expected, existing)])
-                    if old.resolve() != plan.output.resolve():
-                        commands += f"\n# then rename it to {plan.output.name}"
+                    if not outputs.same_place(old, final):
+                        commands += f"\n# then rename it to {final.name}"
+                elif plan.route == pipeline.ROUTE_REMUX:
+                    route, commands = plan.route, plan.commands_text()
                 else:
                     ctx = self.context()
                     kept = pipeline.plan_job(src.path, src.info, recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
@@ -1023,21 +1027,29 @@ class Session:
         return self.start(batches=[{"sources": [src.id], "recipe": job.recipe, "names": names}],
                           existing="overwrite" if job.state == "done" else job.existing, force=True)
 
-    def _earlier(self, src: project.SourceFile, plan: pipeline.Plan) -> tuple[str, str, Path] | None:
-        """An output made before for this file (where this job writes, or the file's last output under the
-        name it had), and what can be kept of it (see core/outputs.py): (route, why, its path)."""
-        # The file's own last output first: whatever sits where this job writes may be another file's.
-        old = self._last_output(src) or (plan.output if plan.output.is_file() else None)
-        if old is None or not old.is_file():
-            return None
-        try:
-            existing = probe.probe(old, self.tool("ffprobe"))
-        except (probe.ProbeError, tools.ToolError, subprocess.TimeoutExpired):
-            return None
-        route, why = outputs.classify(plan.fingerprint, plan.expected, existing, outputs.same_place(old, plan.output))
-        if route == outputs.NAMES and (plan.output.suffix.lower() != ".mkv" or self.mkvpropedit() is None):
-            route, why = outputs.REUSE, "only names or flags change: a remux keeps the picture"
-        return route, why, old
+    def _earlier(self, src: project.SourceFile, plan: pipeline.Plan) -> tuple[str, str, Path, Path] | None:
+        """An output made before for this file, and what can be kept of it (see core/outputs.py): (route,
+        why, its path, where the result goes). Both the file's own last output and whatever is where this
+        job writes are looked at, and the one needing less work is kept: the last output may be stale (the
+        picture changed since), and the place this job writes may hold another file's output."""
+        last = self._last_output(src)
+        here = plan.output if plan.output.is_file() else None
+        candidates = [p for p in (last, here) if p is not None]
+        if last is not None and here is not None and outputs.same_place(last, here):
+            candidates = [last]
+        edit = self.mkvpropedit() is not None
+        best = None
+        for old in candidates:
+            try:
+                existing = probe.probe(old, self.tool("ffprobe"))
+            except (probe.ProbeError, tools.ToolError, subprocess.TimeoutExpired):
+                continue
+            route, why, final = outputs.decide(plan.fingerprint, plan.expected, existing, old, plan.output,
+                                               remux=plan.route == pipeline.ROUTE_REMUX,
+                                               can_edit=edit and old.suffix.lower() == ".mkv")
+            if best is None or outputs.RANK[route] < outputs.RANK[best[0]]:
+                best = (route, why, old, final)
+        return best
 
     def _last_output(self, src: project.SourceFile) -> Path | None:
         if not src.last_output:
@@ -1130,7 +1142,8 @@ class Session:
             if earlier and earlier[0] == outputs.DONE:
                 skip(f"Nothing changed: its output {earlier[2].name} is already up to date.")
                 continue
-            reuse = {"from": str(earlier[2]), "route": earlier[0]} if earlier and earlier[0] != outputs.FULL else None
+            reuse = ({"from": str(earlier[2]), "route": earlier[0], "to": str(earlier[3])}
+                     if earlier and earlier[0] != outputs.FULL else None)
             if reuse is None and plan.route != pipeline.ROUTE_IN_PLACE and plan.output.exists() and existing == "skip":
                 skip(f"Its output {plan.output.name} already exists, and existing outputs are skipped.")
                 continue

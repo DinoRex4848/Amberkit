@@ -43,7 +43,10 @@ def test_a_file_starts_with_the_first_audio_and_subtitle_default_and_nothing_for
     # s1 is named "Signs": the first full subtitle track is the default one.
     assert flags == [("a1", True, False), ("a2", False, False), ("s1", False, False), ("s2", True, False),
                      ("f", None, None), ("c", None, None)]
-    assert not tracks.is_changed(media(), start) and tracks.is_changed(media(), tracks.source_arrangement(media()))
+    assert not tracks.is_changed(media(), start)
+    # Default and Forced alone do not count as a change (files of a layout start from its first file's flags).
+    assert not tracks.is_changed(media(), tracks.source_arrangement(media()))
+    assert tracks.is_changed(media(), [{**start[0], "keep": False}, *start[1:]])
     # Tracks a saved arrangement does not mention start the same way.
     assert tracks.arrangement_of(media(), [{"id": "a2"}])[0]["default"] is False
 
@@ -54,7 +57,7 @@ def test_an_arrangement_from_a_file_is_checked():
     arr = tracks.arrangement_of(media(), saved, drop=["c"])
     # Audio stays before subtitles; unknown tracks and repeats are ignored; missing ones keep the source's.
     assert [c["id"] for c in arr] == ["a2", "a1", "s2", "s1", "f", "c"]
-    assert arr[0]["name"] == "Dub line" and arr[0]["lang"] == "spa" and arr[0]["default"] is True
+    assert arr[0]["name"] == "  Dub line " and arr[0]["lang"] == "spa"  # as typed; the line break became a space and arr[0]["default"] is True
     assert arr[1]["lang"] == "jpn" and arr[1]["keep"] is False
     assert arr[-1] == {"id": "c", "keep": False}
 

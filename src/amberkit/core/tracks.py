@@ -255,7 +255,9 @@ def arrangement_of(info: MediaInfo, saved: Any = None, drop: Any = (), rules: Ru
             choice["keep"] = item["keep"]
         if "name" in choice:  # audio and subtitles: fonts and chapters are only kept or not
             if isinstance(item.get("name"), str):
-                choice["name"] = " ".join(item["name"].split())[:200]
+                # As typed, spaces and all (a source's own "Japanese  Stereo " stays as it is); only line
+                # breaks, which a track name cannot hold, become spaces.
+                choice["name"] = re.sub(r"[\r\n\t]+", " ", item["name"])[:200]
             if isinstance(item.get("lang"), str) and _CODE.match(item["lang"].strip().lower()):
                 choice["lang"] = item["lang"].strip().lower()
             for flag in ("default", "forced"):
@@ -278,8 +280,12 @@ def dropped(arrangement: list[dict[str, Any]]) -> frozenset[str]:
 
 
 def is_changed(info: MediaInfo, arrangement: list[dict[str, Any]], rules: Rules | None = None) -> bool:
-    """Whether the arrangement differs from where the file starts (``default_arrangement``)."""
-    return arrangement != default_arrangement(info, rules)
+    """Whether the arrangement leaves out, moves, renames or relabels a track compared with where the file
+    starts (``default_arrangement``). Default and Forced are not compared: files of one layout start from its
+    first file's flags, which can differ a little from a file's own (signs told apart by line counts)."""
+    def plain(arr: list[dict[str, Any]]) -> list[tuple]:
+        return [(c["id"], c.get("keep", True), c.get("name"), c.get("lang")) for c in arr]
+    return plain(arrangement) != plain(default_arrangement(info, rules))
 
 
 def same_language(a: str, b: str) -> bool:

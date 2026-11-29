@@ -278,7 +278,8 @@ def apply_state(project: Project, state: dict[str, Any], normalize: Any) -> None
         # Only a relative path, as Amberkit writes it: never absolute or rooted (a folder beside the project's,
         # "../Done/E01.mkv", is fine). Whatever it names is only renamed or replaced if its fingerprint says
         # it was made from this very file.
-        ok = isinstance(out, str) and bool(out) and not out.startswith(("/", "\\")) and ":" not in out
+        ok = isinstance(out, str) and bool(out) and not out.startswith(("/", "\\")) \
+            and not re.match(r"^[A-Za-z]:", out)
         src.last_output = out if ok else ""
 
 

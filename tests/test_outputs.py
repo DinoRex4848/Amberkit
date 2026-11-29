@@ -76,12 +76,39 @@ def test_editing_names_in_place_sets_only_what_differs():
     assert outputs.propedit_args(Path("/o/E01.mkv"), same.expected, media()) == ["/o/E01.mkv"]
 
 
-def test_the_fingerprint_knows_the_source_file(tmp_path):
+@needs_ffmpeg
+def test_the_fingerprint_knows_the_source_video(tmp_path):
+    """Two episodes of the same length differ; a metadata edit of a source (in place) changes nothing."""
+    ffmpeg = Path(shutil.which("ffmpeg"))
     a, b = tmp_path / "E01.mkv", tmp_path / "E02.mkv"
-    a.write_bytes(b"first episode" * 1000)
-    b.write_bytes(b"other episode" * 1000)  # the same size: only the content differs
-    assert outputs.source_key(a) and outputs.source_key(a) != outputs.source_key(b)
-    assert outputs.source_key(tmp_path / "gone.mkv") == ""
+    for path, pattern in ((a, "testsrc"), (b, "smptebars")):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"{pattern}=size=160x120:rate=12:duration=6",
+                        "-c:v", "ffv1", "-metadata", "title=Before", str(path)], check=True)
+    key = outputs.source_key(a, ffmpeg, 6.0)
+    assert key and key != outputs.source_key(b, ffmpeg, 6.0)
+    assert outputs.source_key(tmp_path / "gone.mkv", ffmpeg, 6.0) == ""
+    if shutil.which("mkvpropedit"):
+        subprocess.run(["mkvpropedit", str(a), "--edit", "info", "--set", "title=" + "A much longer title " * 20],
+                       check=True, capture_output=True)
+        assert outputs.source_key(a, ffmpeg, 6.0) == key
+
+
+def test_a_kept_output_stays_put_when_its_new_name_is_another_file(tmp_path):
+    """An output kept beside another with Keep both (E01 (2).mkv) is up to date where it is: it is not
+    renamed onto E01.mkv, which is another file."""
+    p = plan()
+    old, target = tmp_path / "E01 (2).mkv", tmp_path / "E01.mkv"
+    old.write_bytes(b"new")
+    target.write_bytes(b"older picture")
+    made = media(tags={outputs.TAG_VIDEO: p.fingerprint["video"], outputs.TAG_TRACKS: p.fingerprint["tracks"]})
+    route, why, final = outputs.decide(p.fingerprint, p.expected, made, old, target, remux=False, can_edit=True)
+    assert route == outputs.DONE and final == old and "keeps its own name" in why
+    titled = plan(title="Another")
+    route, _, final = outputs.decide(titled.fingerprint, titled.expected, made, old, target, remux=False, can_edit=True)
+    assert route == outputs.NAMES and final == old  # edited where it is
+    route, _, final = outputs.decide(p.fingerprint, p.expected, made, old, tmp_path / "Free.mkv", remux=False,
+                                     can_edit=True)
+    assert route == outputs.RENAME and final == tmp_path / "Free.mkv"
 
 
 @needs_ffmpeg

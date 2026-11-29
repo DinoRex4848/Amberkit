@@ -294,6 +294,7 @@ export function App() {
           if (!p) return p;
           const same = (a: TrackChoice[] | undefined, b: TrackChoice[] | undefined) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
           const old = new Map(p.layouts.map((l) => [l.id, l.start]));
+          const layoutOf = new Map(p.sources.map((s) => [s.id, s.layout]));
           const fresh = new Map<string, TrackChoice[]>();
           const sources = p.sources.map((s) => {
             const start = r.sources[s.id];
@@ -301,6 +302,20 @@ export function App() {
             if (!fresh.has(s.layout)) fresh.set(s.layout, start);
             return same(s.tracks, old.get(s.layout)) ? { ...s, tracks: start } : s;
           });
+          // Not an edit of yours, so not a step to undo: the change is taken into the undo history too, so
+          // undoing something else later never brings the old starting arrangement back.
+          const h = history.current;
+          const remap = (snap: string) => {
+            const state = JSON.parse(snap) as { files?: Record<string, { tracks: TrackChoice[] }> };
+            for (const [sid, f] of Object.entries(state.files ?? {})) {
+              const layout = layoutOf.get(sid);
+              if (layout && r.sources[sid] && same(f.tracks, old.get(layout))) f.tracks = r.sources[sid];
+            }
+            return JSON.stringify(state);
+          };
+          h.past = h.past.map(remap);
+          h.future = h.future.map(remap);
+          h.applying = true;
           return { ...p, sources, layouts: p.layouts.map((l) => ({ ...l, start: fresh.get(l.id) ?? l.start })) };
         });
       })
