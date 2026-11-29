@@ -83,7 +83,7 @@ Anything else is kept as typed. Some examples, for three selected files:
 
 **List** takes a pasted list instead, one line per episode: the first line goes to the first episode, and so on. Handy for a list of episode titles copied from a website. Lines left over are ignored, and episodes with no line keep theirs.
 
-**Look up titles** fetches the episodes' titles from TVMaze or TMDB (turn one on in Settings > Tracks & names first; until then it says so). It fills the titles (and, with names and titles linked, the names too):
+**Look up titles…** in an Episodes header (also a tab of the rename bar) fetches the episodes' titles from TVMaze or TMDB (turn one on in Settings > Tracks & names first; until then the button says so). It fills the titles (and, with names and titles linked, the names too):
 
 1. Type the show's name (it starts with a guess from the first file's title or name) and press Enter or **Search**.
 2. Pick the show from the list, with its first year to tell remakes apart.

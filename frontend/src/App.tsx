@@ -1139,6 +1139,7 @@ export function App() {
             runtime={runtime}
             onJob={jobAction}
             showCommands={values["advanced.show_commands"] === true}
+            titleService={String(values["tracks.title_service"] ?? "none")}
             selection={selection}
             onSelection={setSelection}
             onTick={tick}

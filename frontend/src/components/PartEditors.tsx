@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FakeCaret } from "./FakeCaret";
-import { ChevronDown, ChevronUp, CircleAlert, FolderOpen, GripVertical, Info, Link2, ListOrdered, RotateCcw, Unlink2 } from "lucide-react";
+import { ChevronDown, ChevronUp, CircleAlert, FolderOpen, GripVertical, Info, Link2, ListOrdered, RotateCcw, Search, Unlink2 } from "lucide-react";
 import { cleanName, mirrorEdit, stem } from "../lib/names";
 import { episodeOf, expand, showGuess } from "../lib/rename";
 import { api } from "../lib/api";
@@ -59,7 +59,10 @@ export function TracksEditor({
   ext = "mkv",
   off,
   languages = [],
+  titleService = "none",
 }: {
+  /** The title lookup service chosen in Settings ("none" until one is). */
+  titleService?: string;
   project: Project;
   group: string;
   /** A layout's new arrangement, for every file of that layout in this group. */
@@ -73,6 +76,7 @@ export function TracksEditor({
   /** Which of this part's choices the recipe does not use: the part, or one of its cards, is switched off. */
   off?: { tracks: boolean; names: boolean; part: boolean };
 }) {
+  const { push } = useNotify();
   // Layout ids (L1, L2…) are reused by every folder, so the links are kept per folder.
   const linkKey = project.path || project.name;
   const [linked, setLinked] = useState(() => new Set(linkedLayouts.get(linkKey)));
@@ -498,6 +502,28 @@ export function TracksEditor({
                     onClick={() => setRename(rename?.layout === layout.id ? null : { layout: layout.id, ...lastRename.current })}
                   >
                     <ListOrdered size={13} /> Rename…
+                  </button>
+                  <button
+                    className={rename?.layout === layout.id && rename.mode === "lookup" ? "btn small on" : "btn small"}
+                    title={
+                      titleService === "none"
+                        ? "Fetch episode titles from TVMaze or TMDB. Turn title lookup on in Settings > Tracks & names first."
+                        : `Fetch the episodes' titles from ${titleService === "tmdb" ? "TMDB" : "TVMaze"}`
+                    }
+                    onClick={() => {
+                      if (titleService === "none") {
+                        push("info", "Title lookup is off", "Choose TVMaze or TMDB in Settings > Tracks & names to fetch episode titles. Nothing is sent anywhere until you do.");
+                        return;
+                      }
+                      if (rename?.layout === layout.id && rename.mode === "lookup") return setRename(null);
+                      const first = layout.files[0];
+                      const lookup = lastRename.current.lookup.query
+                        ? lastRename.current.lookup
+                        : { ...LOOKUP_START, query: first ? showGuess({ name: first.name, title: first.title ?? "" }) : "", season: episodeOf(first?.name ?? "").season ?? 1 };
+                      setRename({ layout: layout.id, ...lastRename.current, mode: "lookup", lookup });
+                    }}
+                  >
+                    <Search size={13} /> Look up titles…
                   </button>
                   <button
                     className={linked.has(layout.id) ? "btn small on" : "btn small"}

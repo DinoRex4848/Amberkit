@@ -35,6 +35,7 @@ export function WorkView({
   onTick,
   encoders,
   languages,
+  titleService = "none",
   showEncodeRules,
   onEncodeRulesSeen,
   recipes,
@@ -72,6 +73,8 @@ export function WorkView({
   encoders: Encoder[];
   /** Track languages for Tracks & names. */
   languages: { code: string; name: string }[];
+  /** Settings > Tracks & names > Title lookup service: "none", "tvmaze" or "tmdb". */
+  titleService?: string;
   showEncodeRules: boolean;
   onEncodeRulesSeen: () => void;
   recipes: RecipeEntry[];
@@ -255,6 +258,7 @@ export function WorkView({
           }))
         }
         languages={languages}
+        titleService={titleService}
       />
     );
   else if (sel.part === "output")
