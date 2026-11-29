@@ -75,3 +75,4 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] **Models folder** and **Engines folder** buttons in Library open Explorer at the right place.
 - [ ] Tracks & names: rename a track with non-English characters (Japanese, accents) and give it another language, then remux: the output's track menu in a player shows the name and language, and the default and forced flags hold.
 - [ ] Rename episodes with a pattern containing characters Windows does not allow in file names (`:`, `?`): they are left out of the output names.
+- [ ] Title lookup with TVMaze and with a TMDB key: titles arrive, with Japanese or accented titles intact. Saving the TMDB key writes `keys.toml` beside `settings.toml` (Windows gets no owner-only mode here; check the key is not in the settings file), and Forget removes it.

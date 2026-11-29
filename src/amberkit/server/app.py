@@ -239,6 +239,22 @@ def create_app(
     def remove_sources(sources: list[str] = Body(..., embed=True)) -> dict:
         return session.remove_sources(sources)
 
+    @app.post("/api/titles/search")
+    def title_search(query: str = Body(..., embed=True)) -> dict:
+        return plain(session.title_search, query)
+
+    @app.post("/api/titles/episodes")
+    def title_episodes(show: str = Body(..., embed=True), seasons: list[int] = Body([], embed=True)) -> dict:
+        return plain(session.title_episodes, show, seasons)
+
+    @app.get("/api/titles/key")
+    def title_key_state() -> dict:
+        return session.title_key()
+
+    @app.post("/api/titles/key")
+    def title_key_set(key: str = Body(..., embed=True)) -> dict:
+        return plain(session.title_key, key)
+
     @app.get("/api/project/starts")
     def track_starts() -> dict:
         """Where each layout's files start in Tracks & names under the current settings (after a change to

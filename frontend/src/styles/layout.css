@@ -1243,3 +1243,17 @@
 .track-table tr.track-section .eyebrow {
   display: block;
 }
+
+/* A service key in Settings: a hidden box, Save and Forget. */
+.key-field {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.key-field .input {
+  width: 220px;
+}
+.help.danger {
+  color: var(--danger);
+}

@@ -444,3 +444,17 @@ export interface CommandPreview {
   output: string;
   problems: { level: "error" | "warn"; message: string }[];
 }
+
+/** A show found by title lookup (TVMaze or TMDB). */
+export interface TitleShow {
+  id: string;
+  name: string;
+  year: string;
+}
+
+/** One episode's title from title lookup. */
+export interface TitleEpisode {
+  season: number;
+  episode: number;
+  title: string;
+}

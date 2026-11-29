@@ -79,3 +79,22 @@ export function expand(pattern: string, file: RenameFile, index: number, start =
 export function varies(pattern: string): boolean {
   return /(^|[^\\])#/.test(pattern) || /\{(name|title|season|episode)(:\d+)?\}/.test(pattern);
 }
+
+/** A show's name guessed from a file, for looking up its episode titles: the part of its title (or else
+ *  its file name) before the episode number, with dots and underscores read as spaces. */
+export function showGuess(file: RenameFile): string {
+  const clean = (t: string) =>
+    t
+      .replace(/\[[^\]]*\]|\([^)]*\)/g, " ")
+      .replace(/[._]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/[\s\-–—:|]+$/, "");
+  for (const text of [file.title, file.name.replace(/\.[^.]+$/, "")]) {
+    if (!text) continue;
+    const m = text.match(/^(.*?)(?:\bs\d{1,3}[ ._-]*e\d{1,4}|\b\d{1,2}x\d{1,4}\b|\s-\s\d{1,4}\b|\bep?\s?\d{1,4}\b)/i);
+    const guess = clean(m ? m[1] : "");
+    if (guess) return guess;
+  }
+  return clean(file.title || file.name.replace(/\.[^.]+$/, ""));
+}

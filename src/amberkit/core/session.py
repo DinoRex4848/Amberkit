@@ -14,7 +14,7 @@ import hashlib
 import subprocess
 import sys
 
-from . import convert, engines, filters, models, paths, pipeline, probe, profiles, project, recipes, tools, tracks
+from . import convert, engines, filters, models, paths, pipeline, probe, profiles, project, recipes, titles, tools, tracks
 from .models import Model
 from .indexer import Indexer
 from .preview import FrameCache, PreviewBusy, PreviewError, PreviewWorker, script_key
@@ -459,6 +459,34 @@ class Session:
     def import_profile(self, path: Path) -> dict[str, Any]:
         item = profiles.import_file(path)
         return {"imported": item.name, "profiles": self.profile_list()}
+
+    # ------------------------------------------------------------ episode titles (opt-in)
+
+    def _title_service(self) -> str:
+        service = str(self.settings().get("tracks.title_service") or "none")
+        if service not in titles.SERVICES:
+            raise SessionError("Title lookup is off. Turn it on in Settings > Tracks & names (TVMaze or TMDB).")
+        return service
+
+    def title_search(self, query: str) -> dict[str, Any]:
+        service = self._title_service()
+        try:
+            return {"service": service, "shows": titles.search(service, query, titles.read_key(service))[:20]}
+        except titles.TitleError as exc:
+            raise SessionError(str(exc)) from None
+
+    def title_episodes(self, show: str, seasons: list[int]) -> dict[str, Any]:
+        service = self._title_service()
+        try:
+            return {"episodes": titles.episodes(service, show, seasons, titles.read_key(service))}
+        except titles.TitleError as exc:
+            raise SessionError(str(exc)) from None
+
+    def title_key(self, key: str | None = None) -> dict[str, Any]:
+        """Whether a TMDB key is kept; with ``key``, keep that one ("" forgets it)."""
+        if key is not None:
+            titles.write_key("tmdb", key)
+        return {"set": bool(titles.read_key("tmdb")), "file": str(titles.keys_file())}
 
     def project_dict(self) -> dict[str, Any]:
         out = self.project.to_dict(self.recipe_list(), tracks.rules_from(self.settings()))

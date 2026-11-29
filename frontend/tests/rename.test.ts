@@ -37,3 +37,12 @@ test("a pattern that gives every file the same name is noticed", () => {
   assert.equal(varies("Show ##"), true);
   assert.equal(varies("{name} v2"), true);
 });
+
+import { showGuess } from "../src/lib/rename.ts";
+
+test("a show's name is guessed from the title or the file name", () => {
+  assert.equal(showGuess(file("JJK_S01E01.mkv", "Jujutsu Kaisen - S01E01 - Ryomen Sukuna")), "Jujutsu Kaisen");
+  assert.equal(showGuess(file("Jujutsu.Kaisen.S02E05.1080p.mkv")), "Jujutsu Kaisen");
+  assert.equal(showGuess(file("[Group] Frieren - 07 [1080p].mkv")), "Frieren");
+  assert.equal(showGuess(file("Movie Night.mkv")), "Movie Night");
+});

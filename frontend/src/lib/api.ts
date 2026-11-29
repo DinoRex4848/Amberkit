@@ -1,6 +1,6 @@
 import type {
   ArgProblem, Bootstrap, EncodePart, EncodeSimple, JobDetails, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe,
-  RecipeEntry, RuntimeStatus, StartCheck, Theme, Values, FilterEntry, FilterTest, Layer, CommandPreview, PreviewFrame, PreviewPicture, TrackChoice,
+  RecipeEntry, RuntimeStatus, StartCheck, Theme, Values, FilterEntry, FilterTest, Layer, CommandPreview, PreviewFrame, PreviewPicture, TrackChoice, TitleShow, TitleEpisode,
 } from "./types";
 
 const TOKEN_KEY = "amberkit-token";
@@ -97,6 +97,11 @@ export const api = {
   checkStart: (batches: StartBatch[]) => call<StartCheck>("POST", "/api/queue/check", { batches }),
   start: (batches: StartBatch[], existing: string) =>
     call<{ queued: number; skipped: string[]; queue: QueueItem[] }>("POST", "/api/queue/start", { batches, existing }),
+  titleSearch: (query: string) => call<{ service: string; shows: TitleShow[] }>("POST", "/api/titles/search", { query }),
+  titleEpisodes: (show: string, seasons: number[]) =>
+    call<{ episodes: TitleEpisode[] }>("POST", "/api/titles/episodes", { show, seasons }),
+  titleKey: (key?: string) =>
+    key === undefined ? call<{ set: boolean; file: string }>("GET", "/api/titles/key") : call<{ set: boolean; file: string }>("POST", "/api/titles/key", { key }),
   trackStarts: () => call<{ layouts: { id: string; start: TrackChoice[] }[] }>("GET", "/api/project/starts"),
   removeSources: (sources: string[]) => call<{ removed: string[] }>("POST", "/api/project/remove", { sources }),
   saveProject: (groups: { id: string; kind: string; recipe: Recipe }[], files: Record<string, unknown>, closing = false) =>

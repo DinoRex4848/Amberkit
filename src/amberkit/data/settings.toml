@@ -263,13 +263,16 @@ icon = "languages"
     { value = "tvmaze", label = "TVMaze" },
     { value = "tmdb", label = "TMDB" },
   ]
+  help = "Look up titles in Tracks & names fetches episode titles from this service. Off until you choose one: only the show's name you type there is sent. TVMaze needs nothing more; TMDB needs a free key of your own."
+  wired = true
 
   [[category.setting]]
   key = "title_service_key"
   label = "TMDB key"
   kind = "secret"
   default = ""
-  help = "Stored in your system's credential store, never in the settings file."
+  help = "For TMDB only: a free API key (or read access token) from themoviedb.org, under Settings > API. Kept in a file of its own beside the settings (keys.toml), readable only by you, never in the settings file."
+  wired = true
 
 [[category]]
 id = "preview"

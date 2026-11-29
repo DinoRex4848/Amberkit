@@ -41,6 +41,8 @@ These rules arrange a file's tracks before you touch them. They change nothing y
 | Default subtitle track | **The first one kept** (full dialogue before signs and songs), or **none**, so players start with subtitles off. The first audio track kept is always the default one. |
 | Mark signs and songs subtitles as forced | Subtitles that look like signs and songs only are marked Forced, so they show even with subtitles off. |
 | Track naming style | **Keep the source's names**, or name each track by its language (*Japanese*, *English (Signs & Songs)*), language and channels (*Japanese 2.0*), or language and format (*Japanese · FLAC 2.0*). |
+| Title lookup service | **Off** (as it comes), **TVMaze** or **TMDB**: where *Look up titles* in the rename bar gets episode titles. Nothing is sent anywhere until you choose one, and then only the show's name you type. |
+| TMDB key | TMDB needs a free key of your own: an API key or a read access token from themoviedb.org (your account's Settings > API). Paste it and press Save; it is kept in a file of its own beside the settings (`keys.toml`, readable only by you), never in the settings file, and never shown again. **Forget** removes it. |
 
 **Signs and songs** subtitles are told apart by name (signs, songs or forced in the track's name) or by size: a track with a quarter of the lines of the largest track in its language, or fewer, is taken to be signs and songs only. The line counts come from the statistics most Matroska files carry; without them, only the name counts.
 
@@ -66,7 +68,7 @@ Each file has an **output name** (the finished file's name, without `.mkv`) and 
 | --- | --- |
 | `#`, `##`, `###` … | A number counting up from **Start at**, one per episode, padded with zeros to the run's length: `##` gives 01, 02 … 10, 11; `###` gives 001. |
 | `{name}` | The source's file name, without its extension. |
-| `{title}` | The source's title. |
+| `{title}` | The title typed or looked up for the file, else the source's title. |
 | `{season}`, `{episode}` | The season and episode numbers in the source's file name (`S01E05`, `1x05`, `E05`, ` - 05`), padded to two digits. `{episode:3}` pads to three. Empty when the name has none. |
 | `\#` | A plain `#`. |
 
@@ -80,5 +82,13 @@ Anything else is kept as typed. Some examples, for three selected files:
 | `{name} (Remastered)` | | each source name with " (Remastered)" added |
 
 **List** takes a pasted list instead, one line per episode: the first line goes to the first episode, and so on. Handy for a list of episode titles copied from a website. Lines left over are ignored, and episodes with no line keep theirs.
+
+**Look up titles** fetches the episodes' titles from TVMaze or TMDB (turn one on in Settings > Tracks & names first; until then it says so). It fills the titles (and, with names and titles linked, the names too):
+
+1. Type the show's name (it starts with a guess from the first file's title or name) and press Enter or **Search**.
+2. Pick the show from the list, with its first year to tell remakes apart.
+3. Choose how files are matched to episodes: **by the episode numbers in the names** (the output name typed for a file, else its source name: `S02E05`, `2x05`, ` - 05`; **Season** is used for names without one), or **in list order**, the first file being episode **From episode** of **Season**.
+
+The boxes show each title found in amber; files with no match keep theirs. Enter (or **Rename**) applies. To name the files after the titles too, apply the titles first, then rename names with a pattern such as `Jujutsu Kaisen S02E## - {title}` (`{title}` is the title typed or looked up, else the source's).
 
 Names are made safe for file names (characters Windows does not allow are left out). If two files would get the same name, the bar says so; Start refuses outputs that would overwrite each other.
