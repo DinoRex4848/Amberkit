@@ -103,12 +103,8 @@ export function WorkView({
     .reduce((n, l) => n + l.tracks.filter((t) => !t.keep).length, 0);
   const renamed = groupFiles.filter((s) => s.outName?.trim() || s.outTitle?.trim()).length;
   const trackSummaries = {
-    all: [
-      leftOut ? `${leftOut} left out` : "All kept",
-      ...(renamed ? [`${renamed} renamed`] : []),
-      // A recipe file can switch the halves off separately (see core/recipes.py); say so when one is.
-      ...group.recipe.tracks.items.filter((i) => !i.enabled).map((i) => `${i.title.toLowerCase()} off`),
-    ].join(" · "),
+    t1: leftOut ? `${leftOut} left out` : "All kept",
+    t2: renamed ? `${renamed} renamed` : "Unchanged",
   };
 
   // Edits are functions of the latest recipe, so a slow reply or two quick

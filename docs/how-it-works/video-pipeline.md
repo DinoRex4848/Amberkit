@@ -98,7 +98,7 @@ The output check expects exactly what was kept.
 
 ## Tracks
 
-Every audio track, subtitle, attachment and chapter, and the file's title and tags, are copied across unchanged, except the tracks unticked in Tracks & names, which are left out (each kept track is mapped by its number, `-map 1:a:0`; unticked fonts drop every attachment, unticked chapters write `-map_chapters -1`). For an MKV output, MP4's text subtitles (`mov_text`), which Matroska cannot hold, are converted to SRT, keeping their text and timing. A cover picture is not carried, and Amberkit says so before the job starts. Switching off the recipe's Tracks & names part keeps every track and the source's names. (A recipe file can also switch off its two halves separately, `t1` for tracks and `t2` for names; the recipe card says so when one is off.) Reordering tracks and changing their names arrives with Tracks & names in milestone 4.
+Every audio track, subtitle, attachment and chapter, and the file's title and tags, are copied across unchanged, except the tracks unticked in Tracks & names, which are left out (each kept track is mapped by its number, `-map 1:a:0`; unticked fonts drop every attachment, unticked chapters write `-map_chapters -1`). For an MKV output, MP4's text subtitles (`mov_text`), which Matroska cannot hold, are converted to SRT, keeping their text and timing. A cover picture is not carried, and Amberkit says so before the job starts. Switching off the recipe's Tracks & names part keeps every track and the source's names; switching off only **Audio & subtitles** keeps every track, and only **Episode names** keeps the source's names and titles. Reordering tracks and changing their names arrives with Tracks & names in milestone 4.
 
 ## Cancelling and closing
 

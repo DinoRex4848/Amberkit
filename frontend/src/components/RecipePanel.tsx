@@ -574,20 +574,39 @@ export const RecipePanel = memo(function RecipePanel({
             active={selection.part === "tracks"}
             openTitle="Open tracks and names"
             on={recipe.tracks.enabled}
-            // One switch for the whole part: it also switches on both halves a recipe file can store separately.
-            onToggle={(on) =>
-              onChange((r) => ({ ...r, tracks: { ...r.tracks, enabled: on, items: r.tracks.items.map((x) => ({ ...x, enabled: on })) } }))
-            }
+            onToggle={(on) => onChange((r) => ({ ...r, tracks: { ...r.tracks, enabled: on } }))}
           />
-          <Card
-            selected={selection.part === "tracks"}
-            off={!recipe.tracks.enabled}
-            title="Tracks & names"
-            summary={trackSummaries?.all ?? ""}
+          {/* One box with a row for each half, each with its own switch: both open the same editor. */}
+          <div
+            className={`card card-group${selection.part === "tracks" ? " sel" : ""}`}
+            tabIndex={0}
             onClick={() =>
               onSelect(selection.part === "tracks" || !recipe.tracks.items.length ? PREVIEW : { part: "tracks", id: recipe.tracks.items[0].id })
             }
-          />
+            onKeyDown={(e) => {
+              if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                e.preventDefault();
+                onSelect(selection.part === "tracks" ? PREVIEW : { part: "tracks", id: recipe.tracks.items[0]?.id ?? "" });
+              }
+            }}
+          >
+            {recipe.tracks.items.map((item) => (
+              <div key={item.id} className={item.enabled ? "card-head card-row" : "card-head card-row off"}>
+                <span className="card-title">{item.title}</span>
+                <span className="card-summary">{trackSummaries?.[item.id] ?? item.summary}</span>
+                <Switch
+                  on={item.enabled}
+                  label={`${item.enabled ? "Turn off" : "Turn on"} ${item.title}`}
+                  onChange={(on) =>
+                    onChange((r) => ({
+                      ...r,
+                      tracks: { ...r.tracks, items: r.tracks.items.map((x) => (x.id === item.id ? { ...x, enabled: on } : x)) },
+                    }))
+                  }
+                />
+              </div>
+            ))}
+          </div>
         </section>
 
         <section className="part">
