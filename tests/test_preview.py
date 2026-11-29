@@ -186,6 +186,39 @@ def test_a_trimmed_job_for_real(tmp_path):
     assert [s["codec_type"] for s in data["streams"]] == ["video", "audio"]
 
 
+@needs_ffmpeg
+def test_a_copied_video_trim_passes_its_check(tmp_path):
+    """Copying the video starts at the keyframe before the trim, so the output is longer than the trim;
+    the check after the job allows for exactly that."""
+    from fastapi.testclient import TestClient
+
+    from amberkit.server.app import create_app
+
+    src = tmp_path / "v" / "Long.mkv"
+    src.parent.mkdir(parents=True)
+    # A keyframe every 5 seconds (12 fps): the trim from 6.7 s starts copying at 5 s.
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=12:duration=12",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=12", "-c:v", "mpeg4", "-g", "60",
+                    "-c:a", "flac", str(src)], check=True)
+    hdr = {"x-amberkit-token": "t"}
+    c = TestClient(create_app("t", web_dir=tmp_path / "noweb"), base_url="http://127.0.0.1:1")
+    proj = c.post("/api/project/open", json={"folder": str(src.parent)}, headers=hdr).json()["project"]
+    recipe = proj["groups"][0]["recipe"]
+    recipe["video"]["layers"] = []
+    recipe["encode"]["enabled"] = False
+    body = {"sources": ["s1"], "recipe": recipe, "names": {"s1": {"trim": [80, 119]}}}
+    check = c.post("/api/queue/check", json=body, headers=hdr).json()
+    assert check["errors"] == [] and any("keyframe" in w for w in check["warnings"])
+    assert c.post("/api/queue/start", json=body, headers=hdr).json()["queued"] == 1
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        job = c.get("/api/bootstrap", headers=hdr).json()["queue"][0]
+        if job["state"] not in ("queued", "running"):
+            break
+        time.sleep(0.3)
+    assert job["state"] == "done", c.get(f"/api/queue/{job['id']}", headers=hdr).json()["log"]
+
+
 def test_the_preview_uses_one_model_session():
     r = recipes.load("upscale-finish")
     r["video"]["layers"][0]["model"] = "m"

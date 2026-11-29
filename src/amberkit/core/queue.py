@@ -24,7 +24,7 @@ from typing import Any, Callable
 
 from . import paths, pipeline, tools
 from .pipeline import EngineNeed, Plan
-from .probe import MediaInfo, ProbeError, audio_lead, probe
+from .probe import MediaInfo, ProbeError, audio_lead, keyframe_before, probe
 
 ACTIVE = {"queued", "running"}
 #: Audio stored further ahead of its video than this makes seeking go silent (seconds).
@@ -459,7 +459,15 @@ class Queue:
 
         job.detail = "Checking the output"
         self.changed()
-        problem = self._verify(plan.partial, info, ctx.ffprobe, plan.size, plan.keeps, plan.duration)
+        duration = plan.duration
+        if plan.cut_from is not None and duration is not None:
+            # A copied video starts at the keyframe before the trim, so it is that much longer.
+            try:
+                duration += max(0.0, plan.cut_from - keyframe_before(job.path, ctx.ffprobe, info.video_index,
+                                                                     plan.cut_from))
+            except (ProbeError, subprocess.TimeoutExpired):
+                pass
+        problem = self._verify(plan.partial, info, ctx.ffprobe, plan.size, plan.keeps, duration)
         if job.id in self._cancelled:  # cancelled while checking
             self._was_cancelled(job)
             return

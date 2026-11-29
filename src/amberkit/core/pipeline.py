@@ -77,6 +77,9 @@ class Plan:
     keeps: dict[str, int] = field(default_factory=dict)
     #: The video's length in seconds when a filter or a trim changes it; else None.
     duration: float | None = None
+    #: A trim with the video copied: where in the source it starts. The copy starts at the keyframe
+    #: before it, so the output is that much longer than ``duration``; the check after the job finds it.
+    cut_from: float | None = None
     #: For the preview (VapourSynth route): the script's opening lines up to opening the source, the lines
     #: of the layers, and how to show the result (``display_lines``).
     script_head: list[str] = field(default_factory=list)
@@ -561,6 +564,7 @@ def plan_job(
         plan.size = None if resizes else (info.width, info.height)
         plan.route = ROUTE_FFMPEG if encode_on else ROUTE_REMUX
         if seek and not encode_on:
+            plan.cut_from = info.video_start + first / fps
             problems.append(Problem("warn", f"{source.name}: copying the video can only cut at keyframes, so the "
                                             "output starts at the keyframe before the trim start. Turn Encode on "
                                             "to cut on the exact frame."))

@@ -106,6 +106,28 @@ class MediaInfo:
         return tuple((t.kind, t.lang, t.fmt, t.title) for t in self.tracks) + (self.attachments > 0, self.chapters > 0)
 
 
+def keyframe_before(path: Path, ffprobe: Path, stream: int, seconds: float) -> float:
+    """The time of the last keyframe of stream ``stream`` at or before ``seconds``: where FFmpeg starts
+    a copy of the video opened there. Reads only the minute before it."""
+    result = tools.run([ffprobe, "-v", "error", "-select_streams", str(stream), "-read_intervals",
+                        f"{max(0.0, seconds - 60):.6f}%{seconds + 0.001:.6f}", "-show_entries",
+                        "packet=pts_time,flags", "-of", "csv=p=0", path], timeout=60)
+    if result.returncode != 0:
+        raise ProbeError(f"Could not read {path.name}: {result.stderr.strip() or 'ffprobe failed'}")
+    best = None
+    for line in result.stdout.splitlines():
+        time, _, flags = line.partition(",")
+        try:
+            t = float(time)
+        except ValueError:
+            continue
+        if "K" in flags and t <= seconds + 0.001 and (best is None or t > best):
+            best = t
+    if best is None:
+        raise ProbeError(f"Could not find a keyframe before {seconds:.1f} seconds in {path.name}")
+    return best
+
+
 def audio_lead(path: Path, ffprobe: Path) -> float:
     """How far, in seconds, audio runs ahead of video at worst, reading the file in order.
 

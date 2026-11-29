@@ -59,7 +59,7 @@ A trim keeps part of a file: from the **In** frame to the **Out** frame, both ke
 In a job, the trim cuts everything together: the video, and the audio, subtitles and chapters copied from the source. The output is checked against the trimmed length.
 
 - When the video is encoded, the cut is on the exact frames.
-- When the video is copied (Encode off: a remux), it can only start at a keyframe, so the output starts at the keyframe before the In frame. The check before the job says so.
+- When the video is copied (Encode off: a remux), it can only start at a keyframe, so the output starts at the keyframe before the In frame, up to a few seconds early. The check before the job says so, and the check after it expects the output to be longer by just that much (it finds the keyframe in the source).
 - Copied audio is cut at its own packets, a few milliseconds from the frame.
 
 Trims assume a constant frame rate, as Amberkit's jobs do today (variable frame rate sources are a [follow-up](../developer/follow-ups.md#variable-frame-rate-sources-before-release)).
