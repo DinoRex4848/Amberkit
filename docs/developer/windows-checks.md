@@ -27,7 +27,8 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 
 - [ ] **Denoise (Light)** runs: KNLMeansCL uses OpenCL through the NVIDIA driver on Windows.
 - [ ] Every built-in filter in one job (Deinterlace, Crop, Resize, both denoisers, Deband, Sharpen, Grain): the plugin wheels for Windows load.
-- [ ] **Test** in the script editor, on a file with spaces and non-English characters in its path.
+- [ ] **Test** in the script editor, on a file with spaces and non-English characters in its path: it takes about a second, even the first time.
+- [ ] After a job, BestSource's index is in `%LOCALAPPDATA%\Amberkit\Cache\index`, not in a `bsindex` folder in your user folder.
 - [ ] **Save as a new filter**, then find it in the filters folder (`%APPDATA%\Amberkit\filters`) from the Library.
 
 ### Recipes and projects (milestone 2)
