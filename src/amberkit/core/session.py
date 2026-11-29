@@ -17,7 +17,7 @@ import sys
 from . import convert, engines, filters, models, paths, pipeline, probe, profiles, project, recipes, tools
 from .models import Model
 from .indexer import Indexer
-from .preview import FrameCache, PreviewError, PreviewWorker, script_key
+from .preview import FrameCache, PreviewBusy, PreviewError, PreviewWorker, script_key
 from .queue import Context, Queue, cleanup_jobs_dir
 from .settings import SettingsStore
 
@@ -102,6 +102,8 @@ class Session:
         # A model's engine needs a lot of GPU memory, and the preview worker keeps its own loaded: it is
         # stopped when a job starts, and the preview shows models as plain enlargements until the job ends.
         self.queue.before_gpu = self.preview_worker.stop
+        # A model is not loaded while a job has the GPU, even by a frame planned just before it started.
+        self.preview_worker.gate = lambda script: not ("= model(" in script and self.queue.running_gpu())
         self._frames = FrameCache(int(self.settings().get("preview.cache_mb") or 1024) * 1024 * 1024)
 
     def close(self) -> None:
@@ -578,7 +580,7 @@ class Session:
     PREVIEW_MARGIN = 4
 
     def preview_frame(self, source_id: str, frame: int, recipe: dict[str, Any],
-                      ticket: int | None = None, encode: bool = False) -> dict[str, Any] | None:
+                      ticket: int | None = None, encode: bool = False, retry: bool = False) -> dict[str, Any] | None:
         """One frame of a file as the preview shows it: the source, and the result of ``recipe`` (what the
         encoder would get), as 8-bit RGB. None when a newer request overtook this one.
 
@@ -673,12 +675,20 @@ class Session:
                                "-f", "yuv4mpegpipe", "-i", "-", *enc["video_args"], "-an", "-f", "matroska", "{out}"]}
         try:
             rendered = self._render(text, at, ticket, request)
+        except PreviewBusy:
+            # A job took the GPU after this frame was planned: plan it again, with stand-ins for models.
+            if gpu_busy or retry:
+                raise SessionError("The preview was stopped for a job. Try the frame again.") from None
+            return self.preview_frame(source_id, frame, recipe, ticket, encode, retry=True)
         except PreviewError as exc:
             if message or not layers:
                 raise SessionError(str(exc)) from None
             message = str(ScriptError(str(exc), exc.line, text))
             text = script(False)
-            rendered = self._render(text, at, ticket)
+            try:
+                rendered = self._render(text, at, ticket)
+            except PreviewError as again:
+                raise SessionError(str(again)) from None
         if rendered is None:
             return None
         stats = None

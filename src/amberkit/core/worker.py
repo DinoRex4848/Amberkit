@@ -26,6 +26,7 @@ Run with ``--preview`` instead of a job file, it stays running and renders previ
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import threading
@@ -284,8 +285,16 @@ def _preview_encode(clip, enc: dict, folder: Path, rid: int) -> tuple[dict, dict
     import vapoursynth as vs
 
     core = vs.core
+    # The last stretch and its index (BestSource writes one for a stretch of 100 frames or more). On
+    # Windows a file still open is skipped, and goes next time.
     for old in folder.glob("encoded-*"):
-        old.unlink(missing_ok=True)
+        try:
+            if old.is_dir():
+                shutil.rmtree(old, ignore_errors=True)
+            else:
+                old.unlink(missing_ok=True)
+        except OSError:
+            pass
     out = folder / f"encoded-{rid}.mkv"
     start, end = int(enc["start"]), int(enc["end"])
     cmd = [str(out) if a == "{out}" else a for a in enc["cmd"]]
@@ -303,7 +312,7 @@ def _preview_encode(clip, enc: dict, folder: Path, rid: int) -> tuple[dict, dict
     reader.join(timeout=5)
     if code != 0 or not out.is_file():
         raise RuntimeError("The encoder failed: " + (errors[-1] if errors else f"FFmpeg ended with code {code}"))
-    decoded = core.bs.VideoSource(str(out), cachepath=str(folder / "encoded-index"))
+    decoded = core.bs.VideoSource(str(out), cachepath=str(folder / "encoded-index"))  # removed above, next time
     shown = core.resize.Bicubic(decoded, format=vs.RGB24, matrix_in_s=enc["matrix"], range_in_s=enc["range"],
                                 dither_type="error_diffusion")
     scale = int(enc.get("scale") or 1)

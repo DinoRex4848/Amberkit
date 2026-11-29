@@ -20,6 +20,7 @@ import sys
 import threading
 from collections import OrderedDict
 from pathlib import Path
+from typing import Callable
 
 from . import paths, tools
 
@@ -30,6 +31,14 @@ class PreviewError(RuntimeError):
     def __init__(self, text: str, line: int = 0):
         super().__init__(text)
         self.line = line
+
+
+class PreviewBusy(PreviewError):
+    """The frame could not be rendered as planned: the worker was stopped for a job, or the script loads a
+    model while a job has the GPU. Plan it again (with stand-ins) and ask once more."""
+
+    def __init__(self) -> None:
+        super().__init__("A job is using the GPU.")
 
 
 class FrameCache:
@@ -70,6 +79,10 @@ class PreviewWorker:
         self._lock = threading.Lock()
         self._ticket = 0
         self._ids = 0
+        #: Counts stops: a render that sees it change was cut short on purpose, and does not start again.
+        self._stops = 0
+        #: Asked before a script runs; False refuses it (a model while a job has the GPU, see PreviewBusy).
+        self.gate: Callable[[str], bool] | None = None
         self.folder = paths.cache_dir() / "preview"
 
     def _start(self) -> subprocess.Popen:
@@ -99,6 +112,9 @@ class PreviewWorker:
         with self._lock:
             if ticket is not None and ticket != self._ticket:
                 return None
+            if self.gate is not None and not self.gate(script):
+                raise PreviewBusy()
+            stops = self._stops
             self._ids += 1
             request = {"id": self._ids, "script": script, "frame": frame, "outputs": outputs, "scale": scale,
                        **({"encode": encode} if encode else {})}
@@ -110,9 +126,11 @@ class PreviewWorker:
                     proc.stdin.flush()
                     answer = self._read(proc, request["id"], timeout)
                     break
-                except (BrokenPipeError, OSError, EOFError):
-                    # The worker crashed (a plugin, the GPU): start a new one and try once more.
+                except (BrokenPipeError, OSError, EOFError, ValueError):
                     self.stop_locked()
+                    if stops != self._stops or (self.gate is not None and not self.gate(script)):
+                        raise PreviewBusy() from None  # stopped for a job or for closing, not crashed
+                    # The worker crashed (a plugin, the GPU): start a new one and try once more.
                     if attempt == 2:
                         raise PreviewError("The preview stopped without saying why. Try another frame, or check "
                                            "the layers.") from None
@@ -160,6 +178,16 @@ class PreviewWorker:
         self._proc = None
 
     def stop(self) -> None:
+        """End the worker now, giving back its memory, without waiting for a frame in progress (a Preview
+        Encode can take seconds): the render that was waiting gives up (PreviewBusy)."""
+        self._stops += 1
+        proc = self._proc
+        if proc is not None:
+            tools.kill_tree(proc, grace=1.0)
+            try:
+                proc.wait(timeout=3)  # its GPU memory is free once it has gone
+            except subprocess.TimeoutExpired:
+                pass
         with self._lock:
             self.stop_locked()
 

@@ -4,8 +4,9 @@ BestSource reads a whole file the first time it opens it, to find every frame (a
 24-minute episode), and keeps the result in ``paths.index_dir()``. Done ahead, in a worker at the lowest
 priority, one file at a time in list order, the preview and the first job of each file skip that wait.
 
-The file being previewed goes first. While a video job runs, indexing waits: the job indexes its own
-file, and the computer's time is better spent on it.
+The file being previewed goes first. While a video job runs, no new file is started: the job indexes its
+own file, and the computer's time is better spent on it. (The file being indexed when the job starts
+finishes, at the lowest priority.)
 """
 from __future__ import annotations
 
@@ -26,7 +27,9 @@ def index_file(path: Path, video_index: int, index_dir: Path | None = None) -> P
 
     BestSource names it after the file's full path inside its cache folder (``…/index/mnt/Videos/E01.mkv.0
     .bsindex``, the number being the video stream). The exact layout differs between systems, so the
-    expected place is tried first, then any index of that name in a folder of the same name."""
+    expected place is tried first, then any index whose path ends with the file's whole path (under some
+    other start, such as a drive letter written another way); another file of the same name elsewhere
+    never counts."""
     index_dir = index_dir or paths.index_dir()
     name = f"{path.name}.{video_index}{SUFFIX}"
     absolute = path.absolute()
@@ -36,7 +39,9 @@ def index_file(path: Path, video_index: int, index_dir: Path | None = None) -> P
         candidates.append(index_dir.joinpath(absolute.drive.rstrip(":\\"), *parts[:-1], name))
     found = next((c for c in candidates if c.is_file()), None)
     if found is None and index_dir.is_dir():
-        found = next((c for c in index_dir.rglob(name) if c.parent.name == path.parent.name), None)
+        tail = tuple(parts[:-1])
+        found = next((c for c in index_dir.rglob(name)
+                      if tail and c.parent.relative_to(index_dir).parts[-len(tail):] == tail), None)
     try:
         if found is not None and found.stat().st_mtime >= path.stat().st_mtime:
             return found
@@ -66,15 +71,16 @@ class Indexer:
     def set_files(self, files: list[tuple[str, Path, int]]) -> None:
         """The files of the open project, in list order. Ones already indexed are marked ready."""
         with self._lock:
-            self._todo = []
-            self.state = {}
+            old, self._todo, self.state = self.state, [], {}
+            current = self._current
             for source_id, path, video_index in files:
                 if index_file(path, video_index):
                     self.state[source_id] = 100
+                elif current and current[0] == source_id:
+                    self.state[source_id] = old.get(source_id, 0)  # being indexed now: it carries on
                 else:
                     self.state[source_id] = 0
                     self._todo.append((source_id, path, video_index))
-            current = self._current
             if current and current[0] not in self.state:
                 self._stop_current()  # that file is no longer in the project
             self._lock.notify_all()

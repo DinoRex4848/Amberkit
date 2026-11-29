@@ -11,7 +11,7 @@ Frames are rendered by a **preview worker**, a process of its own that Amberkit 
 
 The worker keeps the last few scripts open and loaded engines in memory, so the next frame of the same script costs only decoding it (a few milliseconds), and a change to a slider costs only running the layers again. Pictures reach the window **uncompressed**, exactly the pixels a job makes, so fine detail can be judged at 800%. Frames already shown are kept, up to Settings > Preview > **Preview cache size**, so going back to them is instant.
 
-**Sharing the GPU with jobs.** A model's engine needs a lot of GPU memory (several GB for a 1080p picture). The preview keeps at most one model loaded, with one session, and when a job or an engine build starts it stops its worker, giving all of that back. While the job runs, the preview shows models as a plain enlargement and says so; when the job ends, the frame is rendered with the model again.
+**Sharing the GPU with jobs.** A model's engine needs a lot of GPU memory (several GB for a 1080p picture). The preview keeps at most one script with models open, one session for each model, and the last two engines loaded (so switching between two models is quick); when a job or an engine build starts it stops its worker at once (even in the middle of a frame), giving all of that back. While the job runs, the preview shows models as a plain enlargement and says so; when the job ends, the frame is rendered with the model again.
 
 Settings > Preview > **Preview resolution** sends half- or quarter-size pictures: quicker for very large results (a 4× upscale of 1080p), with less detail when zoomed in.
 
@@ -32,7 +32,7 @@ With it on, each frame is shown as usual first, then, once you have stopped on i
 
 To go to an exact frame, the VapourSynth source (BestSource) first reads the whole file once and keeps an **index** of where each frame is. That takes about half a minute for a 24-minute 1080p episode. It is kept in Amberkit's cache folder (`index`), so it happens once per file, and the first job on the file uses it too.
 
-When a folder opens, Amberkit indexes its files **in the background**, one at a time in list order, at the lowest priority so the window and other programs stay quick. Sources shows **Indexing 45%** on the file being indexed. The file you select goes to the front. While a job runs, indexing waits.
+When a folder opens, Amberkit indexes its files **in the background**, one at a time in list order, at the lowest priority so the window and other programs stay quick. Sources shows **Indexing 45%** on the file being indexed. The file you select goes to the front. While a job runs, no new file is started (the one being indexed finishes, at the lowest priority).
 
 **The preview never waits for indexing.** Until a file is indexed, FFmpeg decodes a few frames around the one wanted straight into the preview worker, jumping there by time without reading the file first. A new place in the file then takes about half a second (on a 1080p HEVC episode; most of it is decoding from the nearest keyframe), the next frames a few hundredths. Once indexed, a jump takes about a fifth of a second. A frame found by time is now and then one off the number a job gives it, so the note at the bottom of the picture says **not indexed yet** (or **indexing 45%**) until then; the frame is then asked for again, exactly.
 

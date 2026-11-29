@@ -129,6 +129,17 @@ def test_index_file_is_found_where_bestsource_puts_it(tmp_path):
     expected.write_bytes(b"i")
     assert indexer.index_file(video, 0, cache) == expected
     assert indexer.index_file(video, 1, cache) is None  # another stream
+    # A file of the same name in another folder of the same name is not this one.
+    other = tmp_path / "WEB" / "Show" / "E01.mkv"
+    other.parent.mkdir(parents=True)
+    other.write_bytes(b"x")
+    assert indexer.index_file(other, 0, cache) is None
+    # The same path under another start (a drive letter kept another way) is.
+    moved = cache / "C" / expected.relative_to(cache)
+    moved.parent.mkdir(parents=True)
+    moved.write_bytes(b"i")
+    expected.unlink()
+    assert indexer.index_file(video, 0, cache) == moved
 
 
 # ---------------------------------------------------------------- for real
@@ -374,3 +385,61 @@ def test_names_typed_in_a_part_that_is_off_are_mentioned():
     assert any(w.message.startswith("The Episode names card") for w in p.problems)
     r["tracks"]["items"][1]["enabled"] = True
     assert plan(r, name="My name").output.name == "My name.mkv"
+
+
+def test_the_preview_loads_no_model_while_a_job_has_the_gpu(tmp_path, monkeypatch):
+    from amberkit.core import preview
+
+    worker = preview.PreviewWorker()
+    worker.gate = lambda script: "= model(" not in script
+    monkeypatch.setattr(worker, "_start", lambda: pytest.fail("no worker should start"))
+    with pytest.raises(preview.PreviewBusy):
+        worker.render("up = model(rgb, 'e.engine')\n", 0, ["result"], 1)
+
+
+def test_stopping_the_preview_does_not_wait_for_the_frame(tmp_path):
+    pytest.importorskip("vapoursynth")
+    import threading
+
+    from amberkit.core import preview
+
+    worker = preview.PreviewWorker()
+    worker.folder = tmp_path
+    script = ("import time\ntime.sleep(30)\nimport vapoursynth as vs\n"
+              "source = result = vs.core.std.BlankClip(format=vs.RGB24)\n")
+    got = []
+
+    def render():
+        try:
+            worker.render(script, 0, ["source"], 1)
+        except preview.PreviewError as exc:
+            got.append(exc)
+
+    t = threading.Thread(target=render)
+    t.start()
+    time.sleep(1.5)
+    began = time.time()
+    worker.stop()
+    t.join(10)
+    assert time.time() - began < 6 and isinstance(got[0], preview.PreviewBusy)
+
+
+@needs_ffmpeg
+def test_preview_encode_of_a_fast_source_works_twice(tmp_path):
+    """At 120 fps the encoded second is long enough for BestSource to write an index beside it."""
+    pytest.importorskip("vapoursynth")
+    from amberkit.core.session import Session
+    from amberkit.core.settings import SettingsStore
+
+    _clip(tmp_path / "v" / "Fast.mkv", seconds=3, rate=120)
+    session = Session(SettingsStore())
+    session.queue._stopping = True
+    try:
+        sid = session.open_folder(tmp_path / "v")["sources"][0]["id"]
+        recipe = recipes.load("shrink-av1")
+        recipe["encode"]["simple"] = {**recipe["encode"]["simple"], "encoder": "ffv1", "depth": 8}
+        for frame in (100, 200):
+            got = session.preview_frame(sid, frame, recipe, encode=True)
+            assert "encoded" in got["frames"], got["message"]
+    finally:
+        session.close()
