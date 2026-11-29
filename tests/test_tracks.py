@@ -1,0 +1,144 @@
+"""Track arrangements: order, names, languages, default and forced flags (Tracks & names, milestone 4)."""
+import json
+import shutil
+import subprocess
+from fractions import Fraction
+from pathlib import Path
+
+import pytest
+
+from amberkit.core import pipeline, project, recipes, tracks
+from amberkit.core.probe import MediaInfo, Track, language_code, language_list, language_name
+
+needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs FFmpeg")
+
+
+def media(**kw):
+    base = dict(path=Path("/v/E01.mkv"), width=1920, height=1080, fps=Fraction(24), frames=240, duration=10.0,
+                pix_fmt="yuv420p", codec="h264", color_space="bt709", color_primaries="bt709",
+                color_transfer="bt709", color_range="tv", hdr="", attachments=2, chapters=3,
+                tracks=[Track(1, "Audio", 1, "Japanese", "FLAC 2.0", "Japanese", True, codec="flac", code="jpn"),
+                        Track(2, "Audio", 2, "English", "AAC 5.1", "English", False, codec="aac", code="eng"),
+                        Track(3, "Subtitles", 1, "English", "ASS", "Signs", False, codec="ass", code="eng",
+                              forced=True),
+                        Track(4, "Subtitles", 2, "English", "ASS", "Full", True, codec="ass", code="eng")])
+    return MediaInfo(**{**base, **kw})
+
+
+def plan(arrangement=None, recipe=None, info=None):
+    return pipeline.plan_job(Path("/v/E01.mkv"), info or media(), recipe or recipes.load("remux-languages"), {},
+                             ffmpeg=Path("/bin/ffmpeg"), find_model=lambda i: None, engine_path=lambda *a: None,
+                             arrangement=arrangement)
+
+
+def test_the_source_arrangement_is_the_file_as_it_is():
+    arr = tracks.source_arrangement(media())
+    assert [c["id"] for c in arr] == ["a1", "a2", "s1", "s2", "f", "c"]
+    assert arr[2] == {"id": "s1", "keep": True, "name": "Signs", "lang": "eng", "default": False, "forced": True}
+    assert not tracks.is_changed(media(), arr)
+
+
+def test_an_arrangement_from_a_file_is_checked():
+    saved = [{"id": "s2"}, {"id": "a2", "name": "  Dub\nline ", "lang": "SPA", "default": True},
+             {"id": "zz"}, "junk", {"id": "a1", "lang": "not a code", "keep": False}, {"id": "a2"}]
+    arr = tracks.arrangement_of(media(), saved, drop=["c"])
+    # Audio stays before subtitles; unknown tracks and repeats are ignored; missing ones keep the source's.
+    assert [c["id"] for c in arr] == ["a2", "a1", "s2", "s1", "f", "c"]
+    assert arr[0]["name"] == "Dub line" and arr[0]["lang"] == "spa" and arr[0]["default"] is True
+    assert arr[1]["lang"] == "jpn" and arr[1]["keep"] is False
+    assert arr[-1] == {"id": "c", "keep": False}
+
+
+def test_a_plan_follows_the_arrangement():
+    arr = tracks.source_arrangement(media())
+    a1, a2, s1, s2, f, c = arr
+    a2 = {**a2, "default": True, "name": "English 5.1"}
+    a1 = {**a1, "default": False, "lang": "und"}
+    s1 = {**s1, "keep": False}
+    p = plan([a2, a1, s2, s1, f, {**c, "keep": False}])
+    cmd = p.ffmpeg
+    maps = [cmd[i + 1] for i, x in enumerate(cmd) if x == "-map"]
+    assert maps == ["0:0", "1:a:1", "1:a:0", "2:s:1", "2:t?"]
+    pairs = list(zip(cmd, cmd[1:]))
+    assert ("-metadata:s:a:0", "title=English 5.1") in pairs
+    assert ("-metadata:s:a:1", "language=und") in pairs
+    assert ("-disposition:a:0", "default") in pairs and ("-disposition:a:1", "0") in pairs
+    assert ("-disposition:s:0", "default") in pairs
+    assert cmd[cmd.index("-map_chapters") + 1] == "-1"
+    assert p.keeps == {"Audio": 2, "Subtitles": 1, "attachments": 2, "chapters": 0}
+
+
+def test_an_arrangement_in_a_part_that_is_off_is_not_used():
+    r = recipes.load("remux-languages")
+    r["tracks"]["items"][0]["enabled"] = False
+    arr = [{"id": "a2"}, {"id": "a1", "keep": False}]
+    p = plan(arr, r)
+    maps = [p.ffmpeg[i + 1] for i, x in enumerate(p.ffmpeg) if x == "-map"]
+    assert maps[1:3] == ["1:a:0", "1:a:1"]
+    assert any("the source's tracks are kept as they are" in w.message for w in p.problems)
+
+
+def test_languages_come_from_their_data_file():
+    assert language_name("jpn") == "Japanese" and language_name("fra") == "French"
+    assert language_code("FRA") == "fre" and language_code("") == "und"
+    names = language_list()
+    assert names[0]["code"] == "und" and {"code": "eng", "name": "English"} in names
+
+
+def test_arrangements_are_kept_in_the_project_file(tmp_path):
+    src = project.SourceFile("s1", tmp_path / "E01.mkv", media(), tracks=[{"id": "a2"}, {"id": "a1", "keep": False}])
+    proj = project.Project(name="x", folder=tmp_path, sources=[src])
+    state = project.state_of(proj, recipes.compact)
+    assert state["files"]["E01.mkv"]["tracks"] == [{"id": "a2"}, {"id": "a1", "keep": False}]
+    fresh = project.Project(name="x", folder=tmp_path, sources=[project.SourceFile("s1", tmp_path / "E01.mkv", media())])
+    project.apply_state(fresh, json.loads(json.dumps(state)), recipes.normalize)
+    shown = fresh.to_dict()["sources"][0]["tracks"]
+    assert [c["id"] for c in shown] == ["a2", "a1", "s1", "s2", "f", "c"] and shown[1]["keep"] is False
+    # A project file from before milestone 4 kept unticked tracks as "drop".
+    old = {"amberkit_project": 1, "files": {"E01.mkv": {"drop": ["s1"]}}}
+    fresh = project.Project(name="x", folder=tmp_path, sources=[project.SourceFile("s1", tmp_path / "E01.mkv", media())])
+    project.apply_state(fresh, old, recipes.normalize)
+    assert [c["keep"] for c in fresh.to_dict()["sources"][0]["tracks"]] == [True, True, False, True, True, True]
+
+
+@needs_ffmpeg
+def test_an_arranged_remux_for_real(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from amberkit.server.app import create_app
+
+    src = tmp_path / "v" / "E01.mkv"
+    src.parent.mkdir()
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=12:duration=2",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-f", "lavfi", "-i",
+                    "sine=frequency=880:duration=2", "-map", "0", "-map", "1", "-map", "2", "-c:v", "ffv1",
+                    "-c:a", "flac", "-metadata:s:a:0", "language=jpn", "-metadata:s:a:0", "title=Japanese",
+                    "-metadata:s:a:1", "language=eng", "-metadata:s:a:1", "title=English",
+                    "-disposition:a:0", "default", "-disposition:a:1", "0", str(src)], check=True)
+    hdr = {"x-amberkit-token": "t"}
+    c = TestClient(create_app("t", web_dir=tmp_path / "noweb"), base_url="http://127.0.0.1:1")
+    proj = c.post("/api/project/open", json={"folder": str(src.parent)}, headers=hdr).json()["project"]
+    assert [t["code"] for t in proj["layouts"][0]["tracks"]] == ["jpn", "eng"]
+    recipe = proj["groups"][0]["recipe"]
+    recipe["video"]["layers"] = []
+    recipe["encode"]["enabled"] = False
+    arr = [{"id": "a2", "default": True, "name": "English dub"}, {"id": "a1", "default": False, "lang": "und"}]
+    body = {"sources": ["s1"], "recipe": recipe, "names": {"s1": {"tracks": arr}}}
+    assert c.post("/api/queue/check", json=body, headers=hdr).json()["errors"] == []
+    assert c.post("/api/queue/start", json=body, headers=hdr).json()["queued"] == 1
+    import time
+
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        job = c.get("/api/bootstrap", headers=hdr).json()["queue"][0]
+        if job["state"] not in ("queued", "running"):
+            break
+        time.sleep(0.2)
+    assert job["state"] == "done", c.get(f"/api/queue/{job['id']}", headers=hdr).json()["log"]
+    out = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
+                                     "stream_tags=language,title:stream_disposition=default", "-of", "json",
+                                     job["output"]], capture_output=True, text=True).stdout)
+    # Matroska leaves the language out when it is "und" (unknown).
+    got = [(s["tags"].get("title"), s["tags"].get("language", "und"), s["disposition"]["default"])
+           for s in out["streams"]]
+    assert got == [("English dub", "eng", 1), ("Japanese", "und", 0)]

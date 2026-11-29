@@ -71,11 +71,13 @@ def _given(names: dict, source_id: str) -> dict:
     """The output name and title set for one file, ignoring anything malformed."""
     given = names.get(source_id)
     if not isinstance(given, dict):
-        return {"name": "", "title": None, "drop": [], "trim": None}
+        return {"name": "", "title": None, "drop": [], "trim": None, "tracks": None}
     title = given.get("title")
     drop = given.get("drop")
+    arranged = given.get("tracks")
     return {"name": str(given.get("name") or ""), "title": title if isinstance(title, str) else None,
-            "drop": [str(d) for d in drop] if isinstance(drop, list) else [], "trim": project.trim_of(given.get("trim"))}
+            "drop": [str(d) for d in drop] if isinstance(drop, list) else [], "trim": project.trim_of(given.get("trim")),
+            "tracks": [t for t in arranged if isinstance(t, dict)] if isinstance(arranged, list) else None}
 
 
 class Session:
@@ -786,6 +788,7 @@ class Session:
             src.out_name = str(choice.get("name") or "")
             src.out_title = choice.get("title") if isinstance(choice.get("title"), str) else None
             src.drop = [str(d) for d in choice.get("drop", []) if isinstance(d, str)]
+            src.tracks = project.tracks_of(choice.get("tracks"))
             src.trim = project.trim_of(choice.get("trim"))
         target = self._project_file()
         if target is None:
@@ -862,6 +865,7 @@ class Session:
                 plan = pipeline.plan_job(src.path, src.info, batch["recipe"], ctx.settings, ffmpeg=ctx.ffmpeg,
                                          find_model=ctx.find_model, engine_path=self.engine_path,
                                          name=given["name"], title=given["title"], drop=given["drop"],
+                                         arrangement=given["tracks"],
                                          trim=given["trim"],
                                          measure=self.measure, plugins=self.plugins(),
                                          index_dir=str(paths.index_dir()),
@@ -930,7 +934,8 @@ class Session:
         src = next((s for s in self.project.sources if s.path == job.path and not s.removed), None)
         if src is None:
             raise SessionError(f"{job.path.name} is not in the open project any more. Open its folder again.")
-        names = {src.id: {"name": job.out_name, "title": job.out_title, "drop": job.drop, "trim": job.trim}}
+        names = {src.id: {"name": job.out_name, "title": job.out_title, "drop": job.drop, "trim": job.trim,
+                          "tracks": job.tracks}}
         # It was asked for by name, so an output it wrote last time is replaced.
         return self.start(batches=[{"sources": [src.id], "recipe": job.recipe, "names": names}],
                           existing="overwrite" if job.state == "done" else job.existing)
@@ -985,7 +990,7 @@ class Session:
             depends = [self.queue.add_engine(need) for need in plan.engines]
             self.queue.add_video(src.id, src.path, src.info, recipe, plan.route, depends, existing,
                                  out_name=given["name"], out_title=given["title"], trim=given["trim"],
-                                 target=plan.output, drop=given["drop"])
+                                 target=plan.output, drop=given["drop"], tracks=given["tracks"])
             queued += 1
         self.queue.changed()
         return {"queued": queued, "skipped": skipped, "queue": self.queue.snapshot()}

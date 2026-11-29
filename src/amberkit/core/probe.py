@@ -12,12 +12,41 @@ from . import tools
 
 HDR_TRANSFERS = {"smpte2084": "HDR10", "arib-std-b67": "HLG"}
 
-LANGUAGES = {
-    "jpn": "Japanese", "eng": "English", "spa": "Spanish", "fre": "French", "fra": "French", "ger": "German",
-    "deu": "German", "ita": "Italian", "por": "Portuguese", "rus": "Russian", "chi": "Chinese", "zho": "Chinese",
-    "kor": "Korean", "ara": "Arabic", "hin": "Hindi", "pol": "Polish", "dut": "Dutch", "nld": "Dutch",
-    "swe": "Swedish", "tur": "Turkish", "und": "Unknown",
-}
+def _languages() -> tuple[dict[str, str], dict[str, str]]:
+    """Language names by code, and second codes mapped to the usual one (data/languages.toml)."""
+    import tomllib
+
+    from . import paths
+
+    try:
+        data = tomllib.loads((paths.builtin_data() / "languages.toml").read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return {"und": "Unknown"}, {}
+    names = {str(k): str(v) for k, v in (data.get("languages") or {}).items()}
+    also = {str(k): str(v) for k, v in (data.get("also") or {}).items()}
+    return names, also
+
+
+_NAMES, _ALSO = _languages()
+#: Language names by code, second codes included ("fra" and "fre" are both French).
+LANGUAGES = {**_NAMES, **{k: _NAMES.get(v, v) for k, v in _ALSO.items()}}
+
+
+def language_code(code: str) -> str:
+    """The usual code for a language ("fra" -> "fre"), lower case; "und" for none."""
+    code = (code or "und").strip().lower()
+    return _ALSO.get(code, code)
+
+
+def language_name(code: str) -> str:
+    return LANGUAGES.get((code or "und").strip().lower(), code or "Unknown")
+
+
+def language_list() -> list[dict[str, str]]:
+    """The languages offered in Tracks & names, by name, Unknown first."""
+    items = sorted(((c, n) for c, n in _NAMES.items() if c != "und"), key=lambda x: x[1])
+    return [{"code": "und", "name": _NAMES.get("und", "Unknown")}] + [{"code": c, "name": n} for c, n in items]
+
 
 CODECS = {
     "flac": "FLAC", "aac": "AAC", "ac3": "AC-3", "eac3": "E-AC-3", "dts": "DTS", "truehd": "TrueHD", "opus": "Opus",
@@ -41,6 +70,14 @@ class Track:
     default: bool
     #: FFmpeg's codec name (``mov_text``, ``ass``), for choosing how the track is carried.
     codec: str = ""
+    #: The language code the file carries ("jpn"; "und" when it says none). ``lang`` is its name.
+    code: str = "und"
+    forced: bool = False
+    #: Marked as commentary in the file.
+    comment: bool = False
+    channels: int = 0
+    #: Subtitle events (or audio frames) the file's statistics count, when it has them; else None.
+    events: int | None = None
 
 
 @dataclass
@@ -302,7 +339,9 @@ def parse(path: Path, data: dict) -> MediaInfo:
         if kind == "Audio" and s.get("channels"):
             ch = int(s["channels"])
             fmt_text += f" {ch - 1}.1" if ch in (6, 8) else f" {ch}.0"
-        lang_code = str(tags.get("language", "und"))
+        lang_code = str(tags.get("language", "und")).lower()
+        disposition = s.get("disposition", {})
+        count = next((tags[k] for k in ("NUMBER_OF_FRAMES", "NUMBER_OF_FRAMES-eng") if k in tags), None)
         tracks.append(Track(
             index=int(s.get("index", 0)),
             kind=kind,
@@ -310,8 +349,13 @@ def parse(path: Path, data: dict) -> MediaInfo:
             lang=LANGUAGES.get(lang_code, lang_code),
             fmt=fmt_text,
             title=str(tags.get("title", "")),
-            default=bool(s.get("disposition", {}).get("default")),
+            default=bool(disposition.get("default")),
             codec=codec,
+            code=lang_code,
+            forced=bool(disposition.get("forced")),
+            comment=bool(disposition.get("comment")),
+            channels=int(s.get("channels") or 0),
+            events=int(count) if str(count or "").isdigit() else None,
         ))
 
     return MediaInfo(

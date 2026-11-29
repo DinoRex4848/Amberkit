@@ -374,10 +374,13 @@ def test_preview_encode_shows_the_encoded_frame(tmp_path):
 def test_names_typed_in_a_part_that_is_off_are_mentioned():
     r = recipes.load("shrink-av1")
     r["tracks"]["enabled"] = False
-    p = plan(r, name="My name", title="My title", drop={"a1"})
+    from amberkit.core.probe import Track
+
+    with_audio = media(tracks=[Track(1, "Audio", 1, "Japanese", "FLAC", "", True, codec="flac", code="jpn")])
+    p = plan(r, with_audio, name="My name", title="My title", drop={"a1"})
     warnings = [w.message for w in p.problems if w.level == "warn"]
     assert any("names and titles typed there are not used" in w for w in warnings)
-    assert any("unticked there are kept" in w for w in warnings)
+    assert any("the source's tracks are kept as they are" in w for w in warnings)
     assert p.output.name == "E01.mkv"
     r["tracks"]["enabled"] = True
     r["tracks"]["items"][1]["enabled"] = False

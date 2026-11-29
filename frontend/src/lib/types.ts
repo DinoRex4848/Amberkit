@@ -233,6 +233,8 @@ export interface Source {
   group: string;
   /** Track layout: files whose audio and subtitle tracks match share one. */
   layout: string;
+  /** Its track arrangement (set in Tracks & names, else the source's), in output order. */
+  tracks: TrackChoice[];
   info: string;
   /** Width and height in pixels; 0 when the file could not be read. */
   size?: [number, number];
@@ -281,15 +283,31 @@ export interface PreviewFrame {
   pictures: PreviewPicture[];
 }
 
+/** A track as the source file has it (a layout's tracks). How each file arranges them is its ``tracks``. */
 export interface Track {
   id: string;
   kind: "Audio" | "Subtitles" | "Fonts" | "Chapters";
+  /** Its number among the source's tracks of its kind (Audio 2); 0 for fonts and chapters. */
   n: number;
+  /** The language's name, and the code the file carries ("jpn"). */
   lang: string;
+  code: string;
   fmt: string;
+  /** The source's own name for it ("" when it has none). */
   name: string;
-  keep: boolean;
   default: boolean;
+  forced: boolean;
+}
+
+/** One track in a file's arrangement (core/tracks.py), in output order: kept or not, and for audio and
+ *  subtitles its name, language code and flags. */
+export interface TrackChoice {
+  id: string;
+  keep: boolean;
+  name?: string;
+  lang?: string;
+  default?: boolean;
+  forced?: boolean;
 }
 
 export interface TrackLayout {
@@ -387,6 +405,8 @@ export interface Bootstrap {
   log: LogLine[];
   models: ModelsInfo;
   encoders: Encoder[];
+  /** Track languages offered in Tracks & names (data/languages.toml), Unknown first. */
+  languages: { code: string; name: string }[];
   profiles: Profile[];
   filters: { filters: FilterEntry[]; problems: string[] };
   shell: { native: boolean };

@@ -1139,3 +1139,45 @@
   background: color-mix(in srgb, var(--accent) 40%, transparent);
   pointer-events: none;
 }
+
+/* Tracks & names: a layout's tracks, in output order. */
+.track-table .move-cell {
+  width: 1%;
+  padding-right: 0;
+}
+.track-table .move {
+  gap: 0;
+  align-items: center;
+}
+.track-table .grip {
+  display: inline-grid;
+  place-items: center;
+  color: var(--dim);
+  cursor: grab;
+  padding: 2px;
+}
+.track-table .grip:hover {
+  color: var(--text);
+}
+.icon-btn.tiny {
+  padding: 1px;
+}
+.icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.track-table .track-cell {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.track-table .name-col .cell-input.wide {
+  min-width: 170px;
+}
+.track-table tr.dragging td {
+  opacity: 0.45;
+}
+/* Where a dragged track will land. */
+.track-table tr.drop-target td {
+  box-shadow: inset 0 2px 0 var(--accent);
+}

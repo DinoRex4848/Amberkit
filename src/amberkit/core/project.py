@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import paths
+from . import paths, tracks
 from .probe import MediaInfo, ProbeError, probe
 
 VIDEO_EXTENSIONS = {".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".ts", ".m2ts", ".mts", ".wmv", ".flv", ".mpg", ".mpeg"}
@@ -61,8 +61,11 @@ class SourceFile:
     ticked: bool | None = None
     out_name: str = ""
     out_title: str | None = None
-    #: Track ids unticked in Tracks & names (see pipeline.track_id).
+    #: Track ids unticked in Tracks & names (see pipeline.track_id): how project files before milestone 4
+    #: kept them. ``tracks`` says it, and more, now.
     drop: list[str] = field(default_factory=list)
+    #: The track arrangement set in Tracks & names (see core/tracks.py); None until one is set.
+    tracks: list[dict] | None = None
     #: Removed from the project by the user: kept out until added again.
     removed: bool = False
     #: The first and last frame to keep (both kept), set in the preview; None keeps the whole file.
@@ -78,6 +81,14 @@ def trim_of(value: Any) -> list[int] | None:
     except (TypeError, ValueError):
         return None
     return [first, last] if 0 <= first <= last else None
+
+
+def tracks_of(value: Any) -> list[dict] | None:
+    """A track arrangement from a file or the window, kept as given (``tracks.arrangement_of`` checks it
+    against the file each time it is used); None when there is none."""
+    if not isinstance(value, list):
+        return None
+    return [dict(item) for item in value if isinstance(item, dict) and isinstance(item.get("id"), str)][:500]
 
 
 def first_group(recipe: dict[str, Any]) -> dict[str, Any]:
@@ -118,9 +129,7 @@ class Project:
             key = info.layout_key() if info else ("unreadable", s.id)
             if key not in layouts:
                 layouts[key] = f"L{len(layouts) + 1}"
-                # A layout's ticks follow its first file: every file in it is given the same ones.
-                layout_list.append({"id": layouts[key], "tracks": [{**t, "keep": t["id"] not in s.drop}
-                                                                   for t in _layout_tracks(info)]})
+                layout_list.append({"id": layouts[key], "tracks": _layout_tracks(info)})
             badges = []
             if info and info.hdr:
                 badges.append(info.hdr)
@@ -130,6 +139,8 @@ class Project:
                 "status": "failed" if s.problem else "idle",
                 "progress": 0, "badges": badges, "group": s.group if s.group in group_ids else self.groups[0]["id"],
                 "layout": layouts[key],
+                # Its track arrangement: the one set in Tracks & names, or else the source's.
+                "tracks": tracks.arrangement_of(info, s.tracks, s.drop) if info else [],
                 "info": info.info if info else s.problem,
                 "size": [info.width, info.height] if info else [0, 0],
                 "title": info.title if info else "",
@@ -162,20 +173,21 @@ class Project:
 def _layout_tracks(info: MediaInfo | None) -> list[dict]:
     if info is None:
         return []
-    tracks = [
-        {"id": f"{t.kind[0].lower()}{t.n}", "kind": t.kind, "n": t.n, "lang": t.lang, "fmt": t.fmt,
-         "name": t.title or f"{t.lang} · {t.fmt}", "keep": True, "default": t.default}
+    # The source's tracks as they are; each file's arrangement of them is in its own "tracks".
+    found = [
+        {"id": f"{t.kind[0].lower()}{t.n}", "kind": t.kind, "n": t.n, "lang": t.lang, "code": t.code, "fmt": t.fmt,
+         "name": t.title, "default": t.default, "forced": t.forced}
         for t in info.tracks
     ]
     if info.attachments:
-        tracks.append({"id": "f", "kind": "Fonts", "n": 0, "lang": "", "fmt": "",
-                       "name": f"{info.attachments} attachment{'s' if info.attachments != 1 else ''}",
-                       "keep": True, "default": False})
+        found.append({"id": "f", "kind": "Fonts", "n": 0, "lang": "", "code": "", "fmt": "",
+                      "name": f"{info.attachments} attachment{'s' if info.attachments != 1 else ''}",
+                      "default": False, "forced": False})
     if info.chapters:
-        tracks.append({"id": "c", "kind": "Chapters", "n": 0, "lang": "", "fmt": "",
-                       "name": f"{info.chapters} chapter{'s' if info.chapters != 1 else ''}", "keep": True,
-                       "default": False})
-    return tracks
+        found.append({"id": "c", "kind": "Chapters", "n": 0, "lang": "", "code": "", "fmt": "",
+                      "name": f"{info.chapters} chapter{'s' if info.chapters != 1 else ''}",
+                      "default": False, "forced": False})
+    return found
 
 
 def video_files(folder: Path) -> list[Path]:
@@ -250,6 +262,7 @@ def apply_state(project: Project, state: dict[str, Any], normalize: Any) -> None
         src.out_name = str(saved.get("name") or "")
         src.out_title = saved.get("title") if isinstance(saved.get("title"), str) else None
         src.drop = [str(d) for d in saved.get("drop", []) if isinstance(d, str)]
+        src.tracks = tracks_of(saved.get("tracks"))
         src.removed = bool(saved.get("removed", False))
         src.trim = trim_of(saved.get("trim"))
 
@@ -286,7 +299,8 @@ def state_of(project: Project, compact: Any) -> dict[str, Any]:
                     **({"source": g["recipe"]["source"]} if isinstance(g["recipe"].get("source"), dict) else {})}
                    for g in project.groups],
         "files": {s.path.name: {"group": s.group, "ticked": s.ticked is not False, "name": s.out_name,
-                                **({"title": s.out_title} if s.out_title is not None else {}), "drop": s.drop,
+                                **({"title": s.out_title} if s.out_title is not None else {}),
+                                **({"tracks": s.tracks} if s.tracks else {"drop": s.drop} if s.drop else {}),
                                 **({"removed": True} if s.removed else {}),
                                 **({"trim": s.trim} if s.trim else {})}
                   for s in project.sources},

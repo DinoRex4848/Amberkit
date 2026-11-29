@@ -1,17 +1,29 @@
-import type { Source, TrackLayout } from "./types";
+import type { Source, TrackChoice, TrackLayout } from "./types";
 
-export type Names = Record<string, { name?: string; title?: string; drop?: string[]; trim?: [number, number] }>;
+export type Names = Record<string, { name?: string; title?: string; tracks?: TrackChoice[]; trim?: [number, number] }>;
+
+/** Whether a file's arrangement does anything: leaves out, moves, renames or re-flags a track. */
+export function tracksChanged(s: Source, layouts: TrackLayout[]): boolean {
+  const found = layouts.find((l) => l.id === s.layout)?.tracks ?? [];
+  const media = found.filter((t) => t.kind === "Audio" || t.kind === "Subtitles");
+  return (s.tracks ?? []).some((c, i) => {
+    if (!c.keep) return true;
+    const t = found.find((x) => x.id === c.id);
+    if (!t || t.kind === "Fonts" || t.kind === "Chapters") return false;
+    return media[i]?.id !== c.id || (c.name ?? t.name) !== t.name || (c.lang ?? t.code) !== t.code || !!c.default !== t.default || !!c.forced !== t.forced;
+  });
+}
 
 /** What Tracks & names sets for each file: typed output names and titles (empty boxes keep the source's),
- *  and the tracks unticked in its layout, which are left out. */
+ *  and its track arrangement when it changes anything. */
 export function namesOf(sources: Source[], layouts: TrackLayout[]): Names {
   const out: Names = {};
   for (const s of sources) {
     const name = s.outName?.trim();
     const title = s.outTitle?.trim();
-    const drop = layouts.find((l) => l.id === s.layout)?.tracks.filter((t) => !t.keep).map((t) => t.id) ?? [];
-    if (name || title || drop.length || s.trim)
-      out[s.id] = { ...(name ? { name } : {}), ...(title ? { title } : {}), ...(drop.length ? { drop } : {}), ...(s.trim ? { trim: s.trim } : {}) };
+    const tracks = tracksChanged(s, layouts) ? s.tracks : undefined;
+    if (name || title || tracks || s.trim)
+      out[s.id] = { ...(name ? { name } : {}), ...(title ? { title } : {}), ...(tracks ? { tracks } : {}), ...(s.trim ? { trim: s.trim } : {}) };
   }
   return out;
 }

@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FakeCaret } from "./FakeCaret";
-import { CircleAlert, FolderOpen, Info, Link2, Unlink2 } from "lucide-react";
+import { ChevronDown, ChevronUp, CircleAlert, FolderOpen, GripVertical, Info, Link2, RotateCcw, Unlink2 } from "lucide-react";
 import { cleanName, mirrorEdit, stem } from "../lib/names";
 import { api } from "../lib/api";
 import { useNotify } from "../lib/notify";
-import type { Project, Recipe, Source, Track } from "../lib/types";
+import type { Project, Recipe, Source, Track, TrackChoice } from "../lib/types";
 
 
 /** Layouts whose names and titles are linked, remembered while Amberkit is open, per folder. */
@@ -33,7 +33,7 @@ function wordEnd(text: string, at: number): number {
   while (i < text.length && !/\s/.test(text[i])) i++;
   return i;
 }
-import { Checkbox, Eyebrow, Tag, Segmented, Switch } from "./controls";
+import { Checkbox, Eyebrow, Segmented, Select, Switch } from "./controls";
 
 function Banner({ text }: { text: string }) {
   return (
@@ -53,14 +53,18 @@ function Banner({ text }: { text: string }) {
 export function TracksEditor({
   project,
   group,
-  onToggleKeep,
+  onTracks,
   onNames,
   ext = "mkv",
   off,
+  languages = [],
 }: {
   project: Project;
   group: string;
-  onToggleKeep: (layout: string, track: string, keep: boolean) => void;
+  /** A layout's new arrangement, for every file of that layout in this group. */
+  onTracks: (layout: string, tracks: TrackChoice[]) => void;
+  /** Languages offered for tracks, Unknown first. */
+  languages?: { code: string; name: string }[];
   /** Change output names and titles: a function from each file to its new names. */
   onNames: (ids: string[], fn: (s: Source) => Partial<Source>) => void;
   /** The output's extension, from the recipe's container. */
@@ -371,7 +375,7 @@ export function TracksEditor({
             </span>
           </div>
         )}
-        <Banner text="These are the tracks in your files. Untick a track, the fonts or the chapters to leave them out of the outputs of every file in that layout; reordering and renaming tracks arrive in milestone 4. Output names and titles can be changed in the episode lists; an empty box keeps the source's. Files whose tracks differ get their own layout below." />
+        <Banner text="These are the tracks in your files, in the order the outputs get them. Untick a track, the fonts or the chapters to leave them out; drag a track (or use its arrows) to move it; change its name or language; and choose which audio and subtitle track players pick first (Default) and which subtitles always show (Forced). Changes apply to every file in that layout in this group. Output names and titles are changed in the episode lists; an empty box keeps the source's." />
         {shown.length === 0 && layouts.length > 0 && (
           <p className="muted">Every file is unticked. Tick a file in Sources to see its tracks and names.</p>
         )}
@@ -387,39 +391,12 @@ export function TracksEditor({
               </span>
             </div>
             <div className="tracks-grid">
-              <section className="surface tracks-box">
-                <div className="surface-head">
-                  <Eyebrow small>TRACKS</Eyebrow>
-                </div>
-                <div className="table-scroll">
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>Keep</th>
-                      <th>Track</th>
-                      <th>Language</th>
-                      <th>Format</th>
-                      <th>Name</th>
-                      <th>Default</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {layout.tracks.map((t) => (
-                      <tr key={t.id} className={t.keep ? "" : "off"}>
-                        <td>
-                          <Checkbox on={t.keep} onChange={(on) => onToggleKeep(layout.id, t.id, on)} label={`Keep ${t.kind} ${t.n || ""}`.trim()} />
-                        </td>
-                        <td>{t.n ? `${t.kind} ${t.n}` : t.kind}</td>
-                        <td>{t.lang}</td>
-                        <td>{t.fmt}</td>
-                        <td className={t.n ? "" : "muted"}>{t.name}</td>
-                        <td>{t.default ? <Tag kind="accent">DEFAULT</Tag> : null}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                </div>
-              </section>
+              <TrackTable
+                found={layout.tracks}
+                arrangement={layout.files[0]?.tracks ?? []}
+                languages={languages}
+                onChange={(next) => onTracks(layout.id, next)}
+              />
               <section
                 className="surface episodes-box"
                 onKeyDown={(e) => {
@@ -567,6 +544,177 @@ export function TracksEditor({
         ))}
       </div>
     </div>
+  );
+}
+
+/**
+ * A layout's tracks in output order: kept or not, moved by dragging or with the arrows (within their kind:
+ * audio stays before subtitles), renamed, given a language, and marked default or forced.
+ */
+function TrackTable({
+  found,
+  arrangement,
+  languages,
+  onChange,
+}: {
+  /** The tracks as the source has them. */
+  found: Track[];
+  /** How this layout's files arrange them. */
+  arrangement: TrackChoice[];
+  languages: { code: string; name: string }[];
+  onChange: (next: TrackChoice[]) => void;
+}) {
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const byId = new Map(found.map((t) => [t.id, t]));
+  const rows = arrangement.filter((c) => byId.has(c.id));
+  const kindOf = (id: string) => byId.get(id)?.kind ?? "";
+  const set = (id: string, patch: Partial<TrackChoice>) => onChange(rows.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  /** Default is one track of a kind, or none: marking one unmarks the others. */
+  const setDefault = (id: string, on: boolean) =>
+    onChange(rows.map((c) => (c.id === id ? { ...c, default: on } : on && kindOf(c.id) === kindOf(id) ? { ...c, default: false } : c)));
+  /** Move ``id`` to where ``target`` is, within its kind. */
+  const moveTo = (id: string, target: string) => {
+    if (id === target || kindOf(id) !== kindOf(target)) return;
+    const next = rows.filter((c) => c.id !== id);
+    const from = rows.findIndex((c) => c.id === id);
+    const to = rows.findIndex((c) => c.id === target);
+    next.splice(next.findIndex((c) => c.id === target) + (from < to ? 1 : 0), 0, rows[from]);
+    onChange(next);
+  };
+  const step = (id: string, by: -1 | 1) => {
+    const same = rows.filter((c) => kindOf(c.id) === kindOf(id));
+    const i = same.findIndex((c) => c.id === id);
+    const target = same[i + by];
+    if (target) moveTo(id, target.id);
+  };
+  const reset = () =>
+    onChange(
+      found.map((t) =>
+        t.kind === "Audio" || t.kind === "Subtitles"
+          ? { id: t.id, keep: true, name: t.name, lang: t.code, default: t.default, forced: t.forced }
+          : { id: t.id, keep: true },
+      ),
+    );
+  const languageOptions = (code: string) => {
+    const list = languages.some((l) => l.code === code) ? languages : [...languages, { code, name: code }];
+    return list.map((l) => ({ value: l.code, label: l.code === "und" ? l.name : `${l.name} (${l.code})` }));
+  };
+
+  return (
+    <section className="surface tracks-box">
+      <div className="surface-head row">
+        <Eyebrow small>TRACKS</Eyebrow>
+        <span className="grow" />
+        <button className="btn small" title="Back to the source's tracks: all kept, in their own order, names and flags" onClick={reset}>
+          <RotateCcw size={13} /> Reset
+        </button>
+      </div>
+      <div className="table-scroll">
+        <table className="table track-table">
+          <thead>
+            <tr>
+              <th aria-label="Move" />
+              <th>Keep</th>
+              <th>Track</th>
+              <th>Language</th>
+              <th>Name</th>
+              <th title="The track players pick first">Default</th>
+              <th title="Subtitles shown even when subtitles are off (signs, songs, foreign lines)">Forced</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((c) => {
+              const t = byId.get(c.id)!;
+              const media = t.kind === "Audio" || t.kind === "Subtitles";
+              const same = rows.filter((x) => kindOf(x.id) === t.kind);
+              const place = same.findIndex((x) => x.id === c.id);
+              return (
+                <tr
+                  key={c.id}
+                  className={[c.keep ? "" : "off", dragging === c.id ? "dragging" : "", over === c.id && dragging && kindOf(dragging) === t.kind ? "drop-target" : ""].join(" ").trim() || undefined}
+                  onDragOver={(e) => {
+                    if (!dragging || kindOf(dragging) !== t.kind) return;
+                    e.preventDefault();
+                    setOver(c.id);
+                  }}
+                  onDragLeave={() => setOver((o) => (o === c.id ? null : o))}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (dragging) moveTo(dragging, c.id);
+                    setDragging(null);
+                    setOver(null);
+                  }}
+                >
+                  <td className="move-cell">
+                    {media && same.length > 1 && (
+                      <span className="row move">
+                        <span
+                          className="grip"
+                          draggable
+                          title="Drag to move"
+                          onDragStart={(e) => {
+                            e.dataTransfer.effectAllowed = "move";
+                            e.dataTransfer.setData("text/plain", c.id);
+                            setDragging(c.id);
+                          }}
+                          onDragEnd={() => {
+                            setDragging(null);
+                            setOver(null);
+                          }}
+                        >
+                          <GripVertical size={13} />
+                        </span>
+                        <button className="icon-btn tiny" aria-label={`Move ${t.kind} ${t.n} up`} disabled={place === 0} onClick={() => step(c.id, -1)}>
+                          <ChevronUp size={12} />
+                        </button>
+                        <button className="icon-btn tiny" aria-label={`Move ${t.kind} ${t.n} down`} disabled={place === same.length - 1} onClick={() => step(c.id, 1)}>
+                          <ChevronDown size={12} />
+                        </button>
+                      </span>
+                    )}
+                  </td>
+                  <td>
+                    <Checkbox on={c.keep} onChange={(on) => set(c.id, { keep: on })} label={`Keep ${t.kind} ${t.n || ""}`.trim()} />
+                  </td>
+                  <td className="track-cell">
+                    <span>{t.n ? `${t.kind} ${t.n}` : t.kind}</span>
+                    <span className="muted small">{media ? t.fmt : t.name}</span>
+                  </td>
+                  <td>
+                    {media && (
+                      <Select
+                        value={c.lang ?? t.code}
+                        options={languageOptions(c.lang ?? t.code)}
+                        onChange={(lang) => set(c.id, { lang })}
+                        label={`Language of ${t.kind} ${t.n}`}
+                      />
+                    )}
+                  </td>
+                  <td className="name-col">
+                    {media && (
+                      <input
+                        className="input cell-input wide"
+                        value={c.name ?? ""}
+                        placeholder="No name"
+                        aria-label={`Name of ${t.kind} ${t.n}`}
+                        onChange={(e) => set(c.id, { name: e.target.value })}
+                      />
+                    )}
+                  </td>
+                  <td>
+                    {media && <Checkbox on={!!c.default} onChange={(on) => setDefault(c.id, on)} label={`${t.kind} ${t.n} is the default`} />}
+                  </td>
+                  <td>
+                    {t.kind === "Subtitles" && <Checkbox on={!!c.forced} onChange={(on) => set(c.id, { forced: on })} label={`${t.kind} ${t.n} is forced`} />}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 

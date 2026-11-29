@@ -14,15 +14,14 @@ import { useNotify } from "./lib/notify";
 import { ProgressProvider } from "./lib/progress";
 import { findShortcut, isControl, isTextEntry, isTyping } from "./lib/shortcuts";
 import { isChanged, savedOf } from "./lib/recipes";
-import { namesOf } from "./lib/names";
-import type { Bootstrap, FilterEntry, FilterUpdate, Layer, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus, StartCheck, Theme, Values } from "./lib/types";
+import { namesOf, tracksChanged } from "./lib/names";
+import type { Bootstrap, FilterEntry, FilterUpdate, Layer, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus, StartCheck, Theme, TrackChoice, Values } from "./lib/types";
 import { LibraryView } from "./views/LibraryView";
 import { WorkView } from "./views/WorkView";
 
 /** What the project file keeps (see core/project.py: state_of): groups with their recipes, and per file its
- *  group, tick, typed names and unticked tracks. */
+ *  group, tick, typed names, track arrangement and trim. */
 function projectState(p: Project) {
-  const drops = new Map(p.layouts.map((l) => [l.id, l.tracks.filter((t) => !t.keep).map((t) => t.id)]));
   return {
     groups: p.groups.map((g) => ({ id: g.id, kind: g.kind, recipe: g.recipe })),
     files: Object.fromEntries(
@@ -33,7 +32,7 @@ function projectState(p: Project) {
           ticked: s.ticked,
           name: s.outName?.trim() ?? "",
           ...(s.outTitle?.trim() ? { title: s.outTitle.trim() } : {}),
-          drop: drops.get(s.layout) ?? [],
+          ...(tracksChanged(s, p.layouts) ? { tracks: s.tracks } : {}),
           ...(s.trim ? { trim: s.trim } : {}),
         },
       ]),
@@ -930,9 +929,20 @@ export function App() {
     [setProject, selection.focus, notify],
   );
 
+  // Moved into a group that already has files with the same tracks, a file takes their arrangement, so a
+  // layout in a group always means one arrangement.
   const moveToGroup = useCallback(
     (ids: string[], groupId: string) =>
-      setProject((p) => pruneGroups({ ...p, sources: p.sources.map((s) => (ids.includes(s.id) ? { ...s, group: groupId } : s)) })),
+      setProject((p) =>
+        pruneGroups({
+          ...p,
+          sources: p.sources.map((s) => {
+            if (!ids.includes(s.id)) return s;
+            const like = p.sources.find((x) => x.group === groupId && x.layout === s.layout && !ids.includes(x.id));
+            return { ...s, group: groupId, tracks: like ? like.tracks : s.tracks };
+          }),
+        }),
+      ),
     [setProject],
   );
 
@@ -972,20 +982,22 @@ export function App() {
       // that is still there stays in its group.
       const groups = old.groups;
       const groupIds = new Set(groups.map((g) => g.id));
+      // A file's track arrangement carries over while its tracks are the same ones.
+      const sameTracks = (a: TrackChoice[], b: TrackChoice[]) => a.map((c) => c.id).sort().join() === b.map((c) => c.id).sort().join();
       const sources = r.project.sources.map((s) => {
         const was = before.get(s.path ?? s.name);
         return was
-          ? { ...s, ticked: s.ticked && was.ticked, outName: was.outName, outTitle: was.outTitle, group: groupIds.has(was.group) ? was.group : groups[0].id }
+          ? {
+              ...s,
+              ticked: s.ticked && was.ticked,
+              outName: was.outName,
+              outTitle: was.outTitle,
+              group: groupIds.has(was.group) ? was.group : groups[0].id,
+              tracks: sameTracks(was.tracks ?? [], s.tracks ?? []) ? was.tracks : s.tracks,
+            }
           : { ...s, group: groupIds.has(s.group) ? s.group : groups[0].id };
       });
-      // Unticked tracks carry over to the layout the same files are in now.
-      const layouts = r.project.layouts.map((l) => {
-        const file = sources.find((s) => s.layout === l.id);
-        const was = file && before.get(file.path ?? file.name);
-        const oldLayout = was && old.layouts.find((x) => x.id === was.layout);
-        if (!oldLayout) return l;
-        return { ...l, tracks: l.tracks.map((t) => ({ ...t, keep: oldLayout.tracks.find((x) => x.id === t.id)?.keep ?? t.keep })) };
-      });
+      const layouts = r.project.layouts;
       // Files have new ids now, so earlier undo steps would point at nothing.
       history.current = { past: [], future: [], last: "", applying: false };
       setProjectState({ ...r.project, sources, groups, layouts });
@@ -1106,6 +1118,7 @@ export function App() {
             onSelection={setSelection}
             onTick={tick}
             encoders={boot.encoders}
+            languages={boot.languages ?? []}
             showEncodeRules={values["advanced.encode_rules"] !== false}
             onEncodeRulesSeen={() => changeSetting("advanced.encode_rules", false)}
             recipes={recipes}

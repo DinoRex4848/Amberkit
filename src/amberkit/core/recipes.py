@@ -1,7 +1,7 @@
 """Recipes as files: the starter recipes Amberkit ships, and the user's own.
 
 A recipe file is TOML with the four parts in their fixed order (video layers,
-encode, tracks & names, output). Built-in recipes live in ``data/recipes`` and
+tracks & names, encode, output). Built-in recipes live in ``data/recipes`` and
 are read-only; the user's are in ``<data folder>/recipes``, one file each, so
 sharing a recipe is copying a file (rule 6).
 
@@ -119,10 +119,10 @@ def compact(recipe: dict[str, Any]) -> dict[str, Any]:
         "name": r["name"],
         "description": r["description"],
         "video": {"enabled": r["video"]["enabled"], "layers": layers},
-        "encode": {"enabled": r["encode"]["enabled"], "mode": r["encode"]["mode"], "simple": r["encode"]["simple"],
-                   **({"advanced": r["encode"]["advanced"]} if r["encode"]["advanced"] else {})},
         "tracks": {"enabled": r["tracks"]["enabled"],
                    "items": [{"id": i["id"], "enabled": i["enabled"]} for i in r["tracks"]["items"]]},
+        "encode": {"enabled": r["encode"]["enabled"], "mode": r["encode"]["mode"], "simple": r["encode"]["simple"],
+                   **({"advanced": r["encode"]["advanced"]} if r["encode"]["advanced"] else {})},
         "output": {"container": r["output"]["container"], "video_only": r["output"]["video_only"],
                    **({"folder": r["output"]["folder"]} if r["output"]["folder"] else {})},
     })

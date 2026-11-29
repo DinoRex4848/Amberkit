@@ -22,7 +22,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, Callable
 
-from . import encode, filters, library
+from . import encode, filters, library, tracks
 from .models import Model
 from .probe import MediaInfo
 
@@ -374,9 +374,7 @@ def _source_inputs(source: Path, seek: list[str] | None = None) -> list[str]:
     return ["-fflags", "+genpts", *seek, "-i", str(source), *seek, "-i", str(source)]
 
 
-def track_id(kind: str, n: int) -> str:
-    """The id Tracks & names gives a track: ``a1`` for Audio 1, ``s2`` for Subtitles 2."""
-    return f"{kind[0].lower()}{n}"
+track_id = tracks.track_id
 
 
 def container_drops(info: MediaInfo, drop: frozenset[str], container: str,
@@ -393,8 +391,8 @@ def container_drops(info: MediaInfo, drop: frozenset[str], container: str,
     audio = [t for t in info.tracks if t.kind == "Audio" and t.codec not in MP4_AUDIO]
     styled = [t for t in info.tracks if t.kind == "Subtitles" and t.codec in ("ass", "ssa")
               and track_id(t.kind, t.n) not in drop]
-    for tracks, why in ((images, "picture-based subtitles ({})"), (audio, "{} audio")):
-        kept = [t for t in tracks if track_id(t.kind, t.n) not in drop]
+    for found, why in ((images, "picture-based subtitles ({})"), (audio, "{} audio")):
+        kept = [t for t in found if track_id(t.kind, t.n) not in drop]
         if kept:
             out |= {track_id(t.kind, t.n) for t in kept}
             formats = ", ".join(sorted({t.fmt for t in kept}))
@@ -410,22 +408,38 @@ def container_drops(info: MediaInfo, drop: frozenset[str], container: str,
 
 
 def _carry_streams(audio: int, other: int, info: MediaInfo | None = None, drop: frozenset[str] = frozenset(),
-                   container: str = "mkv") -> list[str]:
-    """Everything but the video, copied from the source, less the tracks unticked in Tracks & names.
+                   container: str = "mkv", arrangement: list[dict[str, Any]] | None = None) -> list[str]:
+    """Everything but the video, copied from the source, as the track arrangement says (see core/tracks.py):
+    the tracks kept, in its order, with its names, languages and default and forced flags.
 
-    ``drop`` holds track ids (``a2``, ``s1``), ``f`` for every attachment and ``c`` for chapters.
-    Subtitles Matroska cannot hold (MP4's text subtitles) are converted to SRT, keeping their text and timing.
+    ``drop`` holds track ids left out on top of it (``a2``, ``s1``; ``f`` for every attachment and ``c`` for
+    chapters): those the container cannot hold. Subtitles Matroska cannot hold (MP4's text subtitles) are
+    converted to SRT, keeping their text and timing.
     """
-    tracks = info.tracks if info else []
     args: list[str] = []
-    for kind, letter, inp in (("Audio", "a", audio), ("Subtitles", "s", other)):
-        mine = [t for t in tracks if t.kind == kind]
-        if info is not None and not mine:
-            continue  # the file has none
-        if not any(track_id(kind, t.n) in drop for t in mine):
-            args += ["-map", f"{inp}:{letter}?"]
-        else:
-            args += [a for t in mine if track_id(kind, t.n) not in drop for a in ("-map", f"{inp}:{letter}:{t.n - 1}")]
+    if info is None:
+        args += ["-map", f"{audio}:a?", "-map", f"{other}:s?"]
+        kept_subs: list = []
+    else:
+        arrangement = tracks.arrangement_of(info, arrangement)
+        by_id = {track_id(t.kind, t.n): t for t in info.tracks}
+        chosen = [(c, by_id[c["id"]]) for c in arrangement
+                  if c["id"] in by_id and c["keep"] and c["id"] not in drop]
+        meta: list[str] = []
+        kept_subs = []
+        for kind, letter, inp in (("Audio", "a", audio), ("Subtitles", "s", other)):
+            mine = [(c, t) for c, t in chosen if t.kind == kind]
+            for k, (choice, t) in enumerate(mine):
+                args += ["-map", f"{inp}:{letter}:{t.n - 1}"]
+                if choice["name"] != t.title:
+                    meta += [f"-metadata:s:{letter}:{k}", f"title={choice['name']}"]
+                if choice["lang"] != t.code:
+                    meta += [f"-metadata:s:{letter}:{k}", f"language={choice['lang']}"]
+                flags = "+".join(f for f in ("default", "forced") if choice[f]) or "0"
+                meta += [f"-disposition:{letter}:{k}", flags]
+            if kind == "Subtitles":
+                kept_subs = [t for _, t in mine]
+        args += meta
     if "f" not in drop:
         args += ["-map", f"{other}:t?"]
     # MP4 holds text subtitles only as its own format, mov_text.
@@ -433,7 +447,6 @@ def _carry_streams(audio: int, other: int, info: MediaInfo | None = None, drop: 
              "-c:a", "copy", "-c:s", "mov_text" if container == "mp4" else "copy", "-c:t", "copy"]
     if container == "mp4":
         return args
-    kept_subs = [t for t in tracks if t.kind == "Subtitles" and track_id("Subtitles", t.n) not in drop]
     for n, track in enumerate(kept_subs):
         if track.codec in SUBTITLE_CONVERT:
             args += [f"-c:s:{n}", SUBTITLE_CONVERT[track.codec]]
@@ -459,6 +472,7 @@ def plan_job(
     name: str = "",
     title: str | None = None,
     drop: frozenset[str] | set[str] | list[str] = frozenset(),
+    arrangement: list[dict[str, Any]] | None = None,
     measure: Any = None,
     plugins: set[str] | None = None,
     index_dir: str = "",
@@ -470,7 +484,8 @@ def plan_job(
 
     ``find_model(id) -> Model`` and ``engine_path(model, w, h, precision) -> Path | None``
     are passed in, so planning needs neither the models folder nor a GPU in tests.
-    ``drop`` names the tracks unticked in Tracks & names (see ``_carry_streams``).
+    ``arrangement`` is the file's track arrangement from Tracks & names (see core/tracks.py): which tracks
+    are kept, in what order, named and flagged how. ``drop`` names tracks to leave out on top of it.
     ``measure(script) -> {"width", "height", "frames", "fps"}`` runs a script on a blank picture of the
     source's shape, for filters that change the size (``None`` in tests: such filters are an error).
     ``plugins`` are the VapourSynth plugins installed, to check each filter's ``requires``.
@@ -487,10 +502,13 @@ def plan_job(
     tracks_on = tracks_part.get("enabled", True)
     # Choices made in a part that is off are not used, and the check before Start says so (rule 8).
     ignored = []
+    arrangement = tracks.arrangement_of(info, arrangement, drop)
     if not (tracks_on and items.get("t1", True)):
-        if drop:
-            ignored.append(("the tracks unticked there are kept", "Audio & subtitles"))
-        drop = frozenset()
+        if tracks.is_changed(info, arrangement):
+            ignored.append(("the source's tracks are kept as they are, whatever was changed there",
+                            "Audio & subtitles"))
+        arrangement = tracks.source_arrangement(info)
+    drop = tracks.dropped(arrangement)
     if not (tracks_on and items.get("t2", True)):
         if name or title is not None:
             ignored.append(("the output names and titles typed there are not used", "Episode names"))
@@ -577,7 +595,7 @@ def plan_job(
         plan.size = None if resizes else (info.width, info.height)
         plan.route = ROUTE_FFMPEG if encode_on else ROUTE_REMUX
         chapters: list[str] = []
-        carry = _carry_streams(1, 2, info, drop, container)
+        carry = _carry_streams(1, 2, info, drop, container, arrangement)
         if seek and not encode_on:
             # A copied video starts at the keyframe before the trim, and the audio and subtitles with it.
             start = info.video_start + first / fps
@@ -821,6 +839,6 @@ def plan_job(
                                         "layer the output has square pixels, so the picture looks squeezed unless "
                                         "Resize gives it its display shape."))
     plan.ffmpeg = [*head, *offset, "-f", "yuv4mpegpipe", "-i", "-", *_source_inputs(source, seek), "-map", "0:v:0",
-                   *_carry_streams(1, 2, info, drop, container), *video_args, *aspect,
+                   *_carry_streams(1, 2, info, drop, container, arrangement), *video_args, *aspect,
                    *_colour_tags(info, video_args, matrix), *rest]
     return plan

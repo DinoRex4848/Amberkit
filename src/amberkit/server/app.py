@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .. import __version__
-from ..core import encode, filters, paths, profiles, recipes, themes, tools
+from ..core import encode, filters, paths, probe, profiles, recipes, themes, tools
 from ..core.models import ModelError
 from ..core.session import ScriptError, Session, SessionError
 from ..core.settings import SettingsError, SettingsStore
@@ -126,6 +126,7 @@ def create_app(
             "log": session.queue.log_lines(),
             "models": session.list_models(),
             "encoders": list(encode.encoders()),
+            "languages": probe.language_list(),
             "shell": {"native": shell is not None},
             "paths": {"themes": str(paths.user_themes_dir()), "settings": str(store.path)},
         }
