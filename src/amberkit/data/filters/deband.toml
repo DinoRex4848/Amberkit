@@ -1,0 +1,41 @@
+# A VS filter shipped with Amberkit. Read-only: duplicate it to change it.
+# Format: docs/how-it-works/vs-filters.md
+
+order = 6
+name = "Deband"
+category = "Clean up"
+description = "Smooths colour banding in gradients (skies, dark scenes) while leaving edges alone. 0 switches it off."
+version = 1
+format = "yuv16"
+keeps_size = true
+bypass = "threshold"
+
+[[settings]]
+id = "threshold"
+label = "Threshold"
+kind = "number"
+min = 0
+max = 10
+step = 0.5
+default = 2
+help = "How big a step in brightness still counts as banding. Higher smooths more, and can blur faint detail."
+
+[[settings]]
+id = "radius"
+label = "Radius"
+kind = "number"
+min = 4
+max = 32
+step = 1
+default = 12
+help = "How far, in pixels, the smoothing reaches."
+
+[script]
+code = """
+# Smooth everything, then keep the smoothed value only where it is close to the original:
+# a gradient's small steps are smoothed, real edges are not.
+r = int(radius)
+smooth = core.std.BoxBlur(clip, hradius=r, vradius=r, hpasses=2, vpasses=2)
+limit = threshold * 256  # in 16-bit units: 1 means one step of 8-bit video
+clip = core.std.Expr([clip, smooth], [f"x y - abs {limit} < y x ?"])
+"""

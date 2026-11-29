@@ -1,0 +1,10 @@
+# An encoder profile shipped with Amberkit. Read-only: save a copy to change it.
+# Format: docs/how-it-works/recipes.md
+
+order = 3
+name = "H.264 · 8-bit"
+description = "Plays everywhere. No HDR. x264."
+
+[encode]
+mode = "simple"
+simple = { encoder = "h264", rate = "quality", quality = 19, preset = "slow", depth = 8 }

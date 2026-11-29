@@ -1,0 +1,27 @@
+# A VS filter shipped with Amberkit. Read-only: duplicate it to change it.
+# Format: docs/how-it-works/vs-filters.md
+
+order = 4
+name = "Denoise (Light)"
+category = "Denoise"
+description = "Gentle non-local means denoise on the graphics card (KNLMeansCL), for clean sources with a little noise. 0 switches it off."
+version = 1
+requires = ["knlm"]
+format = "yuv16"
+keeps_size = true
+bypass = "strength"
+
+[[settings]]
+id = "strength"
+label = "Strength"
+kind = "number"
+min = 0
+max = 3
+step = 0.1
+default = 0.6
+
+[script]
+code = """
+clip = core.knlm.KNLMeansCL(clip, d=1, a=2, s=4, h=strength, channels="Y")
+clip = core.knlm.KNLMeansCL(clip, d=1, a=2, s=4, h=strength * 0.8, channels="UV")
+"""

@@ -10,6 +10,7 @@
 #   text     free text
 #   folder   a folder path; empty means "use the default"
 #   secret   kept in the system credential store, never in the settings file
+#   recipe   one of the recipes (built-in or the user's own)
 #   shortcuts / prompts   special lists drawn from their own data files
 #
 # `wired = true` marks settings that already change how the app behaves.
@@ -142,48 +143,17 @@ icon = "file-cog"
   [[category.setting]]
   key = "new_project_recipe"
   label = "Recipe for new projects"
-  kind = "choice"
+  kind = "recipe"
   default = "upscale-finish"
-  options = [
-    { value = "upscale-2x", label = "Upscale 2×" },
-    { value = "upscale-finish", label = "Upscale and finish a season" },
-    { value = "light-denoise", label = "Clean up: light denoise" },
-    { value = "shrink-av1", label = "Shrink: AV1" },
-    { value = "shrink-hevc", label = "Shrink: HEVC" },
-    { value = "remux-languages", label = "Remux: keep chosen languages" },
-    { value = "fix-names", label = "Fix names and metadata" },
-  ]
-
-  [[category.setting]]
-  key = "encoder_profile"
-  label = "Default encoder profile"
-  kind = "choice"
-  default = "av1-10bit"
-  options = [
-    { value = "av1-10bit", label = "AV1 · 10-bit" },
-    { value = "hevc-10bit", label = "HEVC · 10-bit" },
-    { value = "h264-8bit", label = "H.264 · 8-bit" },
-    { value = "ffv1", label = "FFV1 · lossless" },
-  ]
-  help = "The encoder a new project's recipe starts with."
+  help = "The recipe a folder starts with the first time you open it. Your own saved recipes are listed too."
   wired = true
-
-  [[category.setting]]
-  key = "container"
-  label = "Default container"
-  kind = "choice"
-  default = "mkv"
-  options = [
-    { value = "mkv", label = "MKV" },
-    { value = "mp4", label = "MP4" },
-  ]
 
   [[category.setting]]
   key = "output_name"
   label = "Output naming pattern"
   kind = "text"
   default = "{name}"
-  help = "{name} is the source file name without its extension. Outputs are always .mkv for now."
+  help = "{name} is the source file name without its extension. The extension follows the recipe's container."
   wired = true
 
   [[category.setting]]
@@ -205,6 +175,8 @@ icon = "file-cog"
   label = "Keep the source's modified time on outputs"
   kind = "toggle"
   default = false
+  help = "Gives each finished output the date and time its source was last changed, so the two sort together."
+  wired = true
 
 [[category]]
 id = "tracks"
@@ -483,6 +455,19 @@ icon = "hard-drive"
   label = "Data folder"
   kind = "folder"
   default = ""
+
+  [[category.setting]]
+  key = "project_files"
+  label = "Project files"
+  kind = "choice"
+  default = "beside"
+  options = [
+    { value = "beside", label = "Beside the videos" },
+    { value = "data", label = "In Amberkit's data folder" },
+    { value = "off", label = "Do not save projects" },
+  ]
+  help = "A folder's recipe, ticks, names and unticked tracks are kept in a small file, amberkit-project.json. Beside the videos, it travels with them; in the data folder, the video folders stay untouched."
+  wired = true
 
   [[category.setting]]
   key = "temp_folder"

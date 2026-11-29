@@ -12,14 +12,17 @@ Routes (rule 4, the lightest route wins):
 """
 from __future__ import annotations
 
+import re
 import shlex
 import subprocess
 import sys
+import textwrap
 from dataclasses import dataclass, field
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from . import encode
+from . import encode, filters, library
 from .models import Model
 from .probe import MediaInfo
 
@@ -35,6 +38,10 @@ UNKNOWN = {"", "unknown", "unspecified", "reserved"}
 MATRIX_TAG = {v: k for k, v in MATRIX.items()}
 #: Subtitle formats Matroska cannot hold as they are, and what they become.
 SUBTITLE_CONVERT = {"mov_text": "srt", "tx3g": "srt"}
+#: Subtitle formats that can become MP4's text subtitles (styling is lost).
+MP4_TEXT_SUBS = {"subrip", "srt", "ass", "ssa", "mov_text", "tx3g", "webvtt", "text"}
+#: Audio formats MP4 holds.
+MP4_AUDIO = {"aac", "ac3", "eac3", "mp3", "opus", "flac", "alac", "dts"}
 INTERLACED = {"tt", "bb", "tb", "bt"}
 
 
@@ -68,6 +75,8 @@ class Plan:
     size: tuple[int, int] | None = None
     #: What the output should hold: audio and subtitle counts, attachments, and whether it has chapters.
     keeps: dict[str, int] = field(default_factory=dict)
+    #: The video's length in seconds when a filter changes it (trims, or a new frame rate); else None.
+    duration: float | None = None
     problems: list[Problem] = field(default_factory=list)
 
     @property
@@ -91,21 +100,46 @@ def matrix_of(info: MediaInfo) -> str:
 def clean_name(name: str) -> str:
     """A file name safe on Windows and Linux: no path separators or reserved characters, no trailing dots."""
     name = "".join(c for c in name if c not in '<>:"/\\|?*' and ord(c) >= 32)
-    return name.strip().rstrip(".").strip()
+    name = name.strip().rstrip(".").strip()
+    # Windows keeps these names for devices, with any extension: "CON" or "nul.mkv" cannot be files there.
+    if name.split(".")[0].strip().lower() in library.WINDOWS_DEVICES:
+        name = f"{name}_"
+    return name
+
+
+def container_of(recipe: dict) -> str:
+    """"mkv" or "mp4", from the recipe's Output part."""
+    return "mp4" if str(recipe.get("output", {}).get("container") or "MKV").upper() == "MP4" else "mkv"
 
 
 def output_path(source: Path, recipe: dict, settings: dict, name: str = "") -> Path:
     """Where a job's output goes. ``name`` (without extension) replaces the naming pattern for this file."""
     folder = str(recipe.get("output", {}).get("folder") or settings.get("general.output_folder") or "")
-    base = Path(folder) if folder else source.parent / "Amberkit"
+    # A relative folder (as a project file keeps one inside its folder) is beside the source.
+    base = (source.parent / folder if not Path(folder).is_absolute() else Path(folder)) if folder \
+        else source.parent / "Amberkit"
     if not clean_name(name):
         pattern = str(settings.get("defaults.output_name") or "{name}")
         try:
             name = pattern.format(name=source.stem)
         except (KeyError, IndexError, ValueError):
             name = source.stem
-    name = clean_name(name).removesuffix(".mkv") or source.stem
-    return base / f"{name}.mkv"
+    ext = container_of(recipe)
+    name = clean_name(name).removesuffix(f".{ext}").removesuffix(".mkv") or source.stem
+    return base / f"{name}.{ext}"
+
+
+def foreign_folder(folder: str) -> bool:
+    """Whether a saved output folder is a path from the other kind of system (``D:\\Out`` read on Linux,
+    ``/mnt/out`` read on Windows), which would otherwise be taken as a folder name beside the source."""
+    if not folder or Path(folder).is_absolute():
+        return False
+    return bool(re.match(r"^([A-Za-z]:[\\/]|\\\\|/)", folder))
+
+
+def one_line(text: str) -> str:
+    """Text for a comment line of a script: a line break in a name must not start a line of code."""
+    return " ".join(str(text).splitlines())
 
 
 def partial_of(output: Path) -> Path:
@@ -113,7 +147,8 @@ def partial_of(output: Path) -> Path:
 
 
 def active_layers(recipe: dict) -> list[dict]:
-    """Layers that take part in the job. Off, or at strength 0, means left out (rule 7)."""
+    """Layers that take part in the job. Off, or at strength 0, means left out (rule 7): Recover Detail at 0,
+    and a filter whose ``bypass`` setting (its strength) is 0."""
     video = recipe.get("video", {})
     if not video.get("enabled"):
         return []
@@ -121,11 +156,50 @@ def active_layers(recipe: dict) -> list[dict]:
     for layer in video.get("layers", []):
         if not layer.get("enabled"):
             continue
-        values = [s.get("value") for s in layer.get("settings", [])]
-        if layer.get("type") in ("recover", "filter") and values and all(v == 0 for v in values):
+        values = {s.get("id"): s.get("value") for s in layer.get("settings", [])}
+        if layer.get("type") == "recover" and values and all(v == 0 for v in values.values()):
+            continue
+        if layer.get("type") == "filter" and layer.get("bypass") and values.get(layer["bypass"]) == 0:
             continue
         out.append(layer)
     return out
+
+
+#: ffprobe pixel formats → VapourSynth formats, for measuring a script without opening the file.
+VS_FORMATS = {"yuv420p": "YUV420P8", "yuvj420p": "YUV420P8", "nv12": "YUV420P8", "yuv420p10le": "YUV420P10",
+              "p010le": "YUV420P10", "yuv420p12le": "YUV420P12", "yuv420p16le": "YUV420P16",
+              "yuv422p": "YUV422P8", "yuvj422p": "YUV422P8", "yuv422p10le": "YUV422P10", "yuv422p12le": "YUV422P12",
+              "yuv444p": "YUV444P8", "yuvj444p": "YUV444P8", "yuv444p10le": "YUV444P10", "yuv444p12le": "YUV444P12",
+              "yuv444p16le": "YUV444P16", "gray": "GRAY8", "gray10le": "GRAY10", "gray16le": "GRAY16",
+              "gbrp": "RGB24", "rgb24": "RGB24", "bgr24": "RGB24", "gbrp10le": "RGB30", "gbrp16le": "RGB48"}
+
+
+def vs_format(pix_fmt: str) -> str:
+    if pix_fmt in VS_FORMATS:
+        return VS_FORMATS[pix_fmt]
+    return "YUV420P10" if "10" in pix_fmt else "YUV420P8"
+
+
+def source_line(source: Path, index_dir: str = "") -> str:
+    """The script line that opens the video. BestSource indexes a file the first time it opens it (a pass
+    through the whole file) and keeps the index in ``index_dir``, so later opens are quick."""
+    cache = f", cachepath={index_dir!r}" if index_dir else ""
+    return f"clip = core.bs.VideoSource({str(source)!r}{cache})"
+
+
+def filter_lines(layer: dict, n: int, matrix: str = "709") -> list[str]:
+    """A filter layer as script lines: its code in a function of its own, so one layer's variables never
+    leak into the next, called with its settings."""
+    args = ", ".join(f"{s['id']}={s['value']!r}" for s in layer.get("settings", []))
+    name = f"layer_{n}"
+    code = str(layer.get("code") or "").strip("\n") or "pass"
+    lines = [f"# VS filter: {one_line(layer.get('title', 'Filter'))}"
+             + (f" (version {layer['version']})" if layer.get("version") else "")]
+    if layer.get("format") == "yuv16":
+        lines.append(f"clip = to_16bit(clip, matrix={matrix!r})")
+    lines += [f"def {name}(clip{', ' if args else ''}{args}):", textwrap.indent(code, "    "), "    return clip",
+              f"clip = {name}(clip)"]
+    return lines
 
 
 def _video_args(recipe: dict, problems: list[Problem]) -> tuple[list[str], int]:
@@ -147,6 +221,78 @@ def _video_args(recipe: dict, problems: list[Problem]) -> tuple[list[str], int]:
         problems.append(Problem("error", f"Encode: {exc}"))
         return [], 10
     return args, int(simple.get("depth", 10))
+
+
+def hdr_params(info: MediaInfo, style: str) -> str:
+    """HDR10 mastering display and light level, in an encoder's own parameter spelling, or ""."""
+    m, cll = info.mastering, info.light_level
+    if style == "x265":
+        parts = ["hdr10=1", "repeat-headers=1"]
+        if m:
+            c = lambda k: round(m[k] * 50000)  # noqa: E731  (chromaticity in units of 0.00002)
+            parts.append(f"master-display=G({c('green_x')},{c('green_y')})B({c('blue_x')},{c('blue_y')})"
+                         f"R({c('red_x')},{c('red_y')})WP({c('white_point_x')},{c('white_point_y')})"
+                         f"L({round(m['max_luminance'] * 10000)},{round(m['min_luminance'] * 10000)})")
+        if cll:
+            parts.append(f"max-cll={cll[0]},{cll[1]}")
+        return ":".join(parts)
+    if style == "svtav1":
+        parts = ["enable-hdr=1"]
+        if m:
+            f = lambda k: f"{m[k]:.4f}"  # noqa: E731
+            parts.append(f"mastering-display=G({f('green_x')},{f('green_y')})B({f('blue_x')},{f('blue_y')})"
+                         f"R({f('red_x')},{f('red_y')})WP({f('white_point_x')},{f('white_point_y')})"
+                         f"L({m['max_luminance']:.4f},{m['min_luminance']:.4f})")
+        if cll:
+            parts.append(f"content-light={cll[0]},{cll[1]}")
+        return ":".join(parts)
+    return ""
+
+
+def _merge_params(args: list[str], option: str, params: str) -> list[str]:
+    """Add ``params`` to ``option`` (``-x265-params``), joining any already there."""
+    if option in args[:-1]:
+        i = args.index(option) + 1
+        return [*args[:i], f"{args[i]}:{params}", *args[i + 1:]]
+    return [*args, option, params]
+
+
+def _keep_hdr(source: Path, info: MediaInfo, recipe: dict, video_args: list[str], depth: int,
+              problems: list[Problem]) -> list[str]:
+    """Carry an HDR source's metadata into the encode when Keep HDR is on, or say what will be lost (rule 8).
+    Colour tags (PQ or HLG, BT.2020) are always carried; this is the mastering and light-level metadata."""
+    part = recipe.get("encode", {})
+    lost = f"{source.name} is {info.hdr}."
+    if part.get("mode") == "advanced":
+        if info.hdr == "HDR10" and not any("master-display" in a or "mastering-display" in a for a in video_args):
+            problems.append(Problem("warn", f"{lost} Its colour tags are kept, but Advanced arguments carry its "
+                                            "mastering metadata only if you add it (x265: master-display, "
+                                            "SVT-AV1: mastering-display)."))
+        return video_args
+    simple = part.get("simple", {})
+    try:
+        enc = encode.encoder(str(simple.get("encoder", "")))
+    except encode.EncodeError:
+        return video_args
+    if depth == 8:
+        problems.append(Problem("warn", f"{lost} An 8-bit encode will show banding in HDR. Choose 10-bit in Encode."))
+    if not enc["hdr"]:
+        problems.append(Problem("warn", f"{lost} {enc['label']} cannot encode HDR: the colour tags are kept but the "
+                                        "picture is not made for HDR. Choose AV1 or HEVC to keep HDR."))
+        return video_args
+    if not simple.get("keep_hdr", True):
+        problems.append(Problem("warn", f"{lost} Keep HDR is off in Encode, so its mastering and light-level metadata "
+                                        "will be dropped. The colour tags are kept."))
+        return video_args
+    if info.hdr != "HDR10" or not (info.mastering or info.light_level):
+        return video_args  # HLG, or HDR10 without static metadata: the colour tags are all there is
+    style = enc.get("hdr_meta", "")
+    if not style:
+        problems.append(Problem("warn", f"{lost} {enc['label']} cannot write HDR10 mastering metadata: the colour "
+                                        "tags are kept, the mastering and light-level metadata are not."))
+        return video_args
+    return _merge_params(video_args, f"-{style}-params" if style != "x265" else "-x265-params",
+                         hdr_params(info, style))
 
 
 def is_rgb(info: MediaInfo) -> bool:
@@ -195,7 +341,38 @@ def track_id(kind: str, n: int) -> str:
     return f"{kind[0].lower()}{n}"
 
 
-def _carry_streams(audio: int, other: int, info: MediaInfo | None = None, drop: frozenset[str] = frozenset()) -> list[str]:
+def container_drops(info: MediaInfo, drop: frozenset[str], container: str,
+                    video_only: bool) -> tuple[frozenset[str], list[str]]:
+    """Tracks the output cannot hold, added to ``drop``, with a warning for each kind (rule 8).
+    Video only leaves out everything but the picture, as asked."""
+    every = {track_id(t.kind, t.n) for t in info.tracks} | {"f", "c"}
+    if video_only:
+        return frozenset(every), []
+    if container != "mp4":
+        return drop, []
+    out, warnings = set(drop), []
+    images = [t for t in info.tracks if t.kind == "Subtitles" and t.codec not in MP4_TEXT_SUBS]
+    audio = [t for t in info.tracks if t.kind == "Audio" and t.codec not in MP4_AUDIO]
+    styled = [t for t in info.tracks if t.kind == "Subtitles" and t.codec in ("ass", "ssa")
+              and track_id(t.kind, t.n) not in drop]
+    for tracks, why in ((images, "picture-based subtitles ({})"), (audio, "{} audio")):
+        kept = [t for t in tracks if track_id(t.kind, t.n) not in drop]
+        if kept:
+            out |= {track_id(t.kind, t.n) for t in kept}
+            formats = ", ".join(sorted({t.fmt for t in kept}))
+            warnings.append(f"MP4 cannot hold {why.format(formats)}; {len(kept)} track{'s' if len(kept) != 1 else ''} "
+                            "will be left out. MKV keeps everything.")
+    if info.attachments and "f" not in drop:
+        out.add("f")
+        warnings.append(f"MP4 cannot hold attachments; the {info.attachments} font{'s' if info.attachments != 1 else ''} "
+                        "will be left out, so styled subtitles lose their fonts.")
+    if styled:
+        warnings.append("MP4 subtitles are plain text: the styling of ASS subtitles (fonts, positions, karaoke) is lost.")
+    return frozenset(out), warnings
+
+
+def _carry_streams(audio: int, other: int, info: MediaInfo | None = None, drop: frozenset[str] = frozenset(),
+                   container: str = "mkv") -> list[str]:
     """Everything but the video, copied from the source, less the tracks unticked in Tracks & names.
 
     ``drop`` holds track ids (``a2``, ``s1``), ``f`` for every attachment and ``c`` for chapters.
@@ -205,14 +382,19 @@ def _carry_streams(audio: int, other: int, info: MediaInfo | None = None, drop: 
     args: list[str] = []
     for kind, letter, inp in (("Audio", "a", audio), ("Subtitles", "s", other)):
         mine = [t for t in tracks if t.kind == kind]
+        if info is not None and not mine:
+            continue  # the file has none
         if not any(track_id(kind, t.n) in drop for t in mine):
             args += ["-map", f"{inp}:{letter}?"]
         else:
             args += [a for t in mine if track_id(kind, t.n) not in drop for a in ("-map", f"{inp}:{letter}:{t.n - 1}")]
     if "f" not in drop:
         args += ["-map", f"{other}:t?"]
+    # MP4 holds text subtitles only as its own format, mov_text.
     args += ["-map_chapters", "-1" if "c" in drop else str(other), "-map_metadata", str(other),
-             "-c:a", "copy", "-c:s", "copy", "-c:t", "copy"]
+             "-c:a", "copy", "-c:s", "mov_text" if container == "mp4" else "copy", "-c:t", "copy"]
+    if container == "mp4":
+        return args
     kept_subs = [t for t in tracks if t.kind == "Subtitles" and track_id("Subtitles", t.n) not in drop]
     for n, track in enumerate(kept_subs):
         if track.codec in SUBTITLE_CONVERT:
@@ -239,26 +421,50 @@ def plan_job(
     name: str = "",
     title: str | None = None,
     drop: frozenset[str] | set[str] | list[str] = frozenset(),
+    measure: Any = None,
+    plugins: set[str] | None = None,
+    index_dir: str = "",
 ) -> Plan:
     """Plan one job.
 
     ``find_model(id) -> Model`` and ``engine_path(model, w, h, precision) -> Path | None``
     are passed in, so planning needs neither the models folder nor a GPU in tests.
     ``drop`` names the tracks unticked in Tracks & names (see ``_carry_streams``).
+    ``measure(script) -> {"width", "height", "frames", "fps"}`` runs a script on a blank picture of the
+    source's shape, for filters that change the size (``None`` in tests: such filters are an error).
+    ``plugins`` are the VapourSynth plugins installed, to check each filter's ``requires``.
+    ``index_dir`` is where BestSource keeps its frame index (otherwise a folder in the user's home).
     """
-    drop = frozenset(drop)
+    # Tracks & names switched off (the part, or one of its cards): its choices are not used.
+    tracks_part = recipe.get("tracks", {})
+    items = {i.get("id"): i.get("enabled", True) for i in tracks_part.get("items", []) if isinstance(i, dict)}
+    tracks_on = tracks_part.get("enabled", True)
+    if not (tracks_on and items.get("t1", True)):
+        drop = frozenset()
+    if not (tracks_on and items.get("t2", True)):
+        name, title = "", None
+    container = container_of(recipe)
+    drop, container_warnings = container_drops(info, frozenset(drop), container,
+                                               bool(recipe.get("output", {}).get("video_only")))
     output = output_path(source, recipe, settings, name)
     plan = Plan(route=ROUTE_REMUX, output=output, partial=partial_of(output), frames=info.frames,
                 keeps=_keeps(info, drop))
     problems = plan.problems
+    problems += [Problem("warn", w) for w in container_warnings]
     if output.resolve() == source.resolve():
         problems.append(Problem("error", "The output would replace the source. Choose another output folder."))
+    out_folder = str(recipe.get("output", {}).get("folder") or "")
+    if foreign_folder(out_folder):
+        problems.append(Problem("error", f"The output folder {out_folder} is a path from another computer. "
+                                         "Choose an output folder in Output."))
 
     layers = active_layers(recipe)
     encode_on = bool(recipe.get("encode", {}).get("enabled"))
     if layers and not encode_on:
         problems.append(Problem("error", "Video layers change the picture, so Encode must be on."))
     video_args, depth = _video_args(recipe, problems) if encode_on else (["-c:v", "copy"], 0)
+    if info.hdr and encode_on:
+        video_args = _keep_hdr(source, info, recipe, video_args, depth, problems)
     precision = "fp32" if settings.get("models.precision") == "fp32" else "fp16"
 
     head = [str(ffmpeg), "-hide_banner", "-nostdin", "-loglevel", "warning", "-y"]
@@ -266,15 +472,19 @@ def plan_job(
     if title is not None:
         # The file's title, which players show. After -map_metadata, so it replaces the source's.
         rest += ["-metadata", f"title={title}"]
-    rest += ["-max_interleave_delta", INTERLEAVE_DELTA, "-f", "matroska", str(plan.partial)]
+    muxer = ["-f", "mp4", "-movflags", "+faststart"] if container == "mp4" else ["-f", "matroska"]
+    rest += ["-max_interleave_delta", INTERLEAVE_DELTA, *muxer, str(plan.partial)]
     tail = [*_colour_tags(info, video_args), *rest] if encode_on else rest
 
     if info.covers:
         problems.append(Problem("warn", f"{source.name} has a cover picture, which is not carried into the output."))
-    if info.hdr and encode_on:
-        problems.append(Problem("warn", f"{source.name} is {info.hdr}. Its colour tags are kept, but the mastering "
-                                        "and brightness metadata are not carried yet (Keep HDR arrives in "
-                                        "milestone 2)."))
+    if info.extra_video:
+        problems.append(Problem("warn", f"{source.name} has {info.extra_video + 1} video streams. Only the first is "
+                                        "carried into the output."))
+    if info.data_streams:
+        problems.append(Problem("warn", f"{source.name} has {info.data_streams} data stream"
+                                        f"{'s' if info.data_streams != 1 else ''} (such as timecode), which "
+                                        f"{'are' if info.data_streams != 1 else 'is'} not carried into the output."))
     for kind in info.dynamic_hdr if encode_on else []:
         problems.append(Problem("warn", f"{source.name} has {kind} metadata, which will be dropped. The HDR10 "
                                         "base picture is kept where the file has one."))
@@ -284,29 +494,59 @@ def plan_job(
         plan.size = None if resizes else (info.width, info.height)
         plan.route = ROUTE_FFMPEG if encode_on else ROUTE_REMUX
         plan.ffmpeg = [*head, "-progress", "pipe:1", "-i", str(source), *_source_inputs(source),
-                       "-map", f"0:{info.video_index}", *_carry_streams(1, 2, info, drop), *video_args, *tail]
+                       "-map", f"0:{info.video_index}", *_carry_streams(1, 2, info, drop, container), *video_args, *tail]
         return plan
 
     plan.route = ROUTE_VS
     lines = [
-        f"# Amberkit job script for {source.name}",
+        f"# Amberkit job script for {one_line(source.name)}",
         "# Run it by hand with:  vspipe -c y4m <this file> - | ffmpeg -i - ...",
         "import vapoursynth as vs",
-        "from amberkit.core.vs_layers import model, recover_detail",
+        "from amberkit.core.vs_layers import model, recover_detail, to_16bit",
         "core = vs.core",
         "",
-        f"clip = core.bs.VideoSource({str(source)!r})",
+        source_line(source, index_dir),
     ]
+    # The same script on a blank picture of the source's shape, with each model as a plain enlargement:
+    # it tells the size after filters that change it, without opening the file or running a model.
+    fps = info.fps or 24
+    mlines = [*lines[2:5], f"clip = core.std.BlankClip(format=vs.{vs_format(info.pix_fmt)}, width={info.width}, "
+              f"height={info.height}, length={max(1, info.frames)}, fpsnum={fps.numerator}, "
+              f"fpsden={fps.denominator}, keep=True)"]
     matrix = matrix_of(info)
     rgb_source = is_rgb(info)
     rng = "full" if info.color_range == "pc" and not rgb_source else "limited"
     width, height = info.width, info.height
+    sized = True  # False once a filter may have changed the size: then it is measured
+    measured: dict = {}
     before: str | None = None
     in_yuv_float = False
+    clip_rgb = rgb_source  # an RGB source stays RGB until a model or a 16-bit YUV filter changes it
     n_model = 0
-    for layer in layers:
+    deinterlaced = False
+
+    def remeasure() -> bool:
+        nonlocal width, height, sized, measured
+        if sized:
+            return True
+        if measure is None:
+            problems.append(Problem("error", "A filter that changes the picture size cannot be planned here."))
+            return False
+        try:
+            measured = measure("\n".join(mlines))
+        except Exception as exc:  # the script failed on a blank picture: say which layer, in its words
+            problems.append(Problem("error", f"A VS filter failed: {exc}"))
+            return False
+        width, height, sized = int(measured["width"]), int(measured["height"]), True
+        return True
+
+    model_tried = False  # a Model layer above, even one with a problem (already reported)
+    has_filter = False
+    resized_after_model = False  # a filter that may change the size ran after the last model
+    for n, layer in enumerate(layers, start=1):
         kind = layer.get("type")
         if kind == "model":
+            model_tried = True
             model_id = layer.get("model") or ""
             if not model_id:
                 problems.append(Problem("error", "The Model layer has no model chosen."))
@@ -315,6 +555,8 @@ def plan_job(
                 m = find_model(model_id)
             except Exception as exc:  # ModelError, or the models folder is gone
                 problems.append(Problem("error", str(exc)))
+                continue
+            if not remeasure():
                 continue
             if width % m.multiple_of or height % m.multiple_of:
                 problems.append(Problem("error", f"{m.name} needs a picture size that is a multiple of "
@@ -339,7 +581,7 @@ def plan_job(
                 lines += ["before = clip", f"rgb = core.resize.Bicubic(clip, format={rgb_fmt}, matrix_in_s={matrix!r})"]
             else:
                 # The first model reads the source; float YUV is used between layers after it.
-                if rgb_source:
+                if clip_rgb:
                     lines += [f"before = core.resize.Bicubic(clip, format=vs.YUV444PS, matrix_s={matrix!r})",
                               f"rgb = core.resize.Bicubic(clip, format={rgb_fmt})"]
                 else:
@@ -348,32 +590,87 @@ def plan_job(
                               f"range_in_s={rng!r})"]
             lines += [f"up = model(rgb, {engine_text!r})",
                       f"clip = core.resize.Bicubic(up, format=vs.YUV444PS, matrix_s={matrix!r})"]
+            mlines += [f"clip = core.resize.Point(clip, width=clip.width * {m.scale}, height=clip.height * {m.scale}, "
+                       "format=vs.YUV444PS)"]
             before = "before"
             in_yuv_float = True
+            clip_rgb = False
+            resized_after_model = False
             width, height = width * m.scale, height * m.scale
         elif kind == "recover":
             amount = next((s.get("value", 0) for s in layer.get("settings", []) if s.get("id") == "amount"), 0)
             if before is None:
-                problems.append(Problem("error", "Recover Detail needs a Model layer above it."))
+                if not model_tried:
+                    problems.append(Problem("error", "Recover Detail needs a Model layer above it."))
+                continue
+            if resized_after_model:
+                problems.append(Problem("error", "Recover Detail mixes in the picture from before the model, so it "
+                                                 "must sit above any layer that crops or resizes after the model."))
                 continue
             lines += ["", f"# Recover Detail: {amount}", f"clip = recover_detail(clip, before, {float(amount)!r})"]
+        elif kind == "filter":
+            title = one_line(layer.get("title") or "VS filter")
+            if layer.get("missing"):
+                problems.append(Problem("error", f"The {title} layer uses the VS filter {layer.get('filter')}, "
+                                                 "which is not installed. Import it, or remove the layer."))
+                continue
+            try:
+                filters.check_setting_ids(layer.get("settings", []))
+            except filters.FilterError as exc:
+                problems.append(Problem("error", f"The {title} layer: {exc}"))
+                continue
+            mistake = filters.check_code(str(layer.get("code") or ""))
+            if mistake:
+                problems.append(Problem("error", f"The {title} layer's script has a mistake. {mistake}"))
+                continue
+            missing = [r for r in layer.get("requires", []) if plugins is not None and r not in plugins]
+            if missing:
+                problems.append(Problem("error", f"The {title} layer needs the VapourSynth plugin "
+                                                 f"{', '.join(missing)}, which is not installed. Run the setup script "
+                                                 "again, or add the plugin in Settings > Tools & runtime."))
+                continue
+            code = filter_lines(layer, n, matrix)
+            has_filter = True
+            if layer.get("format") == "yuv16":
+                clip_rgb = False
+            lines += ["", *code]
+            mlines += code
+            if not layer.get("keeps_size"):
+                sized = False
+                resized_after_model = before is not None
+            if layer.get("deinterlaces") and n_model == 0:
+                deinterlaced = True
         else:
-            problems.append(Problem("error", f"The {layer.get('title', kind)} layer arrives in milestone 2. "
-                                             "Switch it off to run this recipe now."))
-    if n_model == 0 and not any(p.level == "error" for p in problems):
-        problems.append(Problem("error", "Recover Detail needs a Model layer above it."))
-    if info.field_order in INTERLACED and n_model:
+            problems.append(Problem("error", f"Amberkit does not know the {layer.get('title', kind)} layer. "
+                                             "Remove it from the recipe."))
+    # A filter can change the length or frame rate even when it keeps the size: measure whenever one runs.
+    if has_filter and measure is not None:
+        sized = False
+    if layers and not any(p.level == "error" for p in problems):
+        if remeasure() and measured:
+            fps_in = (fps.numerator, fps.denominator)
+            if int(measured["frames"]) != max(1, info.frames) or tuple(measured["fps"]) != fps_in:
+                problems.append(Problem("warn", "A VS filter changes the number of frames or the frame rate, so "
+                                                "the copied audio and subtitles will not line up with the video."))
+            plan.frames = int(measured["frames"])
+            mfps = Fraction(int(measured["fps"][0]), int(measured["fps"][1] or 1)) if measured["fps"][0] else None
+            if mfps and (plan.frames != max(1, info.frames) or tuple(measured["fps"]) != fps_in):
+                plan.duration = plan.frames / float(mfps)
+    if info.field_order in INTERLACED and n_model and not deinterlaced:
         problems.append(Problem("warn", f"{source.name} is interlaced. Models expect whole frames, so combing "
-                                        "may be enlarged too (Deinterlace arrives with VS filters in milestone 2)."))
+                                        "may be enlarged too. Add a Deinterlace layer above the model."))
     if width % 2 or height % 2:
         problems.append(Problem("error", f"The result would be {width}×{height}. The encoder needs an even width "
-                                         "and height; choose a 2× or 4× model, or crop the source."))
+                                         "and height; change the size in a Resize or Crop layer, or choose a 2× "
+                                         "or 4× model."))
     if info.hdr and n_model:
         problems.append(Problem("warn", "Models are trained on standard-range pictures. Running one on HDR is "
                                         "experimental: check the result."))
 
     out_fmt = {8: "vs.YUV420P8", 12: "vs.YUV420P12"}.get(depth, "vs.YUV420P10")
-    lines += ["", "# To the encoder", f"clip = core.resize.Bicubic(clip, format={out_fmt}, range_s={rng!r}, "
+    # An RGB source that no model turned into YUV needs the matrix here.
+    rgb_left = f", matrix_s={matrix!r}" if clip_rgb else ""
+    lines += ["", "# To the encoder", f"clip = core.resize.Bicubic(clip, format={out_fmt}, range_s={rng!r}{rgb_left}, "
               "dither_type='error_diffusion')", "clip.set_output()", ""]
     plan.size = None if resizes else (width, height)
     plan.script = "\n".join(lines)
@@ -383,10 +680,16 @@ def plan_job(
     # The pipe carries no pixel shape, so a source with non-square pixels (DVD, some TV) is given its
     # display shape again.
     aspect = []
-    if info.sar != 1 and "-aspect" not in video_args:
+    # Only while the size is the source's (times a model's scale): after Resize or Crop, pixels are square.
+    size_filter = any(not l.get("keeps_size", True) for l in layers if l.get("type") == "filter")
+    if info.sar != 1 and "-aspect" not in video_args and not size_filter:
         dar = info.sar * info.width / info.height
         aspect = ["-aspect", f"{dar.numerator}:{dar.denominator}"]
+    elif info.sar != 1 and size_filter:
+        problems.append(Problem("warn", f"{source.name} has non-square pixels (like a DVD). After a Crop or Resize "
+                                        "layer the output has square pixels, so the picture looks squeezed unless "
+                                        "Resize gives it its display shape."))
     plan.ffmpeg = [*head, *offset, "-f", "yuv4mpegpipe", "-i", "-", *_source_inputs(source), "-map", "0:v:0",
-                   *_carry_streams(1, 2, info, drop), *video_args, *aspect,
+                   *_carry_streams(1, 2, info, drop, container), *video_args, *aspect,
                    *_colour_tags(info, video_args, matrix), *rest]
     return plan

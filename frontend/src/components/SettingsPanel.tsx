@@ -19,7 +19,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import type { Category, PromptDef, Schema, Setting, Shortcut, Theme, Values } from "../lib/types";
+import type { Category, PromptDef, Schema, Setting, Shortcut, Theme, Values, RecipeEntry } from "../lib/types";
 import { Eyebrow, Kbd, Select, Switch } from "./controls";
 import { ThemeCard } from "./ThemeCard";
 
@@ -44,6 +44,8 @@ interface Props {
   themes: Theme[];
   native: boolean;
   wiredShortcuts: Set<string>;
+  /** For "Recipe for new projects". */
+  recipes: RecipeEntry[];
   onChange: (key: string, value: unknown) => void;
   onReset: (category: string) => void;
   onPickFolder: (title: string, start: string) => Promise<string | null>;
@@ -294,6 +296,12 @@ function SettingRow(props: Props & { setting: Setting; badge?: boolean }) {
     case "choice":
       control = <Select label={s.label} value={String(value)} options={s.options ?? []} onChange={(v) => onChange(s.id, v)} />;
       break;
+    case "recipe": {
+      const options = props.recipes.map((r) => ({ value: r.id, label: r.name }));
+      if (!options.some((o) => o.value === value)) options.unshift({ value: String(value), label: `${String(value)} (no longer there)` });
+      control = <Select label={s.label} value={String(value)} options={options} onChange={(v) => onChange(s.id, v)} />;
+      break;
+    }
     case "toggle":
       control = <Switch on={Boolean(value)} onChange={(v) => onChange(s.id, v)} label={s.label} />;
       break;

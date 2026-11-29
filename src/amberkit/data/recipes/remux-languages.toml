@@ -1,0 +1,18 @@
+# A starter recipe shipped with Amberkit. Read-only: save a copy to change it.
+# Format: docs/how-it-works/recipes.md
+
+order = 6
+name = "Remux: keep chosen languages"
+description = "No re-encode: the video is copied. Untick the audio and subtitle tracks you do not want in Tracks & names."
+
+[video]
+enabled = false
+
+[encode]
+enabled = false
+
+[tracks]
+enabled = true
+
+[output]
+container = "MKV"

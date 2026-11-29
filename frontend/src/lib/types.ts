@@ -14,7 +14,7 @@ export interface Option {
 }
 
 export type SettingKind =
-  | "choice" | "theme" | "toggle" | "number" | "text" | "folder" | "secret" | "shortcuts" | "prompts";
+  | "choice" | "theme" | "toggle" | "number" | "text" | "folder" | "secret" | "shortcuts" | "prompts" | "recipe";
 
 export interface Setting {
   id: string;
@@ -67,10 +67,14 @@ export type Kind = "video" | "encode" | "tracks";
 export interface LayerSetting {
   id: string;
   label: string;
+  /** "number" (a slider, the default), "toggle", or "choice" (one of `options`). */
+  kind?: "number" | "toggle" | "choice";
   min: number;
   max: number;
   step: number;
-  value: number;
+  value: number | boolean | string;
+  options?: Option[];
+  help?: string;
 }
 
 export interface Layer {
@@ -83,6 +87,56 @@ export interface Layer {
   help: string;
   /** Model layers: the chosen model's id. */
   model?: string;
+  /** VS filter layers: a copy of the filter, and which saved filter (and version) it came from. */
+  filter?: string;
+  version?: number;
+  declined?: number;
+  category?: string;
+  code?: string;
+  requires?: string[];
+  /** What the picture is given to the script as: "any" (as it is) or "yuv16" (16-bit YUV). */
+  format?: "any" | "yuv16";
+  keeps_size?: boolean;
+  /** The setting that switches the filter off at 0. */
+  bypass?: string;
+  deinterlaces?: boolean;
+  /** The script came in a project or recipe file and has not been trusted on this computer yet. */
+  untrusted?: boolean;
+  /** The layer names a VS filter that is not installed. */
+  missing?: boolean;
+}
+
+/** A saved VS filter, with the layer it gives. */
+export interface FilterEntry {
+  id: string;
+  name: string;
+  description: string;
+  builtin: boolean;
+  category: string;
+  version: number;
+  layer: Layer;
+}
+
+/** A filter layer whose saved filter has a newer version (prompt "filter_updated"). */
+export interface FilterUpdate {
+  group: string;
+  layer: string;
+  filter: string;
+  name: string;
+  version: number;
+}
+
+/** What testing a VS filter on the selected file found. */
+export interface FilterTest {
+  ok: boolean;
+  message?: string;
+  layer?: string;
+  line?: number;
+  width?: number;
+  height?: number;
+  frames?: number;
+  format?: string;
+  frame?: number;
 }
 
 export interface Model {
@@ -92,6 +146,9 @@ export interface Model {
   scale: number;
   precision: "fp16" | "fp32";
   islands: string;
+  /** The user's own words about it; "" when there are none. */
+  description?: string;
+  arch?: string;
   /** Engines already built for this model on this computer. */
   engines?: { width: number; height: number; precision: string; gpu: string; usable?: boolean }[];
 }
@@ -149,6 +206,9 @@ export interface ArgProblem {
 
 export interface Recipe {
   name: string;
+  description?: string;
+  /** The saved recipe this one was loaded from, if any. */
+  source?: { id: string; builtin: boolean };
   video: { enabled: boolean; layers: Layer[] };
   encode: EncodePart;
   tracks: { enabled: boolean; items: { id: string; title: string; summary: string; enabled: boolean }[] };
@@ -267,7 +327,9 @@ export interface Project {
   path?: string;
   groups: Group[];
   sources: Source[];
-  recipes: string[];
+  recipes: RecipeEntry[];
+  /** Filter layers whose saved filter is newer, found when the project was opened. */
+  filterUpdates?: FilterUpdate[];
   layouts: TrackLayout[];
   queue: QueueItem[];
   log: LogLine[];
@@ -292,9 +354,41 @@ export interface Bootstrap {
   settings: { values: Values; problems: string[] };
   project: Project;
   queue: QueueItem[];
+  queuePaused: boolean;
   log: LogLine[];
   models: ModelsInfo;
   encoders: Encoder[];
+  profiles: Profile[];
+  filters: { filters: FilterEntry[]; problems: string[] };
   shell: { native: boolean };
   paths: { themes: string; settings: string };
+}
+
+/** A saved recipe: built in, or the user's own. */
+export interface RecipeEntry {
+  id: string;
+  name: string;
+  description: string;
+  builtin: boolean;
+  /** Its contents, to tell when the recipe in use has been changed since it was loaded. */
+  recipe?: Recipe;
+}
+
+/** A saved Encode part. */
+export interface Profile {
+  id: string;
+  name: string;
+  description: string;
+  builtin: boolean;
+  encode: EncodePart;
+}
+
+/** The exact script and commands a job would run for one file. */
+export interface CommandPreview {
+  file: string;
+  route: string;
+  script: string;
+  commands: string;
+  output: string;
+  problems: { level: "error" | "warn"; message: string }[];
 }

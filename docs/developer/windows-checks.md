@@ -23,7 +23,38 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] **FFmpeg installed through a shim** (Scoop or Chocolatey) is found and runs. Amberkit no longer follows the shim to its target.
 - [ ] Convert a **.pth model** (PyTorch on Windows) and build its engine.
 
+### VS filters (milestone 2)
+
+- [ ] **Denoise (Light)** runs: KNLMeansCL uses OpenCL through the NVIDIA driver on Windows.
+- [ ] Every built-in filter in one job (Deinterlace, Crop, Resize, both denoisers, Deband, Sharpen, Grain): the plugin wheels for Windows load.
+- [ ] **Test** in the script editor, on a file with spaces and non-English characters in its path: it takes about a second, even the first time.
+- [ ] After a job, BestSource's index is in `%LOCALAPPDATA%\Amberkit\Cache\index`, not in a `bsindex` folder in your user folder.
+- [ ] **Save as a new filter**, then find it in the filters folder (`%APPDATA%\Amberkit\filters`) from the Library.
+
+### Recipes and projects (milestone 2)
+
+- [ ] Save recipes called **CON**, **NUL** and **日本語のレシピ**: each saves, and all show in the list. Name an output **CON** in Tracks & names: the job writes `CON_.mkv`.
+- [ ] A recipe whose output folder is a **Linux path** (`/mnt/out`, from a file made on Linux): the job refuses it and says the folder is from another computer.
+- [ ] Output folder **inside the project folder** on another drive: `amberkit-project.json` keeps it relative (`"folder": "Done"`), and reopening shows the full path again.
+- [ ] Open a season folder whose project file holds a **script from someone else**: the layer says so, Start refuses, and **Trust this script** lets it run.
+
+- [ ] Save a recipe, then open a folder on another drive: `amberkit-project.json` appears beside the videos, with file names only.
+- [ ] Settings > Storage > Project files > In Amberkit's data folder: nothing is written to the video folder.
+- [ ] A read-only folder (a network share): Amberkit says once that the project is not being saved, and keeps working.
+
+### Outputs and the queue (milestone 2)
+
+- [ ] **MP4** output of a file with ASS subtitles and fonts: it plays in the Windows Films & TV app, with the subtitles as text.
+- [ ] **Keep HDR** with an HDR10 source to HEVC and to AV1: Windows reports the output as HDR (MediaInfo, or the file's Properties).
+- [ ] **Keep the source's modified time**: the output's date in Explorer matches the source's.
+- [ ] **Pause the queue after this job**, then **Resume**; **Run again** on a finished job replaces its output.
+- [ ] **Show in file manager** on a source opens Explorer at its folder.
+
 ### The window
+
+- [ ] Typing into **several episode names** at once with **AltGr** characters (@, €, { on a German or French keyboard) and with the **Japanese IME**: each box gets the character or word once, at its own cursor.
+- [ ] **Rename a bare .onnx model** in the Library while its engine is being built: a plain message says it is in use, and renaming works once the build is done (no empty folder is left behind).
+- [ ] Change a name and **close Amberkit within a second**: reopening the folder shows the change.
 
 - [ ] **G-Sync** drops the monitor to about 50 Hz while Amberkit is open. Try the two fixes in [follow-ups](follow-ups.md#windows-g-sync-drops-the-monitor-to-about-50-hz-milestone-1), one at a time, and note which keeps the full refresh rate.
 - [ ] **Refresh files** (right-click the empty space in Sources, or F5) picks up a file added in Explorer, and keeps ticks and typed names.

@@ -1,0 +1,28 @@
+# A starter recipe shipped with Amberkit. Read-only: save a copy to change it.
+# Format: docs/how-it-works/recipes.md
+
+order = 2
+name = "Upscale and finish a season"
+description = "Upscale with a model and Recover Detail, encode, then keep the chosen tracks and name every episode."
+
+[video]
+enabled = true
+
+[[video.layers]]
+type = "model"
+model = ""
+
+[[video.layers]]
+type = "recover"
+values = { amount = 20 }
+
+[encode]
+enabled = true
+mode = "simple"
+simple = { encoder = "av1", rate = "quality", quality = 20, preset = "6", depth = 10 }
+
+[tracks]
+enabled = true
+
+[output]
+container = "MKV"

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { BookOpen, CircleAlert, CircleCheck, Info, SquarePen, TriangleAlert } from "lucide-react";
+import { BookOpen, CircleAlert, CircleCheck, Info, Save, SquarePen, SquareTerminal, TriangleAlert } from "lucide-react";
+import { CommandDialog } from "./CommandDialog";
 import { api } from "../lib/api";
-import { useNotify } from "../lib/notify";
-import type { ArgProblem, EncodePart, EncodeSimple, Encoder } from "../lib/types";
+import type { ArgProblem, CommandPreview, EncodePart, EncodeSimple, Encoder, Profile } from "../lib/types";
 import { Eyebrow, Segmented, Select, Slider, Switch } from "./controls";
 import { Dialog } from "./Dialog";
 
@@ -18,6 +18,10 @@ export function EncodeEditor({
   onChange,
   showRules,
   onRulesSeen,
+  profiles,
+  onProfile,
+  onSaveProfile,
+  onPreview,
 }: {
   encode: EncodePart;
   encoders: Encoder[];
@@ -26,8 +30,14 @@ export function EncodeEditor({
   /** Settings > Advanced: explain the rules the first time Advanced opens. */
   showRules: boolean;
   onRulesSeen: () => void;
+  /** Saved encoder profiles: loading one copies its settings into this part. */
+  profiles: Profile[];
+  onProfile: (id: string) => void;
+  onSaveProfile: () => void;
+  /** The whole command for the selected file, or null when no file is selected. */
+  onPreview: (() => Promise<CommandPreview>) | null;
 }) {
-  const { notWired } = useNotify();
+  const [showCommand, setShowCommand] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [generated, setGenerated] = useState<{ text: string; problems: ArgProblem[] }>({ text: "", problems: [] });
   const [advancedProblems, setAdvancedProblems] = useState<ArgProblem[]>([]);
@@ -108,6 +118,23 @@ export function EncodeEditor({
           <Eyebrow>ENCODE</Eyebrow>
           <h2>{encode.mode === "simple" ? `${encode.title} · ${encode.summary}` : "Advanced: FFmpeg video arguments"}</h2>
         </div>
+        <Select
+          label="Load an encoder profile"
+          value=""
+          options={[{ value: "", label: "Load a profile…" }, ...profiles.map((p) => ({ value: p.id, label: p.name }))]}
+          onChange={(id) => id && onProfile(id)}
+        />
+        <button className="btn small" onClick={onSaveProfile} title="Save these settings as an encoder profile, to use in other recipes">
+          <Save size={13} /> Save as profile
+        </button>
+        <button
+          className="btn small"
+          onClick={() => setShowCommand(true)}
+          disabled={!onPreview}
+          title={onPreview ? "The whole FFmpeg command a job would run for the selected file" : "Select a file to see its command"}
+        >
+          <SquareTerminal size={13} /> Show command
+        </button>
         {encode.mode === "advanced" && (
           <button className="btn small" onClick={() => setRulesOpen(true)} title="Which FFmpeg options are allowed here">
             <BookOpen size={13} /> Rules
@@ -236,16 +263,15 @@ export function EncodeEditor({
               <div className="form-row">
                 <label>
                   Keep HDR
-                  <span className="help">Carries HDR10 colour and brightness information from the source to the output. Not wired yet.</span>
+                  <span className="help">
+                    Carries an HDR source's mastering display and light-level metadata into the encode, so players show it as it was graded. Colour
+                    tags are kept either way.
+                  </span>
                 </label>
                 <Switch
                   on={enc.hdr && simple.keep_hdr}
                   disabled={!enc.hdr}
-                  onChange={(keep_hdr) => {
-                    setSimple({ keep_hdr });
-                    // The switch remembers its state, but the arguments do not carry HDR yet.
-                    notWired("Keeping HDR", "milestone 2");
-                  }}
+                  onChange={(keep_hdr) => setSimple({ keep_hdr })}
                   label="Keep HDR"
                 />
               </div>
@@ -309,6 +335,7 @@ export function EncodeEditor({
         )}
       </div>
 
+      {showCommand && onPreview && <CommandDialog load={onPreview} onClose={() => setShowCommand(false)} />}
       {rulesOpen && (
         <Dialog
           title="Advanced encoding: video options only"

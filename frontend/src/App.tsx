@@ -3,52 +3,84 @@ import { CircleAlert, TriangleAlert, Unplug } from "lucide-react";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { StartDialog, type ExistingAnswer } from "./components/StartDialog";
 import { Dialog } from "./components/Dialog";
+import { NameDialog } from "./components/NameDialog";
+import { Checkbox } from "./components/controls";
 import type { SourceSelection } from "./components/SourcesPanel";
 import { TopBar, type Section } from "./components/TopBar";
 import type { CompareMode } from "./components/PreviewStage";
-import { api, ApiError } from "./lib/api";
+import { api, ApiError, type StartBatch } from "./lib/api";
 import { applyAppearance } from "./lib/appearance";
 import { useNotify } from "./lib/notify";
 import { ProgressProvider } from "./lib/progress";
-import { findShortcut, isControl, isTyping } from "./lib/shortcuts";
-import type { Bootstrap, Source, TrackLayout, LogLine, ModelsInfo, Project, QueueItem, Recipe, RuntimeStatus, StartCheck, Theme, Values } from "./lib/types";
+import { findShortcut, isControl, isTextEntry, isTyping } from "./lib/shortcuts";
+import { isChanged, savedOf } from "./lib/recipes";
+import { namesOf } from "./lib/names";
+import type { Bootstrap, FilterEntry, FilterUpdate, Layer, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus, StartCheck, Theme, Values } from "./lib/types";
 import { LibraryView } from "./views/LibraryView";
 import { WorkView } from "./views/WorkView";
 
-type Names = Record<string, { name?: string; title?: string; drop?: string[] }>;
+/** What the project file keeps (see core/project.py: state_of): groups with their recipes, and per file its
+ *  group, tick, typed names and unticked tracks. */
+function projectState(p: Project) {
+  const drops = new Map(p.layouts.map((l) => [l.id, l.tracks.filter((t) => !t.keep).map((t) => t.id)]));
+  return {
+    groups: p.groups.map((g) => ({ id: g.id, kind: g.kind, recipe: g.recipe })),
+    files: Object.fromEntries(
+      p.sources.map((s) => [
+        s.id,
+        { group: s.group, ticked: s.ticked, name: s.outName?.trim() ?? "", ...(s.outTitle?.trim() ? { title: s.outTitle.trim() } : {}), drop: drops.get(s.layout) ?? [] },
+      ]),
+    ),
+  };
+}
 
-/** What Tracks & names sets for each file: typed output names and titles (empty boxes keep the source's),
- *  and the tracks unticked in its layout, which are left out. */
-function namesOf(sources: Source[], layouts: TrackLayout[]): Names {
-  const out: Names = {};
-  for (const s of sources) {
-    const name = s.outName?.trim();
-    const title = s.outTitle?.trim();
-    const drop = layouts.find((l) => l.id === s.layout)?.tracks.filter((t) => !t.keep).map((t) => t.id) ?? [];
-    if (name || title || drop.length)
-      out[s.id] = { ...(name ? { name } : {}), ...(title ? { title } : {}), ...(drop.length ? { drop } : {}) };
-  }
-  return out;
+/** A question with one action, such as replacing changes or deleting a file. */
+interface Confirm {
+  title: string;
+  body: string;
+  action: string;
+  danger?: boolean;
+  run: () => void;
+  /** The other answer, when it does something too (otherwise "Cancel"). */
+  other?: { label: string; run: () => void };
+  /** A prompt from prompts.toml that can remember its answer: its setting key and the value for each answer. */
+  remember?: { key: string; yes: string; no: string };
+}
+
+/** A filter layer given a saved filter's new version, keeping the layer's place, switch and values. */
+function takeNewVersion(old: Layer, fresh: Layer): Layer {
+  const values = new Map(old.settings.map((s) => [s.id, s.value]));
+  return { ...fresh, id: old.id, enabled: old.enabled, settings: fresh.settings.map((s) => ({ ...s, value: values.get(s.id) ?? s.value })) };
+}
+
+/** Asking for a name: saving a recipe or an encoder profile. */
+interface NameAsk {
+  title: string;
+  initial: string;
+  description?: string;
+  note?: string;
+  /** Resolves true when it worked, so the dialog closes. */
+  submit: (name: string, description: string) => Promise<boolean>;
 }
 
 /** Shortcuts that already do something in milestone 0. */
-const WIRED_SHORTCUTS = new Set(["section_work", "section_library", "settings", "open_folder", "start_queue", "toggle_sources", "zoom_in", "zoom_out", "zoom_reset", "rescan"]);
+const WIRED_SHORTCUTS = new Set(["section_work", "section_library", "settings", "open_folder", "start_queue", "toggle_sources", "zoom_in", "zoom_out", "zoom_reset", "rescan", "save_recipe", "remove_selected", "undo", "redo", "toggle_layer", "layer_up", "layer_down"]);
 
 /** Keys a focused button, switch or slider uses itself; other plain keys still reach shortcuts. */
 const CONTROL_KEYS = new Set([" ", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
 
 /** Shortcuts handled inside a view: passed on as an "amberkit:shortcut" event. */
-const VIEW_SHORTCUTS = new Set(["zoom_in", "zoom_out", "zoom_reset"]);
+const VIEW_SHORTCUTS = new Set(["zoom_in", "zoom_out", "zoom_reset", "toggle_layer", "layer_up", "layer_down"]);
+
+/** Ask the Work view to open a part of the recipe (after it shows again, so on the next frame). */
+const showPart = (sel: { part: string; id?: string }) =>
+  window.setTimeout(() => window.dispatchEvent(new CustomEvent("amberkit:show", { detail: sel })), 0);
+
+/** What Undo and Redo cover: every group's recipe, and which group each file is in. */
+const undoState = (p: Project) => JSON.stringify({ groups: p.groups, membership: Object.fromEntries(p.sources.map((s) => [s.id, s.group])) });
 
 /** When each unwired shortcut's feature arrives, for the "not wired" message. */
 const SHORTCUT_MILESTONE: Record<string, string> = {
-  save_recipe: "milestone 2",
-  undo: "milestone 2",
-  redo: "milestone 2",
-  remove_selected: "milestone 2",
-  toggle_layer: "milestone 2",
-  layer_up: "milestone 2",
-  layer_down: "milestone 2",
   frame_back: "milestone 3",
   frame_forward: "milestone 3",
   trim_start: "milestone 3",
@@ -70,13 +102,25 @@ export function App() {
   const [selection, setSelection] = useState<SourceSelection>({ ids: [], focus: "", anchor: "" });
   const [connected, setConnected] = useState(true);
   const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [queuePaused, setQueuePaused] = useState(false);
   const [log, setLog] = useState<LogLine[]>([]);
   const [models, setModels] = useState<ModelsInfo>({ models: [], problems: [], folder: "" });
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
-  const [startCheck, setStartCheck] = useState<{ check: StartCheck; ids: string[]; recipe: Recipe; names: Names; ask: { lose: boolean; existing: boolean; engines: boolean }; existing: ExistingAnswer } | null>(null);
+  const [startCheck, setStartCheck] = useState<{ check: StartCheck; batches: StartBatch[]; ask: { lose: boolean; existing: boolean; engines: boolean }; existing: ExistingAnswer } | null>(null);
   const everConnected = useRef(false);
   const modelJobsDone = useRef(new Set<string>());
   const [closeAsk, setCloseAsk] = useState(false);
+  const [recipes, setRecipes] = useState<RecipeEntry[]>([]);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const [nameAsk, setNameAsk] = useState<NameAsk | null>(null);
+  const [filters, setFilters] = useState<FilterEntry[]>([]);
+  const [remember, setRemember] = useState(false);
+  useEffect(() => setRemember(false), [confirm]);
+  // The project as last saved (or opened), so opening a folder writes nothing until something changes.
+  const savedState = useRef("");
+  // Undo and redo: snapshots of recipes and groups. Quick runs of changes (a slider drag) are one step.
+  const history = useRef<{ past: string[]; future: string[]; last: string; burst?: number; applying: boolean }>({ past: [], future: [], last: "", applying: false });
 
   // The window asks here before closing while a job runs (see shell/window.py).
   useEffect(() => {
@@ -95,7 +139,13 @@ export function App() {
         setValues(b.settings.values);
         setThemes(b.themes.themes);
         setProjectState(b.project);
+        savedState.current = JSON.stringify(projectState(b.project));
+        setRecipes(b.project.recipes);
+        setProfiles(b.profiles);
+        setFilters(b.filters.filters);
+        if (b.project.filterUpdates?.length) window.setTimeout(() => offerFilterUpdates.current(b.project.filterUpdates!, b.filters.filters, b.settings.values), 0);
         setQueue(b.queue);
+        setQueuePaused(b.queuePaused);
         b.queue.filter((j) => j.state === "done").forEach((j) => modelJobsDone.current.add(j.id));
         setLog(b.log);
         setModels(b.models);
@@ -138,8 +188,9 @@ export function App() {
 
   // When a conversion or engine build finishes, the model list (with its engines) is read again.
   const onQueue = useCallback(
-    (q: QueueItem[]) => {
+    (q: QueueItem[], paused: boolean) => {
       setQueue(q);
+      setQueuePaused(paused);
       const finished = q.filter((j) => (j.convert || j.engine) && j.state === "done" && !modelJobsDone.current.has(j.id));
       if (!finished.length) return;
       finished.forEach((j) => modelJobsDone.current.add(j.id));
@@ -253,19 +304,48 @@ export function App() {
   );
 
   const showProject = useCallback((p: Project, lines: LogLine[]) => {
+    savedState.current = JSON.stringify(projectState(p));
+    history.current = { past: [], future: [], last: "", applying: false };
+    setRecipes(p.recipes);
+    if (p.filterUpdates?.length)
+      void api.filters().then((f) => {
+        setFilters(f.filters);
+        offerFilterUpdates.current(p.filterUpdates!, f.filters, valuesRef.current);
+      });
     setProjectState(p);
     setLog(lines);
     const first = p.sources[0]?.id ?? "";
     setSelection({ ids: first ? [first] : [], focus: first, anchor: first });
   }, []);
 
+  // The project file: saved a moment after each change, for opened folders (Settings > Storage > Project files).
+  const saveWarned = useRef(false);
+  const saveProject = useCallback((p: Project) => {
+    const state = projectState(p);
+    const text = JSON.stringify(state);
+    if (!p.path || text === savedState.current) return Promise.resolve();
+    return api
+      .saveProject(state.groups, state.files)
+      .then((r) => {
+        savedState.current = text;
+        if (r.message && !saveWarned.current) {
+          saveWarned.current = true; // once per session: it would repeat on every change
+          notify.push("warn", "The project is not being saved", r.message);
+        }
+      })
+      .catch(() => undefined);
+  }, [notify]);
+
   const openPath = useCallback(
-    (path: string) =>
-      api
+    async (path: string) => {
+      // The last change to the open project is saved first, even if it came inside the autosave's wait.
+      if (project?.path) await saveProject(project);
+      return api
         .openProject(path)
         .then((r) => showProject(r.project, r.log))
-        .catch((e: ApiError) => notify.push("danger", "Could not open that folder", e.message)),
-    [showProject, notify],
+        .catch((e: ApiError) => notify.push("danger", "Could not open that folder", e.message));
+    },
+    [showProject, notify, project, saveProject],
   );
 
   const openFolder = useCallback(async () => {
@@ -277,13 +357,20 @@ export function App() {
     try {
       const { paths } = await api.pickFiles("Add videos", "videos", String(values["general.working_folder"] ?? ""));
       if (!paths.length) return;
+      // The core only knows the window's choices once they are saved, which loose files never are: send them
+      // first, or the reply would bring back the starting recipe, ticks and names.
+      if (project) {
+        const state = projectState(project);
+        await api.saveProject(state.groups, state.files);
+      }
       const r = await api.addFiles(paths);
+      savedState.current = JSON.stringify(projectState(r.project));
       setProjectState(r.project);
       setLog(r.log);
     } catch (e) {
       notify.push("danger", "Could not add those files", (e as ApiError).message);
     }
-  }, [values, notify]);
+  }, [values, notify, project]);
 
   const addModel = useCallback(async (): Promise<string | null> => {
     try {
@@ -328,6 +415,366 @@ export function App() {
       .catch((e: ApiError) => notify.push("danger", "Could not create a theme", e.message));
   }, [values, changeSetting, notify, openThemes]);
 
+  useEffect(() => {
+    if (!project?.path) return;
+    const t = window.setTimeout(() => void saveProject(project), 700);
+    // Closing the window inside the wait would lose the last change: send it as the page goes.
+    const flush = () => {
+      const state = projectState(project);
+      if (JSON.stringify(state) !== savedState.current) void api.saveProject(state.groups, state.files, true).catch(() => undefined);
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("pagehide", flush);
+    };
+  }, [project, saveProject]);
+
+  // ---------------------------------------------------------------- undo and redo
+
+  useEffect(() => {
+    if (!project) return;
+    const h = history.current;
+    const now = undoState(project);
+    if (now === h.last) {
+      h.applying = false; // an undo that changed nothing must not swallow the next edit
+      return;
+    }
+    if (!h.last || h.applying) {
+      h.last = now;
+      h.applying = false;
+      return;
+    }
+    if (h.burst === undefined) h.past.push(h.last);
+    else window.clearTimeout(h.burst);
+    h.burst = window.setTimeout(() => (h.burst = undefined), 600);
+    if (h.past.length > 200) h.past.shift();
+    h.future = [];
+    h.last = now;
+  }, [project]);
+
+  const step = useCallback(
+    (back: boolean) => {
+      const h = history.current;
+      const from = back ? h.past : h.future;
+      const target = from.pop();
+      if (!target) {
+        notify.push("info", back ? "Nothing to undo" : "Nothing to redo", "Undo covers changes to recipes and groups.");
+        return;
+      }
+      (back ? h.future : h.past).push(h.last);
+      if (h.burst !== undefined) window.clearTimeout(h.burst);
+      h.burst = undefined;
+      h.applying = true;
+      const { groups, membership } = JSON.parse(target) as { groups: Project["groups"]; membership: Record<string, string> };
+      // A file never points at a group that no longer exists, or Start would leave it out.
+      const ids = new Set(groups.map((g) => g.id));
+      setProject((p) => ({
+        ...p,
+        groups,
+        sources: p.sources.map((s) => {
+          const group = membership[s.id] ?? s.group;
+          return { ...s, group: ids.has(group) ? group : groups[0].id };
+        }),
+      }));
+    },
+    [setProject, notify],
+  );
+
+  // ---------------------------------------------------------------- recipes and encoder profiles
+
+  const setGroupRecipe = useCallback(
+    (groupId: string, fn: (r: Recipe) => Recipe) =>
+      setProject((p) => ({ ...p, groups: p.groups.map((g) => (g.id === groupId ? { ...g, recipe: fn(g.recipe) } : g)) })),
+    [setProject],
+  );
+  const groupRecipe = useCallback((groupId: string) => project?.groups.find((g) => g.id === groupId)?.recipe, [project]);
+
+  const loadRecipe = useCallback(
+    (groupId: string, id: string) => {
+      const current = groupRecipe(groupId);
+      const load = () =>
+        api
+          .loadRecipe(id)
+          .then((r) => setGroupRecipe(groupId, () => r.recipe))
+          .catch((e: ApiError) => notify.push("danger", "Could not load that recipe", e.message));
+      const entry = recipes.find((r) => r.id === id);
+      if (current && isChanged(current, recipes))
+        setConfirm({
+          title: "Replace your changes?",
+          body: `The recipe in use, ${current.name}, has changes that are not saved. Loading ${entry?.name ?? "another recipe"} replaces them.`,
+          action: "Load it anyway",
+          run: load,
+        });
+      else void load();
+    },
+    [groupRecipe, setGroupRecipe, recipes, notify],
+  );
+
+  const saveRecipe = useCallback(
+    (groupId: string, saveAs: boolean) => {
+      const recipe = groupRecipe(groupId);
+      if (!recipe) return;
+      const saved = savedOf(recipe, recipes);
+      const done = (r: { recipe: Recipe; recipes: RecipeEntry[] }) => {
+        setRecipes(r.recipes);
+        setGroupRecipe(groupId, () => r.recipe);
+        notify.push("ok", `Saved the recipe “${r.recipe.name}”`);
+      };
+      if (!saveAs && saved && !saved.builtin) {
+        api.saveRecipe(recipe, saved.name, saved.id).then(done).catch((e: ApiError) => notify.push("danger", "Could not save the recipe", e.message));
+        return;
+      }
+      setNameAsk({
+        title: saveAs ? "Save the recipe as a new one" : "Save the recipe",
+        initial: saved?.builtin ? `${recipe.name} (mine)` : recipe.name,
+        description: recipe.description ?? "",
+        note: saved?.builtin ? "Built-in recipes stay as they are; this saves your own copy, in your recipes folder." : undefined,
+        submit: (name, description) =>
+          api
+            .saveRecipe({ ...recipe, description }, name)
+            .then((r) => (done(r), true))
+            .catch((e: ApiError) => (notify.push("danger", "Could not save the recipe", e.message), false)),
+      });
+    },
+    [groupRecipe, setGroupRecipe, recipes, notify],
+  );
+
+  const deleteRecipe = useCallback(
+    (entry: RecipeEntry) =>
+      setConfirm({
+        title: "Delete this recipe?",
+        body: `${entry.name} is removed from your recipes folder. Projects using it keep their own copy.`,
+        action: "Delete",
+        danger: true,
+        run: () =>
+          api
+            .deleteRecipe(entry.id)
+            .then((r) => setRecipes(r.recipes))
+            .catch((e: ApiError) => notify.push("danger", "Could not delete the recipe", e.message)),
+      }),
+    [notify],
+  );
+
+  const importFile = useCallback(
+    async (kind: "recipe" | "profile" | "filter") => {
+      try {
+        const { paths } = await api.pickFiles(kind === "recipe" ? "Import a recipe" : kind === "filter" ? "Import a VS filter" : "Import an encoder profile", "toml");
+        if (!paths.length) return;
+        if (kind === "filter") {
+          const r = await api.importFilter(paths[0]);
+          setFilters(r.filters);
+          notify.push("ok", `Imported the VS filter “${r.imported}”`, "A filter is a script: it runs with your permissions. Read it in the script editor before using it.");
+        } else if (kind === "recipe") {
+          const r = await api.importRecipe(paths[0]);
+          setRecipes(r.recipes);
+          notify.push("ok", `Imported the recipe “${r.imported}”`);
+        } else {
+          const r = await api.importProfile(paths[0]);
+          setProfiles(r.profiles);
+          notify.push("ok", `Imported the encoder profile “${r.imported}”`);
+        }
+      } catch (e) {
+        notify.push("danger", "Could not import that file", (e as ApiError).message);
+      }
+    },
+    [notify],
+  );
+
+  const applyProfile = useCallback(
+    (groupId: string, id: string) => {
+      const profile = profiles.find((p) => p.id === id);
+      if (profile) setGroupRecipe(groupId, (r) => ({ ...r, encode: { ...profile.encode, enabled: r.encode.enabled } }));
+    },
+    [profiles, setGroupRecipe],
+  );
+
+  const saveProfile = useCallback(
+    (groupId: string) => {
+      const recipe = groupRecipe(groupId);
+      if (!recipe) return;
+      setNameAsk({
+        title: "Save these encode settings as a profile",
+        initial: recipe.encode.mode === "simple" ? `${recipe.encode.title} · ${recipe.encode.summary}` : "My encoder settings",
+        description: "",
+        submit: (name, description) =>
+          api
+            .saveProfile(recipe.encode, name, description)
+            .then((r) => {
+              setProfiles(r.profiles);
+              notify.push("ok", `Saved the encoder profile “${name}”`);
+              return true;
+            })
+            .catch((e: ApiError) => (notify.push("danger", "Could not save the profile", e.message), false)),
+      });
+    },
+    [groupRecipe, notify],
+  );
+
+  const deleteProfile = useCallback(
+    (entry: Profile) =>
+      setConfirm({
+        title: "Delete this encoder profile?",
+        body: `${entry.name} is removed from your profiles folder. Recipes that used it keep their settings.`,
+        action: "Delete",
+        danger: true,
+        run: () =>
+          api
+            .deleteProfile(entry.id)
+            .then((r) => setProfiles(r.profiles))
+            .catch((e: ApiError) => notify.push("danger", "Could not delete the profile", e.message)),
+      }),
+    [notify],
+  );
+
+  const reveal = useCallback(
+    (target: "recipes" | "profiles" | "filters") =>
+      api
+        .reveal(target)
+        .then((r) => !r.opened && notify.push("info", "The folder is", r.path))
+        .catch((e: ApiError) => notify.push("danger", "Could not open the folder", e.message)),
+    [notify],
+  );
+
+  // ---------------------------------------------------------------- VS filters
+
+  // Filter layers whose saved filter has a newer version: "filter_updated" in Settings > Prompts.
+  const offerFilterUpdates = useRef<(updates: FilterUpdate[], list: FilterEntry[], v: Values) => void>(() => undefined);
+  offerFilterUpdates.current = (updates, list, v) => {
+    const apply = (take: boolean) =>
+      setProject((p) => ({
+        ...p,
+        groups: p.groups.map((g) => ({
+          ...g,
+          recipe: {
+            ...g.recipe,
+            video: {
+              ...g.recipe.video,
+              layers: g.recipe.video.layers.map((l) => {
+                const u = updates.find((x) => x.group === g.id && x.layer === l.id);
+                const fresh = u && list.find((f) => f.id === u.filter);
+                if (!u || !fresh) return l;
+                return take ? takeNewVersion(l, fresh.layer) : { ...l, declined: u.version };
+              }),
+            },
+          },
+        })),
+      }));
+    const standing = String(v["prompts.filter_updated"] ?? "ask");
+    if (standing === "import") return apply(true);
+    if (standing === "keep") return apply(false);
+    const names = [...new Set(updates.map((u) => u.name))];
+    setConfirm({
+      title: names.length === 1 ? "A VS filter was updated" : "VS filters were updated",
+      body:
+        names.length === 1
+          ? `The ${names[0]} filter has been updated in another project. Do you want to import the new version?`
+          : `${names.join(", ")} have been updated in another project. Do you want to import the new versions?`,
+      action: "Import the new version",
+      run: () => apply(true),
+      other: { label: "Keep this one", run: () => apply(false) },
+      remember: { key: "prompts.filter_updated", yes: "import", no: "keep" },
+    });
+  };
+
+  const saveFilter = useCallback(
+    (groupId: string, layerId: string, update: boolean) => {
+      const layer = groupRecipe(groupId)?.video.layers.find((l) => l.id === layerId);
+      if (!layer) return;
+      const saved = filters.find((f) => f.id === layer.filter);
+      const done = (r: { layer: Layer; waiting: number; filters: FilterEntry[] }, name: string) => {
+        setFilters(r.filters);
+        setGroupRecipe(groupId, (rec) => ({
+          ...rec,
+          video: { ...rec.video, layers: rec.video.layers.map((l) => (l.id === layerId ? takeNewVersion(l, r.layer) : l)) },
+        }));
+        notify.push("ok", `Saved the VS filter “${name}”`, update ? `Now version ${r.layer.version}.` : "It is in Add layer, under its category.");
+        if (!r.waiting) return;
+        const runUpdate = () =>
+          api
+            .updateQueuedFilter(r.layer.filter ?? "")
+            .then((u) => notify.push("ok", `${u.updated} waiting job${u.updated === 1 ? "" : "s"} updated`))
+            .catch((e: ApiError) => notify.push("danger", "Could not update the queue", e.message));
+        const standing = String(valuesRef.current["prompts.queue_uses_edit"] ?? "ask");
+        if (standing === "update") runUpdate();
+        else if (standing === "ask")
+          setConfirm({
+            title: "Update the waiting jobs?",
+            body: `${r.waiting} item${r.waiting === 1 ? "" : "s"} in your queue use${r.waiting === 1 ? "s" : ""} the ${name} filter. Want them to use the new version as well? Jobs already running are not changed.`,
+            action: "Update them",
+            run: runUpdate,
+            other: { label: "Leave them", run: () => undefined },
+            remember: { key: "prompts.queue_uses_edit", yes: "update", no: "leave" },
+          });
+      };
+      if (update && saved && !saved.builtin) {
+        api
+          .saveFilter(layer, saved.name, saved.category, saved.description, saved.id)
+          .then((r) => done(r, saved.name))
+          .catch((e: ApiError) => notify.push("danger", "Could not save the filter", e.message));
+        return;
+      }
+      setNameAsk({
+        title: "Save as a new VS filter",
+        initial: saved?.builtin ? `${layer.title} (mine)` : layer.title,
+        description: layer.help && layer.filter ? layer.help : "",
+        note: `It is saved in your filters folder, under the category ${layer.category || "Custom"}, and appears in Add layer.`,
+        submit: (name, description) =>
+          api
+            .saveFilter({ ...layer, title: name }, name, layer.category || "Custom", description)
+            .then((r) => (done(r, name), true))
+            .catch((e: ApiError) => (notify.push("danger", "Could not save the filter", e.message), false)),
+      });
+    },
+    [groupRecipe, setGroupRecipe, filters, notify],
+  );
+
+  const deleteFilter = useCallback(
+    (entry: FilterEntry) =>
+      setConfirm({
+        title: "Delete this VS filter?",
+        body: `${entry.name} is removed from your filters folder. Recipes using it keep their own copy.`,
+        action: "Delete",
+        danger: true,
+        run: () =>
+          api
+            .deleteFilter(entry.id)
+            .then((r) => setFilters(r.filters))
+            .catch((e: ApiError) => notify.push("danger", "Could not delete the filter", e.message)),
+      }),
+    [notify],
+  );
+
+  // Rename (and describe) one of the user's own recipes, VS filters, encoder profiles or models.
+  const rename = useCallback(
+    (kind: "recipe" | "filter" | "profile" | "model", item: { id: string; name: string; description?: string }) =>
+      setNameAsk({
+        title: `Rename the ${kind === "filter" ? "VS filter" : kind === "profile" ? "encoder profile" : kind}`,
+        initial: item.name,
+        description: item.description ?? "",
+        note: kind === "model" ? "Recipes keep finding it, and its engines stay valid: only the name and description change." : undefined,
+        submit: (name, description) =>
+          api
+            .rename(kind, item.id, name, description)
+            .then((r) => {
+              if (kind === "recipe") setRecipes(r.recipes as RecipeEntry[]);
+              else if (kind === "filter") setFilters(r.filters as FilterEntry[]);
+              else if (kind === "profile") setProfiles(r.profiles as Profile[]);
+              else setModels(r as unknown as ModelsInfo);
+              notify.push("ok", `Renamed to “${name}”`);
+              return true;
+            })
+            .catch((e: ApiError) => (notify.push("danger", "Could not rename it", e.message), false)),
+      }),
+    [notify],
+  );
+
+  /** The group whose recipe the recipe panel shows: the focused file's. */
+  const focusGroup = useMemo(() => {
+    const src = project?.sources.find((s) => s.id === selection.focus);
+    return src?.group ?? project?.groups[0]?.id ?? "A";
+  }, [project, selection.focus]);
+
   // A source's status comes from its latest job in the queue.
   const shown = useMemo(() => {
     if (!project) return null;
@@ -352,9 +799,9 @@ export function App() {
   const jobs = startable.length;
 
   const runStart = useCallback(
-    (ids: string[], recipe: Recipe, existing: ExistingAnswer, names: Names) =>
+    (batches: StartBatch[], existing: ExistingAnswer) =>
       api
-        .start(ids, recipe, existing, names)
+        .start(batches, existing)
         .then((r) => {
           // The queue itself arrives over the event connection, which is always newest; a reply
           // can be older than an event that overtook it.
@@ -364,17 +811,21 @@ export function App() {
     [notify],
   );
 
+  // Start: every group's ticked files, each group with its own recipe, checked together.
   const start = useCallback(async () => {
     if (!shown) return;
     if (!startable.length) {
       notify.push("info", "Nothing to start", shown.sources.length ? "Tick the files to process. Files already done or in the queue are left as they are." : "Open a folder of videos first.");
       return;
     }
-    const group = shown.groups[0];
-    const ids = startable.filter((s) => s.group === group.id).map((s) => s.id);
+    const batches: StartBatch[] = shown.groups
+      .map((group) => {
+        const files = startable.filter((s) => s.group === group.id);
+        return { sources: files.map((s) => s.id), recipe: group.recipe, names: namesOf(files, shown.layouts) };
+      })
+      .filter((b) => b.sources.length);
     try {
-      const names = namesOf(shown.sources.filter((s) => ids.includes(s.id)), shown.layouts);
-      const check = await api.checkStart(ids, group.recipe, names);
+      const check = await api.checkStart(batches);
       const fatal = check.errors.filter((e) => !e.file);
       // Stop only when no file can go: one file can have several errors.
       const badFiles = new Set(check.errors.map((e) => e.file)).size;
@@ -396,8 +847,8 @@ export function App() {
         (ask.lose && check.warnings.length > 0) ||
         (ask.existing && check.existing.length > 0) ||
         (ask.engines && check.engines.length > 0);
-      if (needed) setStartCheck({ check, ids, recipe: group.recipe, names, ask, existing: existing || "skip" });
-      else await runStart(ids, group.recipe, existing || "overwrite", names);
+      if (needed) setStartCheck({ check, batches, ask, existing: existing || "skip" });
+      else await runStart(batches, existing || "overwrite");
     } catch (e) {
       notify.push("danger", "Could not start", (e as ApiError).message);
     }
@@ -406,7 +857,7 @@ export function App() {
   const confirmStart = useCallback(
     (answer: ExistingAnswer, remember: boolean) => {
       if (!startCheck) return;
-      const { check, ask, ids, recipe, names } = startCheck;
+      const { check, ask, batches } = startCheck;
       const existing = ask.existing ? answer : startCheck.existing;
       setStartCheck(null);
       if (remember) {
@@ -414,9 +865,55 @@ export function App() {
         if (ask.existing && check.existing.length) changeSetting("prompts.output_exists", answer);
         if (ask.engines && check.engines.length) changeSetting("prompts.engine_build", "build");
       }
-      void runStart(ids, recipe, existing, names);
+      void runStart(batches, existing);
     },
     [startCheck, runStart, changeSetting],
+  );
+
+  // ---------------------------------------------------------------- groups
+
+  /** Groups with no files left disappear; one group always stays. */
+  const pruneGroups = (p: Project): Project => {
+    const used = new Set(p.sources.map((s) => s.group));
+    const groups = p.groups.filter((g) => used.has(g.id));
+    return { ...p, groups: groups.length ? groups : p.groups.slice(0, 1) };
+  };
+
+  // Unlink: the files get a new group, starting as a copy of the recipe of the group they left (decision 19).
+  const unlink = useCallback(
+    (ids: string[]) =>
+      setProject((p) => {
+        const from = p.sources.find((s) => s.id === selection.focus && ids.includes(s.id)) ?? p.sources.find((s) => ids.includes(s.id));
+        const source = p.groups.find((g) => g.id === from?.group) ?? p.groups[0];
+        const taken = new Set(p.groups.map((g) => g.id));
+        const id = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").find((c) => !taken.has(c)) ?? `G${p.groups.length + 1}`;
+        const kinds = ["video", "encode", "tracks"] as const;
+        const group = { id, kind: kinds[p.groups.length % kinds.length], recipe: JSON.parse(JSON.stringify(source.recipe)) as Recipe };
+        notify.push("ok", `${ids.length === 1 ? "The file is" : `${ids.length} files are`} now in group ${id}`, "It starts as a copy of the recipe it left. Changes to it affect this group only.");
+        return pruneGroups({ ...p, groups: [...p.groups, group], sources: p.sources.map((s) => (ids.includes(s.id) ? { ...s, group: id } : s)) });
+      }),
+    [setProject, selection.focus, notify],
+  );
+
+  const moveToGroup = useCallback(
+    (ids: string[], groupId: string) =>
+      setProject((p) => pruneGroups({ ...p, sources: p.sources.map((s) => (ids.includes(s.id) ? { ...s, group: groupId } : s)) })),
+    [setProject],
+  );
+
+  const removeSources = useCallback(
+    (ids: string[]) => {
+      if (!ids.length) return;
+      api.removeSources(ids).catch(() => undefined);
+      setProject((p) => pruneGroups({ ...p, sources: p.sources.filter((s) => !ids.includes(s.id)) }));
+      setSelection((sel) => {
+        const left = project?.sources.filter((s) => !ids.includes(s.id)) ?? [];
+        const focus = left[0]?.id ?? "";
+        return sel.ids.some((id) => ids.includes(id)) ? { ids: focus ? [focus] : [], focus, anchor: focus } : sel;
+      });
+      notify.push("info", `Removed ${ids.length === 1 ? "1 file" : `${ids.length} files`} from the project`, "The files themselves are untouched. Add files or a folder brings them back.");
+    },
+    [setProject, project, notify],
   );
 
   // F5: read the open folder again, picking up new, renamed and removed files. The recipe, ticks and
@@ -428,13 +925,24 @@ export function App() {
       return;
     }
     try {
-      const r = await api.openProject(old.path);
+      await saveProject(old);
+      let r = await api.openProject(old.path);
+      // Files added from other folders are not in the folder's listing: add them again (ones that are gone
+      // from the disk are skipped by the core).
+      const listed = new Set(r.project.sources.map((s) => s.path ?? s.name));
+      const extra = old.sources.map((s) => s.path ?? "").filter((p) => p && !listed.has(p));
+      if (extra.length) r = await api.addFiles(extra);
       const before = new Map(old.sources.map((s) => [s.path ?? s.name, s]));
+      // The window's groups stay as they are (the project file may be off, or not writable), and each file
+      // that is still there stays in its group.
+      const groups = old.groups;
+      const groupIds = new Set(groups.map((g) => g.id));
       const sources = r.project.sources.map((s) => {
         const was = before.get(s.path ?? s.name);
-        return was ? { ...s, ticked: s.ticked && was.ticked, outName: was.outName, outTitle: was.outTitle } : s;
+        return was
+          ? { ...s, ticked: s.ticked && was.ticked, outName: was.outName, outTitle: was.outTitle, group: groupIds.has(was.group) ? was.group : groups[0].id }
+          : { ...s, group: groupIds.has(s.group) ? s.group : groups[0].id };
       });
-      const groups = r.project.groups.map((g, i) => ({ ...g, recipe: old.groups[i]?.recipe ?? g.recipe }));
       // Unticked tracks carry over to the layout the same files are in now.
       const layouts = r.project.layouts.map((l) => {
         const file = sources.find((s) => s.layout === l.id);
@@ -443,6 +951,8 @@ export function App() {
         if (!oldLayout) return l;
         return { ...l, tracks: l.tracks.map((t) => ({ ...t, keep: oldLayout.tracks.find((x) => x.id === t.id)?.keep ?? t.keep })) };
       });
+      // Files have new ids now, so earlier undo steps would point at nothing.
+      history.current = { past: [], future: [], last: "", applying: false };
       setProjectState({ ...r.project, sources, groups, layouts });
       setLog(r.log);
       // Keep the selection on the same files, under their new ids.
@@ -454,15 +964,21 @@ export function App() {
     } catch (e) {
       notify.push("danger", "Could not refresh the folder", (e as ApiError).message);
     }
-  }, [project, selection, notify]);
+  }, [project, selection, notify, saveProject]);
 
   const jobAction = useCallback(
-    (action: "cancel" | "remove" | "clear" | "show", job?: QueueItem) => {
+    (action: "cancel" | "remove" | "clear" | "show" | "rerun" | "pause" | "resume", job?: QueueItem) => {
       const done = () => undefined; // the change arrives over the event connection
       const fail = (e: ApiError) => notify.push("danger", "Could not do that", e.message);
       if (action === "cancel" && job) api.cancelJob(job.id).then(done).catch(fail);
       else if (action === "remove" && job) api.removeJob(job.id).then(done).catch(fail);
       else if (action === "clear") api.clearFinished().then(done).catch(fail);
+      else if (action === "pause" || action === "resume") api.pauseQueue(action === "pause").then(done).catch(fail);
+      else if (action === "rerun" && job)
+        api
+          .rerunJob(job.id)
+          .then((r) => (r.queued ? undefined : notify.push("info", "Not queued again", "The log says why.")))
+          .catch(fail);
       else if (action === "show" && job?.output)
         api
           .showFile(job.output)
@@ -486,6 +1002,8 @@ export function App() {
       // button or switch, arrows move a slider, and so on.
       if (!modified && (isTyping(e.target) || (isControl(e.target) && CONTROL_KEYS.has(e.key)))) return;
       if (settingsOpen && sc.id !== "settings") return;
+      // In a text box, Ctrl+Z and Ctrl+Shift+Z undo typing, as they always do.
+      if ((sc.id === "undo" || sc.id === "redo") && isTextEntry(e.target)) return;
       e.preventDefault();
       if (sc.id === "settings") setSettingsOpen((o) => !o);
       else if (sc.id === "section_work") setSection("work");
@@ -493,6 +1011,10 @@ export function App() {
       else if (sc.id === "open_folder") void openFolder();
       else if (sc.id === "start_queue") void start();
       else if (sc.id === "rescan") void rescan();
+      else if (sc.id === "save_recipe" && section === "work") saveRecipe(focusGroup, false);
+      else if (sc.id === "remove_selected" && section === "work") removeSources(selection.ids);
+      else if (sc.id === "undo") step(true);
+      else if (sc.id === "redo") step(false);
       else if (VIEW_SHORTCUTS.has(sc.id)) window.dispatchEvent(new CustomEvent("amberkit:shortcut", { detail: sc.id }));
       else if (sc.id === "toggle_sources" && section === "work" && project) {
         const chosen = project.sources.filter((s) => selection.ids.includes(s.id));
@@ -502,7 +1024,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [shortcuts, settingsOpen, openFolder, start, rescan, notify, section, project, selection, tick]);
+  }, [shortcuts, settingsOpen, openFolder, start, rescan, notify, section, project, selection, tick, saveRecipe, focusGroup, removeSources, step]);
 
   const defaultCompare = useMemo(() => (values["preview.compare_mode"] as CompareMode) ?? "split", [values]);
 
@@ -547,11 +1069,66 @@ export function App() {
             encoders={boot.encoders}
             showEncodeRules={values["advanced.encode_rules"] !== false}
             onEncodeRulesSeen={() => changeSetting("advanced.encode_rules", false)}
+            recipes={recipes}
+            profiles={profiles}
+            onLoadRecipe={loadRecipe}
+            onSaveRecipe={saveRecipe}
+            onImportRecipe={() => void importFile("recipe")}
+            onOpenRecipes={() => reveal("recipes")}
+            onApplyProfile={applyProfile}
+            onSaveProfile={saveProfile}
+            filters={filters}
+            onSaveFilter={saveFilter}
+            onUnlink={unlink}
+            onMoveToGroup={moveToGroup}
+            onRemove={removeSources}
+            queuePaused={queuePaused}
           />
         )}
         {section === "library" && (
           <LibraryView
-            recipes={shown.recipes}
+            recipes={recipes}
+            profiles={profiles}
+            onUseRecipe={(id) => {
+              loadRecipe(focusGroup, id);
+              setSection("work");
+            }}
+            onRename={rename}
+            onDeleteRecipe={deleteRecipe}
+            onDuplicateRecipe={(entry) =>
+              api
+                .loadRecipe(entry.id)
+                .then((r) => api.saveRecipe(r.recipe, `${entry.name} (copy)`))
+                .then((r) => (setRecipes(r.recipes), notify.push("ok", `Saved “${r.recipe.name}”`)))
+                .catch((e: ApiError) => notify.push("danger", "Could not duplicate the recipe", e.message))
+            }
+            onUseProfile={(id) => {
+              applyProfile(focusGroup, id);
+              setSection("work");
+              showPart({ part: "encode" });
+              notify.push("ok", "Encoder profile loaded", "The recipe's Encode part now uses it.");
+            }}
+            onDeleteProfile={deleteProfile}
+            filters={filters}
+            onAddFilter={(f) => {
+              const id = `filter-${Date.now().toString(36)}`;
+              setGroupRecipe(focusGroup, (r) => ({
+                ...r,
+                video: { ...r.video, enabled: true, layers: [...r.video.layers, { ...f.layer, id, settings: f.layer.settings.map((s) => ({ ...s })) }] },
+              }));
+              setSection("work");
+              showPart({ part: "video", id });
+              notify.push("ok", `Added ${f.name} to the recipe`, "It is the last video layer. Drag it to change the order.");
+            }}
+            onDuplicateFilter={(f) =>
+              api
+                .saveFilter(f.layer, `${f.name} (copy)`, f.category, f.description)
+                .then((r) => (setFilters(r.filters), notify.push("ok", `Saved “${f.name} (copy)”`, "Edit it from a recipe: add it as a layer, then double-click the layer.")))
+                .catch((e: ApiError) => notify.push("danger", "Could not duplicate the filter", e.message))
+            }
+            onDeleteFilter={deleteFilter}
+            onImport={(kind) => void importFile(kind)}
+            onOpenFolder={reveal}
             models={models}
             onAddModel={addModel}
             onBuildEngine={buildEngine}
@@ -588,6 +1165,55 @@ export function App() {
           </p>
         </Dialog>
       )}
+      {confirm && (
+        <Dialog
+          title={confirm.title}
+          icon={<TriangleAlert size={17} className="warn-text" />}
+          onClose={() => setConfirm(null)}
+          actions={
+            <>
+              <button
+                className="btn"
+                onClick={() => {
+                  setConfirm(null);
+                  if (confirm.remember && remember) changeSetting(confirm.remember.key, confirm.remember.no);
+                  confirm.other?.run();
+                }}
+              >
+                {confirm.other?.label ?? "Cancel"}
+              </button>
+              <button
+                className={confirm.danger ? "btn danger" : "btn primary"}
+                onClick={() => {
+                  setConfirm(null);
+                  if (confirm.remember && remember) changeSetting(confirm.remember.key, confirm.remember.yes);
+                  confirm.run();
+                }}
+              >
+                {confirm.action}
+              </button>
+            </>
+          }
+        >
+          <p>{confirm.body}</p>
+          {confirm.remember && (
+            <span className="check-label">
+              <Checkbox on={remember} onChange={setRemember} label="Remember my answer" />
+              Remember my answer (Settings &gt; Prompts can change it)
+            </span>
+          )}
+        </Dialog>
+      )}
+      {nameAsk && (
+        <NameDialog
+          title={nameAsk.title}
+          initial={nameAsk.initial}
+          description={nameAsk.description}
+          note={nameAsk.note}
+          onClose={() => setNameAsk(null)}
+          onSubmit={(name, description) => void nameAsk.submit(name, description).then((ok) => ok && setNameAsk(null))}
+        />
+      )}
       {startCheck && (
         <StartDialog check={startCheck.check} ask={startCheck.ask} onStart={confirmStart} onClose={() => setStartCheck(null)} />
       )}
@@ -601,6 +1227,7 @@ export function App() {
           onCategory={setSettingsCategory}
           onNewTheme={newTheme}
           wiredShortcuts={WIRED_SHORTCUTS}
+          recipes={recipes}
           onChange={changeSetting}
           onReset={resetCategory}
           onPickFolder={pickFolder}

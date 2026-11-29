@@ -67,5 +67,26 @@ def recover_detail(result: vs.VideoNode, before: vs.VideoNode, amount: float) ->
     a = 0.5 * (min(max(amount, 0.0), 100.0) / 100) ** 1.5
     if a <= 0:
         return result
-    up = core.resize.Bilinear(before, result.width, result.height)
+    if result.format.color_family != vs.YUV:
+        raise vs.Error("Recover Detail needs a YUV picture, and the layer above it gives "
+                       f"{result.format.name}. Move Recover Detail up, or convert the picture back to YUV.")
+    # A VS filter between the model and here may have changed the format (16-bit whole numbers, say): the
+    # picture from before is brought to the same one, or the mix would compare numbers on different scales.
+    dither = {"dither_type": "error_diffusion"} if result.format.sample_type == vs.INTEGER else {}
+    up = core.resize.Bilinear(before, result.width, result.height, format=result.format.id, **dither)
     return core.std.Expr([result, up], [f"x {1 - a} * y {a} * +", "", ""])
+
+
+def to_16bit(clip: vs.VideoNode, matrix: str = "709") -> vs.VideoNode:
+    """The picture as 16-bit YUV whole numbers, keeping its colour layout: what most VS filters expect.
+    Going up from 8 or 10 bits is exact; coming down from 32-bit float (after a model) is dithered. An RGB
+    picture becomes 4:4:4 YUV with ``matrix``."""
+    fmt = clip.format
+    if fmt.color_family == vs.RGB:
+        return core.resize.Point(clip, format=vs.YUV444P16, matrix_s=matrix)
+    if fmt.sample_type == vs.INTEGER and fmt.bits_per_sample == 16:
+        return clip
+    target = fmt.replace(sample_type=vs.INTEGER, bits_per_sample=16)
+    if fmt.sample_type == vs.INTEGER:
+        return core.resize.Point(clip, format=target.id)
+    return core.resize.Point(clip, format=target.id, dither_type="error_diffusion")

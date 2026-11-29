@@ -1,12 +1,16 @@
 """A project: a folder of videos (or loose files), one recipe per group.
 
-Milestone 1 opens folders and adds files. Saving the project file beside the
-videos arrives with recipes in milestone 2, so a project lasts while the app
-is open.
+An opened folder's choices (its groups and their recipes, which files are
+ticked, typed output names and titles, unticked tracks) are kept in a small
+project file, ``amberkit-project.json``, beside the videos, or in Amberkit's
+data folder (Settings > Storage > Project files). Paths in it are relative to
+the folder (rule 10). Loose files make a project that is not saved.
 """
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -14,60 +18,36 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import encode
+from . import paths
 from .probe import MediaInfo, ProbeError, probe
 
 VIDEO_EXTENSIONS = {".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".ts", ".m2ts", ".mts", ".wmv", ".flv", ".mpg", ".mpeg"}
-
-#: The recipe a new project starts with: one model, Recover Detail, encode, tracks carried across.
-STARTER_RECIPES = [
-    "Upscale 2× (pick a model)",
-    "Upscale and finish a season",
-    "Clean up: light denoise",
-    "Shrink: AV1",
-    "Shrink: HEVC",
-    "Remux: keep chosen languages",
-    "Fix names and metadata",
-]
-
-PROFILE_ENCODER = {"av1-10bit": ("av1", 10), "hevc-10bit": ("hevc", 10), "h264-8bit": ("h264", 8), "ffv1": ("ffv1", 10)}
-
 
 def natural_key(name: str) -> list:
     """Episode 2 before Episode 10."""
     return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", name)]
 
 
-def new_recipe(model: str = "", encoder_profile: str = "av1-10bit", output_folder: str = "") -> dict[str, Any]:
-    encoder_id, depth = PROFILE_ENCODER.get(encoder_profile, ("av1", 10))
-    simple = encode.default_simple(encoder_id)
-    simple["depth"] = depth if depth in encode.encoder(encoder_id)["depths"] else simple["depth"]
-    title, summary = encode.summary(simple)
-    return {
-        "name": "Upscale and finish a season",
-        "video": {
-            "enabled": True,
-            "layers": [
-                {"id": "model", "type": "model", "title": "Model", "summary": "Choose a model", "enabled": True,
-                 "model": model, "settings": [],
-                 "help": "Upscales with an AI model. The engine for it is built on this computer the first time."},
-                {"id": "recover", "type": "recover", "title": "Recover Detail", "summary": "20", "enabled": True,
-                 "settings": [{"id": "amount", "label": "Amount", "min": 0, "max": 100, "step": 1, "value": 20}],
-                 "help": "Mixes the brightness of the picture before the model back into the result, which "
-                         "softens over-sharpened texture. 0 removes this layer from the job."},
-            ],
-        },
-        "encode": {"enabled": True, "title": title, "summary": summary, "mode": "simple", "simple": simple,
-                   "advanced": ""},
-        "tracks": {
-            "enabled": True,
-            "items": [
-                {"id": "t1", "title": "Audio & subtitles", "summary": "All kept", "enabled": True},
-                {"id": "t2", "title": "Episode names", "summary": "Unchanged", "enabled": True},
-            ],
-        },
-        "output": {"container": "MKV", "folder": output_folder, "video_only": False},
-    }
+DEFAULT_RECIPE = "upscale-finish"
+
+
+def new_recipe(model: str = "", recipe_id: str = DEFAULT_RECIPE) -> dict[str, Any]:
+    """A starting recipe: a saved or built-in recipe, with ``model`` in any Model layer left empty."""
+    from . import recipes
+
+    try:
+        recipe = recipes.load(recipe_id)
+    except recipes.RecipeError:
+        recipe = recipes.load(DEFAULT_RECIPE)
+    for layer in recipe["video"]["layers"]:
+        if layer["type"] == "model" and not layer.get("model"):
+            layer["model"] = model
+    return recipe
+
+
+PROJECT_FILE = "amberkit-project.json"
+#: Project file format. Raised when a change needs old files read differently.
+PROJECT_FORMAT = 1
 
 
 @dataclass
@@ -76,6 +56,19 @@ class SourceFile:
     path: Path
     info: MediaInfo | None
     problem: str = ""
+    group: str = "A"
+    #: None until the user ticks or unticks it: readable files start ticked.
+    ticked: bool | None = None
+    out_name: str = ""
+    out_title: str | None = None
+    #: Track ids unticked in Tracks & names (see pipeline.track_id).
+    drop: list[str] = field(default_factory=list)
+    #: Removed from the project by the user: kept out until added again.
+    removed: bool = False
+
+
+def first_group(recipe: dict[str, Any]) -> dict[str, Any]:
+    return {"id": "A", "kind": "video", "recipe": recipe}
 
 
 @dataclass
@@ -83,7 +76,15 @@ class Project:
     name: str
     folder: Path | None
     sources: list[SourceFile] = field(default_factory=list)
-    recipe: dict[str, Any] = field(default_factory=new_recipe)
+    groups: list[dict[str, Any]] = field(default_factory=lambda: [first_group(new_recipe())])
+
+    @property
+    def recipe(self) -> dict[str, Any]:
+        """The first group's recipe."""
+        return self.groups[0]["recipe"]
+
+    def group(self, group_id: str) -> dict[str, Any]:
+        return next((g for g in self.groups if g["id"] == group_id), self.groups[0])
 
     def find(self, source_id: str) -> SourceFile:
         for s in self.sources:
@@ -91,42 +92,52 @@ class Project:
                 return s
         raise KeyError(source_id)
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, recipes: list[dict] | None = None) -> dict[str, Any]:
         """The shape the interface draws (see frontend/src/lib/types.ts)."""
         layouts: dict[tuple, str] = {}
         layout_list = []
         sources = []
+        group_ids = {g["id"] for g in self.groups}
         for s in self.sources:
+            if s.removed:
+                continue
             info = s.info
             key = info.layout_key() if info else ("unreadable", s.id)
             if key not in layouts:
                 layouts[key] = f"L{len(layouts) + 1}"
-                layout_list.append({"id": layouts[key], "tracks": _layout_tracks(info)})
+                # A layout's ticks follow its first file: every file in it is given the same ones.
+                layout_list.append({"id": layouts[key], "tracks": [{**t, "keep": t["id"] not in s.drop}
+                                                                   for t in _layout_tracks(info)]})
             badges = []
             if info and info.hdr:
                 badges.append(info.hdr)
             badges += info.dynamic_hdr if info else []
             sources.append({
-                "id": s.id, "name": s.path.name, "ticked": info is not None, "status": "failed" if s.problem else "idle",
-                "progress": 0, "badges": badges, "group": "A", "layout": layouts[key],
+                "id": s.id, "name": s.path.name, "ticked": info is not None and s.ticked is not False,
+                "status": "failed" if s.problem else "idle",
+                "progress": 0, "badges": badges, "group": s.group if s.group in group_ids else self.groups[0]["id"],
+                "layout": layouts[key],
                 "info": info.info if info else s.problem,
                 "size": [info.width, info.height] if info else [0, 0],
                 "title": info.title if info else "",
                 "path": str(s.path),
+                **({"outName": s.out_name} if s.out_name else {}),
+                **({"outTitle": s.out_title} if s.out_title else {}),
             })
-        first = self.sources[0].info if self.sources and self.sources[0].info else None
+        shown = [s for s in self.sources if not s.removed]
+        first = shown[0].info if shown and shown[0].info else None
         size = [first.width, first.height] if first else [1920, 1080]
         return {
             "name": self.name,
             "folder": self.name,
             "path": str(self.folder) if self.folder else "",
-            "groups": [{"id": "A", "kind": "video", "recipe": self.recipe}],
+            "groups": self.groups,
             "sources": sources,
-            "recipes": STARTER_RECIPES,
+            "recipes": recipes or [],
             "layouts": layout_list,
             "queue": [],
             "log": [],
-            "preview": {"source": self.sources[0].id if self.sources else "", "frame": 0, "position": "0:00",
+            "preview": {"source": shown[0].id if shown else "", "frame": 0, "position": "0:00",
                         "duration": first.duration_text if first else "0:00", "source_size": size,
                         "result_size": [size[0] * 2, size[1] * 2], "trim": [0, 1], "playhead": 0},
             "engine": {"state": "idle", "text": ""},
@@ -178,10 +189,105 @@ def open_folder(folder: Path, ffprobe: Path, recipe: dict[str, Any], start: int 
     if not folder.is_dir():
         raise FileNotFoundError(f"{folder} is not a folder.")
     return Project(name=folder.name, folder=folder, sources=probe_all(video_files(folder), ffprobe, start),
-                   recipe=copy.deepcopy(recipe))
+                   groups=[first_group(copy.deepcopy(recipe))])
+
+
+# ---------------------------------------------------------------- the project file
+
+
+def project_file(folder: Path, where: str = "beside") -> Path | None:
+    """Where ``folder``'s project file goes: beside the videos, in the data folder, or nowhere ("off")."""
+    if where == "off":
+        return None
+    if where == "data":
+        digest = hashlib.sha256(str(folder.resolve()).encode("utf-8")).hexdigest()[:16]
+        return paths.data_dir() / "projects" / f"{folder.name[:40]}-{digest}.json"
+    return folder / PROJECT_FILE
+
+
+def read_state(path: Path) -> dict[str, Any] | None:
+    """A project file's contents, or None when there is none or it cannot be read."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) and data.get("amberkit_project") else None
+
+
+def apply_state(project: Project, state: dict[str, Any], normalize: Any) -> None:
+    """Put saved choices back on a freshly opened project. Files that are gone are ignored; new files keep
+    their defaults. ``normalize`` turns a saved recipe into a complete one (``recipes.normalize``)."""
+    groups = [g for g in state.get("groups", []) if isinstance(g, dict) and isinstance(g.get("recipe"), dict)]
+    if groups:
+        project.groups = [{"id": str(g.get("id") or chr(65 + n)), "kind": str(g.get("kind") or "video"),
+                           "recipe": _absolute_output({**normalize(g["recipe"]),
+                                                       **({"source": g["source"]} if isinstance(g.get("source"), dict)
+                                                          else {})}, project.folder)}
+                          for n, g in enumerate(groups)]
+    files = state.get("files") if isinstance(state.get("files"), dict) else {}
+    ids = {g["id"] for g in project.groups}
+    for src in project.sources:
+        saved = files.get(src.path.name)
+        if not isinstance(saved, dict):
+            continue
+        src.group = str(saved.get("group")) if saved.get("group") in ids else project.groups[0]["id"]
+        src.ticked = bool(saved.get("ticked", True))
+        src.out_name = str(saved.get("name") or "")
+        src.out_title = saved.get("title") if isinstance(saved.get("title"), str) else None
+        src.drop = [str(d) for d in saved.get("drop", []) if isinstance(d, str)]
+        src.removed = bool(saved.get("removed", False))
+
+
+def _relative_output(recipe: dict[str, Any], folder: Path | None) -> dict[str, Any]:
+    """An output folder inside the project's folder is kept relative to it, so the project file still works
+    when the folder is moved or opened from another computer (rule 10)."""
+    out = recipe.get("output") or {}
+    target = str(out.get("folder") or "")
+    if folder is None or not target or not Path(target).is_absolute():
+        return recipe
+    try:
+        rel = Path(target).resolve().relative_to(folder.resolve())
+    except ValueError:
+        return recipe  # elsewhere: kept as chosen
+    return {**recipe, "output": {**out, "folder": rel.as_posix() if rel.parts else "."}}
+
+
+def _absolute_output(recipe: dict[str, Any], folder: Path | None) -> dict[str, Any]:
+    out = recipe.get("output") or {}
+    target = str(out.get("folder") or "")
+    if folder is None or not target or Path(target).is_absolute() or re.match(r"^([A-Za-z]:|\\\\|/)", target):
+        return recipe  # absolute, or a path from another kind of system (the plan says so)
+    return {**recipe, "output": {**out, "folder": str((folder / target).resolve())}}
+
+
+def state_of(project: Project, compact: Any) -> dict[str, Any]:
+    """What the project file keeps. ``compact`` is ``recipes.compact``."""
+    return {
+        "amberkit_project": PROJECT_FORMAT,
+        # "source" remembers which saved recipe a group's recipe was loaded from.
+        "groups": [{"id": g["id"], "kind": g.get("kind", "video"),
+                    "recipe": compact(_relative_output(g["recipe"], project.folder)),
+                    **({"source": g["recipe"]["source"]} if isinstance(g["recipe"].get("source"), dict) else {})}
+                   for g in project.groups],
+        "files": {s.path.name: {"group": s.group, "ticked": s.ticked is not False, "name": s.out_name,
+                                **({"title": s.out_title} if s.out_title is not None else {}), "drop": s.drop,
+                                **({"removed": True} if s.removed else {})}
+                  for s in project.sources},
+    }
+
+
+def write_state(path: Path, state: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".partial")
+    partial.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
+    partial.replace(path)
 
 
 def add_files(project: Project, paths: list[Path], ffprobe: Path) -> Project:
+    wanted = {p.resolve() for p in paths}
+    for s in project.sources:
+        if s.removed and s.path.resolve() in wanted:
+            s.removed = False  # added again
     known = {s.path.resolve() for s in project.sources}
     fresh = [p for p in paths if p.is_file() and p.resolve() not in known]
     start = max((int(s.id[1:]) for s in project.sources), default=0) + 1

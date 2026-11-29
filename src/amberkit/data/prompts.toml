@@ -4,6 +4,7 @@
 
 [[prompt]]
 id = "filter_updated"
+wired = true
 label = "A saved filter was updated in another project"
 example = "The Denoise (Strong) filter has been updated in another project. Do you want to import the new version?"
 answers = [
@@ -13,7 +14,8 @@ answers = [
 
 [[prompt]]
 id = "queue_uses_edit"
-label = "Waiting queue items use an edited filter or recipe"
+wired = true
+label = "Waiting queue items use an edited filter"
 example = "3 items in your queue use the Denoise (Strong) filter. Want them to use the new version as well?"
 answers = [
   { value = "update", label = "Always update them" },

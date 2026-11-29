@@ -5,7 +5,7 @@ import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
 import { useNotify } from "../lib/notify";
 import { activeBuild, clock, sizeText } from "../lib/engines";
 import { useProgress } from "../lib/progress";
-import type { ModelsInfo, QueueItem } from "../lib/types";
+import type { FilterEntry, ModelsInfo, Profile, QueueItem, RecipeEntry } from "../lib/types";
 
 type Tab = "recipes" | "filters" | "profiles" | "models";
 type View = "grid" | "list";
@@ -18,53 +18,25 @@ interface Entry {
   builtin: boolean;
 }
 
-const RECIPE_TEXT: Record<string, string> = {
-  "Upscale 2× (pick a model)": "One model layer and an encode. Choose the model when you use it.",
-  "Upscale and finish a season": "Upscale, encode, then keep the chosen tracks and name every episode.",
-  "Clean up: light denoise": "A gentle denoise pass and a high-quality encode.",
-  "Shrink: AV1": "Re-encode to AV1 to save space. Tracks are carried across unchanged.",
-  "Shrink: HEVC": "Re-encode to HEVC to save space. Tracks are carried across unchanged.",
-  "Remux: keep chosen languages": "No re-encode. Keeps only the audio and subtitle languages you pick.",
-  "Fix names and metadata": "Edits titles and track names in place. Takes seconds.",
-};
-
-const FILTERS: Entry[] = [
-  { name: "Resize", tag: "SCALE", description: "Change the frame size with a choice of kernel.", builtin: true },
-  { name: "Crop", tag: "SCALE", description: "Trim black borders or unwanted edges.", builtin: true },
-  { name: "Denoise (Light)", tag: "DENOISE", description: "Spatial denoise for clean sources.", builtin: true },
-  { name: "Denoise (Strong)", tag: "DENOISE", description: "Heavier temporal denoise for grainy sources.", builtin: true },
-  { name: "Deband", tag: "CLEAN UP", description: "Smooths colour banding in gradients.", builtin: true },
-  { name: "Sharpen", tag: "DETAIL", description: "Adds edge contrast.", builtin: true },
-  { name: "Grain", tag: "DETAIL", description: "Adds fine film grain, for example after a denoise.", builtin: true },
-  { name: "Deinterlace", tag: "FIX", description: "Turns interlaced video into whole frames.", builtin: true },
-];
-
-const PROFILES: Entry[] = [
-  { name: "AV1 · 10-bit", tag: "SVT-AV1", description: "Small files, slow to encode. Keeps HDR10.", builtin: true },
-  { name: "HEVC · 10-bit", tag: "X265", description: "Widely playable, keeps HDR10.", builtin: true },
-  { name: "H.264 · 8-bit", tag: "X264", description: "Plays everywhere. No HDR.", builtin: true },
-  { name: "FFV1 · lossless", tag: "FFV1", description: "Lossless, very large. For intermediates and archives.", builtin: true },
-];
-
 const KIND: Record<Tab, { one: string; icon: ReactNode; milestone: string; banner: string }> = {
   recipes: {
     one: "recipe",
     icon: <ScrollText size={22} />,
     milestone: "milestone 2",
-    banner: "Starter recipes, as they will ship. Saving, loading and editing recipes arrives in milestone 2.",
+    banner: "Built-in recipes and your own. Double-click one to use it for the selected file's group. Save a recipe from the save button beside the recipe list.",
   },
   filters: {
     one: "VS filter",
     icon: <FileCode size={22} />,
     milestone: "milestone 2",
     banner:
-      "VapourSynth filters. Double-click one to open it in the script editor, where you can change its code and its sliders. The editor arrives in milestone 2.",
+      "VapourSynth filters. Double-click one to add it to the recipe as a layer; double-click the layer to edit its script. Built-in filters are read-only: duplicate one to make your own.",
   },
   profiles: {
     one: "encoder profile",
     icon: <Clapperboard size={22} />,
     milestone: "milestone 2",
-    banner: "Encoder profiles arrive in milestone 2.",
+    banner: "Saved encode settings. Double-click one to load it into the recipe's Encode part. Save one from the Encode editor.",
   },
   models: {
     one: "model",
@@ -82,6 +54,19 @@ let lastView: View = "grid";
 /** Library section: recipes, VS filters and encoder profiles. */
 export function LibraryView({
   recipes,
+  profiles,
+  onUseRecipe,
+  onDeleteRecipe,
+  onDuplicateRecipe,
+  onUseProfile,
+  onDeleteProfile,
+  filters,
+  onAddFilter,
+  onDuplicateFilter,
+  onDeleteFilter,
+  onImport,
+  onOpenFolder,
+  onRename,
   models,
   onAddModel,
   onOpenModels,
@@ -90,7 +75,20 @@ export function LibraryView({
   queue,
   sizes,
 }: {
-  recipes: string[];
+  recipes: RecipeEntry[];
+  profiles: Profile[];
+  onUseRecipe: (id: string) => void;
+  onDeleteRecipe: (entry: RecipeEntry) => void;
+  onDuplicateRecipe: (entry: RecipeEntry) => void;
+  onUseProfile: (id: string) => void;
+  onDeleteProfile: (entry: Profile) => void;
+  filters: FilterEntry[];
+  onAddFilter: (entry: FilterEntry) => void;
+  onDuplicateFilter: (entry: FilterEntry) => void;
+  onDeleteFilter: (entry: FilterEntry) => void;
+  onImport: (kind: "recipe" | "profile" | "filter") => void;
+  onOpenFolder: (target: "recipes" | "profiles" | "filters") => void;
+  onRename: (kind: "recipe" | "filter" | "profile" | "model", item: { id: string; name: string; description?: string }) => void;
   models: ModelsInfo;
   onAddModel: () => void;
   onOpenModels: () => void;
@@ -100,7 +98,8 @@ export function LibraryView({
   /** Picture sizes of the open project's files, as "1920×1080". */
   sizes: string[];
 }) {
-  const { notWired } = useNotify();
+  const notify = useNotify();
+  const { notWired } = notify;
   const { openMenu } = useMenu();
   const [tab, setTabState] = useState<Tab>(lastTab);
   const [view, setViewState] = useState<View>(lastView);
@@ -108,17 +107,19 @@ export function LibraryView({
   const setView = (v: View) => setViewState((lastView = v));
 
   const entries: Record<Tab, Entry[]> = {
-    recipes: recipes.map((r) => ({ name: r, tag: "STARTER", description: RECIPE_TEXT[r] ?? "", builtin: true })),
-    filters: FILTERS,
-    profiles: PROFILES,
+    recipes: recipes.map((r) => ({ id: r.id, name: r.name, tag: r.builtin ? "BUILT IN" : "YOURS", description: r.description, builtin: r.builtin })),
+    filters: filters.map((f) => ({ id: f.id, name: f.name, tag: (f.category || "Other").toUpperCase(), description: f.description, builtin: f.builtin })),
+    profiles: profiles.map((p) => ({ id: p.id, name: p.name, tag: p.builtin ? "BUILT IN" : "YOURS", description: p.description, builtin: p.builtin })),
     models: models.models.map((m) => {
-      const built = m.engines?.length ? `Engines: ${m.engines.map((e) => sizeText(e.width, e.height)).join(", ")}` : "No engine yet";
       const busy = activeBuild(queue, m.id);
+      // The user's own description; until there is one, what Amberkit knows about it. Engines are built
+      // for each size when needed, so they are not listed here.
+      const about = m.description || `${m.scale}× upscaler${m.arch ? ` · ${m.arch}` : ""} · ${m.precision.toUpperCase()}. Right-click > Rename to describe it.`;
       return {
         id: m.id,
         name: m.name,
         tag: `${m.scale}×`,
-        description: `${busy ? `Building an engine for ${sizeText(busy.size![0], busy.size![1])}…` : built} · ${m.precision.toUpperCase()} model`,
+        description: busy ? `Building an engine for ${sizeText(busy.size![0], busy.size![1])}… ${m.description ?? ""}` : about,
         builtin: false,
       };
     }),
@@ -126,7 +127,23 @@ export function LibraryView({
   const kind = KIND[tab];
   const items = entries[tab];
 
-  const open = (e: Entry) => notWired(`Open the ${e.name} ${kind.one}`, kind.milestone);
+  const open = (e: Entry) =>
+    tab === "recipes" && e.id
+      ? onUseRecipe(e.id)
+      : tab === "profiles" && e.id
+        ? onUseProfile(e.id)
+        : tab === "filters" && filterOf(e)
+          ? onAddFilter(filterOf(e)!)
+          : notWired(`Open the ${e.name} ${kind.one}`, kind.milestone);
+  const filterOf = (e: Entry) => filters.find((f) => f.id === e.id);
+  const renameEntry = (e: Entry) => {
+    if (!e.id || e.builtin) return;
+    const kind = ({ recipes: "recipe", filters: "filter", profiles: "profile", models: "model" } as const)[tab];
+    const own = tab === "models" ? models.models.find((m) => m.id === e.id)?.description : e.description;
+    onRename(kind, { id: e.id, name: e.name, description: own ?? "" });
+  };
+  const recipeOf = (e: Entry) => recipes.find((r) => r.id === e.id);
+  const profileOf = (e: Entry) => profiles.find((p) => p.id === e.id);
   const menu = (e: Entry): MenuItem[] => [
     { heading: e.name },
     ...(tab === "models"
@@ -144,16 +161,41 @@ export function LibraryView({
           { separator: true } as MenuItem,
         ]
       : []),
-    { label: tab === "filters" ? "Edit script…" : "Open…", icon: <Pencil size={14} />, keys: "Double-click", onSelect: () => open(e) },
-    { label: "Duplicate", icon: <Copy size={14} />, onSelect: () => notWired(`Duplicate a ${kind.one}`, kind.milestone) },
-    { label: "Export…", icon: <Upload size={14} />, onSelect: () => notWired(`Export a ${kind.one}`, kind.milestone) },
+    {
+      label: e.builtin ? "Rename (built-ins are read-only)" : "Rename…",
+      icon: <Pencil size={14} />,
+      keys: "F2",
+      disabled: e.builtin,
+      onSelect: () => renameEntry(e),
+    },
+    {
+      label: tab === "filters" ? "Add to the recipe" : tab === "recipes" ? "Use for this group" : tab === "profiles" ? "Load into Encode" : "Open…",
+      icon: <Pencil size={14} />,
+      keys: "Double-click",
+      onSelect: () => open(e),
+    },
+    ...(tab === "recipes"
+      ? [{ label: "Duplicate", icon: <Copy size={14} />, onSelect: () => recipeOf(e) && onDuplicateRecipe(recipeOf(e)!) }]
+      : tab === "filters"
+        ? [{ label: "Duplicate as your own", icon: <Copy size={14} />, onSelect: () => filterOf(e) && onDuplicateFilter(filterOf(e)!) }]
+        : []),
+    ...(tab !== "models"
+      ? [{ label: `Open ${tab === "recipes" ? "recipes" : tab === "filters" ? "filters" : "profiles"} folder (to share a file)`, icon: <Upload size={14} />, onSelect: () => onOpenFolder(tab) }]
+      : []),
     { separator: true },
     {
       label: e.builtin ? "Delete (built-ins are read-only)" : "Delete",
       icon: <Trash2 size={14} />,
       danger: true,
       disabled: e.builtin,
-      onSelect: () => notWired(`Delete a ${kind.one}`, kind.milestone),
+      onSelect: () =>
+        tab === "recipes" && recipeOf(e)
+          ? onDeleteRecipe(recipeOf(e)!)
+          : tab === "profiles" && profileOf(e)
+            ? onDeleteProfile(profileOf(e)!)
+            : tab === "filters" && filterOf(e)
+              ? onDeleteFilter(filterOf(e)!)
+              : notWired(`Delete a ${kind.one}`, kind.milestone),
     },
   ];
 
@@ -195,7 +237,9 @@ export function LibraryView({
             <button
               className="btn small"
               title={tab === "models" ? "Add an .onnx model, or .pth / .safetensors weights to convert" : undefined}
-              onClick={() => (tab === "models" ? void onAddModel() : notWired(`Import a ${kind.one}`, kind.milestone))}
+              onClick={() =>
+                tab === "models" ? void onAddModel() : tab === "recipes" ? onImport("recipe") : tab === "profiles" ? onImport("profile") : onImport("filter")
+              }
             >
               <Download size={13} /> Import
             </button>
@@ -211,7 +255,22 @@ export function LibraryView({
 
           {tab === "models" && <ModelActivity queue={queue} />}
           <div className={view === "grid" ? "lib-grid" : "lib-rows"}>
-            <button className="lib-item lib-new" onClick={() => (tab === "models" ? onAddModel() : notWired(`New ${kind.one}`, kind.milestone))}>
+            <button
+              className="lib-item lib-new"
+              onClick={() =>
+                tab === "models"
+                  ? onAddModel()
+                  : notify.push(
+                      "info",
+                      tab === "recipes" ? "Making a recipe" : tab === "filters" ? "Making a VS filter" : "Making an encoder profile",
+                      tab === "recipes"
+                        ? "Set up the recipe in Work, then press the save button beside the recipe list (Ctrl+S)."
+                        : tab === "filters"
+                          ? "In Work, choose Add layer > Custom script, write the script, then press Save as a new filter."
+                          : "Set up the Encode part in Work, then press Save as profile in the Encode editor.",
+                    )
+              }
+            >
               <span className="lib-icon">
                 <Plus size={22} />
               </span>
@@ -219,7 +278,7 @@ export function LibraryView({
             </button>
             {items.map((e) => (
               <div
-                key={e.name}
+                key={e.id ?? e.name}
                 className="lib-item"
                 tabIndex={0}
                 title={view === "grid" ? e.description : undefined}
@@ -227,6 +286,7 @@ export function LibraryView({
                 onContextMenu={(ev) => openMenu(ev, menu(e))}
                 onKeyDown={(ev) => {
                   if (ev.key === "Enter") open(e);
+                  if (ev.key === "F2") renameEntry(e);
                   if (isMenuKey(ev)) openMenu(ev, menu(e));
                 }}
               >

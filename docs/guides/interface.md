@@ -20,14 +20,27 @@ The tick box decides whether a file is included when the queue starts. Selecting
 | Select everything | Ctrl+A in the list |
 | Move through the list | Up and Down arrows, with Shift to extend the selection |
 | Tick or untick the selected files | Space, or click a tick box inside the selection |
+| Clear the selection | Click the empty space below the files |
 
 The preview and the recipe follow the file you clicked last.
+
+### Groups
+
+Every file in a project shares one recipe until you **unlink** some of them. Unlinking moves the selected files into a new group whose recipe starts as a copy of the one they left, then changes on its own. Use it for files that need something different: the creditless opening and ending next to the episodes, or a special that needs a crop.
+
+- **Unlink** (below the list, or right-click) makes a new group from the selected files.
+- Right-click > **Move to group B** moves files to another group; **Link back to group A** (or the **Link** button) returns them to the first group.
+- A group with no files left disappears.
+- Once there is a second group, each file shows its group's letter and colour, and the recipe panel says which group it is showing. The recipe panel always shows the group of the file you clicked last; editing it changes that group only.
+- **Start** runs every group's ticked files, each with its own group's recipe, checked together (two files can never write the same output, even from different groups).
+
+Groups and their recipes are kept in the project file. **Remove from project** (right-click, or Delete) takes files out of the project without touching them; the project file remembers it, and adding the file again brings it back.
 
 ### Right-click menus
 
 Right-click (or press the Menu key, or Shift+F10) for actions on what is under the pointer:
 
-- **Sources**: tick, select all, unlink into a new group, move to a group, show in file manager, remove from the project. Right-clicking a file outside the selection selects it first.
+- **Sources**: tick, select all, unlink into a new group, move to a group, link back, remove from the project (Delete). Right-clicking a file outside the selection selects it first.
 - **Sources, empty space below the files**: **Refresh files** reads the opened folder again (also F5), picking up files added, renamed or removed since it was opened. The recipe, ticks and typed output names and titles of files still there are kept. Loose files added one by one are not refreshed. **Add files or a folder** and **Select all** are there too.
 - **Recipe layers**: edit, turn on or off, move up or down, duplicate, save as a new VS filter, remove.
 - **Queue items**: open the output folder, show the job's script and commands, show in the log, cancel, or remove a finished job from the list.
@@ -35,10 +48,17 @@ Right-click (or press the Menu key, or Shift+F10) for actions on what is under t
 
 ### The recipe
 
+The list at the top picks the recipe: the built-in ones and your own. The save button beside it saves the recipe (Ctrl+S); right-click it for **Save as a new recipe**, importing a recipe file, and opening your recipes folder. The list says **(changed)** while the recipe has changes that are not saved. See [Recipes, profiles and project files](../how-it-works/recipes.md).
+
 A recipe has four parts in a fixed order: video layers, encode, tracks & names, and output. Each part can be switched off with the switch beside its heading. Clicking a card, or a part's heading, opens its editor in the middle, and the heading of the open part turns amber. To get back to the preview, click the **Video layers** heading, or click the open card or heading again.
 
 - **Video layers** run in the order shown. To reorder, drag a layer by its top strip (the grip and name) up or down. The layer turns see-through and a line shows where it will land; Esc cancels. Alt+Up and Alt+Down will also move the selected layer.
-- Click a layer to open its settings in place. **Double-click** to edit it fully: for a VS filter, that opens its script in the editor.
+- Click a layer to open its settings in place. **Double-click** to edit it fully: for a VS filter, that opens its script in the editor (see [VS filters](../how-it-works/vs-filters.md)).
+- **Add layer** adds a Model, Recover Detail, any VS filter (by category), or a **Custom script** of your own.
+- **E** turns the selected layer on or off; **Alt+Up** and **Alt+Down** move it.
+- **Ctrl+Z** undoes changes to recipes and groups, and **Ctrl+Shift+Z** redoes them. A slider drag is one step, and the keys work straight away with the slider still selected. In a text box, the same keys undo typing instead.
+- The **Output** card opens the output settings: the folder, **MKV** or **MP4**, and **Video only**.
+- **Tracks & names** is one box with two rows, **Audio & subtitles** and **Episode names**, each with its own switch; clicking either opens the same editor. Switching off the part, or one of its rows, makes Amberkit ignore what is set there: every track is kept and the source's names are used.
 
 ### Tracks & names
 
@@ -53,11 +73,22 @@ In **Episodes**, each file has two boxes:
 
 Three buttons above the list fill them for every file in the layout: **Names from titles** names each output after its file's title (handy when sources are called `JJK_S01E01.mkv` but titled "Jujutsu Kaisen - S01E01 - Ryomen Sukuna"), **Titles from names** sets each title to its output name, and **Reset** empties the boxes. Two files given the same output name are refused when you press Start. A file with its own output name is listed by that name in the queue. Names are kept while Amberkit is open; saving them with the project arrives in milestone 2.
 
-A layout whose files are all unticked in Sources is hidden, and comes back in its place when one of them is ticked again. Layouts keep their numbers either way, so Layout 3 is still Layout 3 when 1 and 2 are hidden.
+**Link** (in an Episodes header) links names and titles for that layout: typing in either box fills both, and the name leaves out characters a file name cannot have. Turning it on copies each typed name into its title. It stays on for that layout of that folder while Amberkit is open.
+
+**Typing into many names at once.** Click a file name in the Episodes list to select it; Ctrl+click adds or removes one, Shift+click or click-and-drag down the names selects a run, and Ctrl+A selects them all; clicking empty space in the editor, or Esc, clears the selection. Then click into one of their name boxes (or press **F2**) or title boxes: every selected box in that column gets its own cursor, shown blinking, starting at the end. Each cursor acts on its own box, as in a file manager's multi-rename:
+
+- Typing, Backspace, Delete and paste happen at every cursor. So do characters typed with AltGr, and words finished in an input method (Japanese, Chinese, Korean): the word goes into every box when it is finished.
+- Left and Right move every cursor by one character, and each stops at the ends of its own name, so in names of different lengths they can end up in different places. Home and End send them all to the start or the end.
+- With Ctrl, Left and Right move by a word, and Backspace and Delete remove a word, in every box.
+- Selecting text selects it in every box, shaded in each: Shift with the arrows, Home or End (each box's selection stops at its own ends), Ctrl+A for the whole text, or dragging or double-clicking in the box you are typing in (the same characters in the others). Typing, pasting, Backspace or Ctrl+X then replaces or removes the selection in every box; Left or Right without Shift closes it at its start or end.
+- Clicking inside the box you are typing in moves every cursor to that place (or to the end of a shorter name).
+- Boxes that were empty show the name they would get, and are only changed when you type. Esc, or clicking elsewhere, ends it.
+
+Unticked files are left out of the Episodes lists (the layout's heading says how many of its files are ticked), and a layout whose files are all unticked is hidden. Both come back in their place when a file is ticked again. **Names from titles**, **Titles from names** and **Reset** work on the files shown. Layouts keep their numbers either way, so Layout 3 is still Layout 3 when 1 and 2 are hidden.
 
 ### Encoding
 
-Click the Encode card in the recipe to open its settings in the middle. A toggle at the top switches between two modes:
+Click the Encode card in the recipe to open its settings in the middle. At the top, **Load a profile** copies a saved encoder profile into the recipe, **Save as profile** saves these settings for other recipes, and **Show command** opens the whole FFmpeg command (and VapourSynth script) a job would run for the selected file, with a button to copy it. A toggle switches between two modes:
 
 - **Simple**, laid out in two columns: on the left, choose a video encoder (AV1, HEVC, H.264, the NVIDIA hardware encoders, or lossless FFV1), then constant quality or an average bitrate and a speed preset (slowest on the left, fastest on the right); on the right, the bit depth, a tune where the encoder has them, and whether to keep HDR (not wired yet: the switch remembers its setting, but HDR is not carried until milestone 2). The FFmpeg arguments these choices produce are shown underneath, so you always know exactly what will run. **Edit in Advanced** copies them over as a starting point.
 - **Advanced**: type FFmpeg arguments yourself. **These are for the video stream only.** Audio, subtitles, fonts and chapters are handled in Tracks & names, so options such as `-c:a`, `-c:s`, `-map`, `-an` or `-metadata` are refused, and so are `-i`, `-y` and file names, because Amberkit supplies the input and output. A bare `-c` is refused too because it applies to every stream: write `-c:v`. Problems are listed above the box as you type, and a job cannot start until they are fixed. Only video encoding options are allowed: the codec (`-c:v`), each encoder's own quality and speed flags, encoder parameter strings (`-x265-params`, `-svtav1-params` and the like), `-vf` video filters, `-pix_fmt`, rate control (`-b:v`, `-maxrate`, `-bufsize`, `-crf`, `-cq`, `-qp`), GOP settings (`-g`, `-bf`, `-refs`), threads and tiles, and the video colour tags. Any other option is refused by name. Inside parameter strings and filters, anything that reads or writes a file (`stats=`, `pass=`, `movie=`, a path) is refused, and `-c:v copy` is refused because it is not an encode: switch Encode off instead. The first time you open Advanced, a short explanation of these rules appears; after **I understand** it stays away, and the **Rules** button at the top right shows it again. Settings > Advanced > *Explain the rules when opening Advanced encoding* turns the first-time explanation back on.
@@ -80,7 +111,10 @@ The queue panel below can be dragged taller or shorter by its top edge, or colla
 
 ### The queue, log and report
 
-- **Queue** lists every job: model conversions and engine builds first, then each file, with its speed and time left while it runs. **Clear finished** removes jobs that are done, failed or cancelled. Double-click a job to open its report.
+- **Queue** lists every job: model conversions and engine builds first, then each file, with its speed and time left while it runs. **Clear finished** removes jobs that are done, failed or cancelled. Double-click a job to open its report. Right-click a job for:
+  - **Pause the queue after this job**: the running job finishes and nothing else starts until you press **Paused · Resume**;
+  - **Run again** on a finished, failed or cancelled file job: it is queued again with the recipe and names it had, replacing the output it wrote;
+  - cancel, remove, the output folder, and the script and commands.
 - **Log** is the running record of what happened, newest at the bottom.
 - **Report** shows one job: its route, how long it took, where its output went, its last log lines, and the exact VapourSynth script and FFmpeg command (rule 2). Settings > Advanced > Show scripts and commands opens them by default.
 
@@ -89,6 +123,13 @@ How a job runs is described in [the video pipeline](../how-it-works/video-pipeli
 ## Library
 
 Recipes, **VS Filters** (VapourSynth filters), encoder profiles and **Models** (the AI models used for upscaling; only needed if you upscale). The buttons at the top right switch between tiles and a list. Double-click an item to open it; right-click for more.
+
+Using something from the Library (double-click, or right-click > use) applies it and takes you back to Work, with the part it changed open. **Rename…** (right-click, or F2) renames any of your own recipes, VS filters, encoder profiles and models, and gives it a description; built-in ones are read-only. Renaming keeps the item's file and id, so recipes and projects that use it keep working.
+
+- **Recipes**: double-click one to use it for the selected file's group. Right-click to duplicate it, open the recipes folder (to share a file) or delete one of your own. **Import** adds a recipe file someone shared.
+- **VS Filters**: double-click one to add it to the recipe of the selected file's group. Right-click to duplicate a filter as your own, open the filters folder, or delete one of your own. **Import** adds a filter file someone shared; it is a script, so read it first.
+- **Encoder profiles**: double-click one to load it into the recipe's Encode part. Save one from the Encode editor's **Save as profile**.
+- **Models**: each tile shows the model's description (Rename to write one; until then, its scale, architecture and precision). Engines are not listed: Amberkit builds one for each picture size the first time a job needs it.
 
 ## Settings
 

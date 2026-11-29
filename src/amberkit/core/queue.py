@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from . import pipeline, tools
+from . import paths, pipeline, tools
 from .pipeline import EngineNeed, Plan
 from .probe import MediaInfo, ProbeError, audio_lead, probe
 
@@ -90,6 +90,8 @@ class Context:
     engine_cache: Path
     jobs_dir: Path
     models_folder: Path
+    measure: Callable | None = None
+    plugins: set[str] | None = None
 
 
 def _clock() -> str:
@@ -138,6 +140,8 @@ class Queue:
         self._cancelled: set[str] = set()
         self._ids = itertools.count(1)
         self._stopping = False
+        #: Paused: the running job finishes, the next one waits until resumed.
+        self.paused = False
         self._session = time.strftime("%Y%m%d-%H%M%S")
         self._thread = threading.Thread(target=self._run, name="amberkit-queue", daemon=True)
         self._thread.start()
@@ -172,6 +176,33 @@ class Queue:
         with self._lock:
             jobs = [j for j in self._jobs if j.kind == "video" and j.state in ACTIVE]
             return ({j.path.resolve() for j in jobs if j.path}, {j.target.resolve() for j in jobs if j.target})
+
+    def uses_filter(self, filter_id: str) -> int:
+        """How many waiting video jobs have a layer copied from this VS filter."""
+        with self._lock:
+            return sum(1 for j in self._jobs if j.kind == "video" and j.state == "queued" and j.recipe
+                       and any(l.get("filter") == filter_id for l in j.recipe.get("video", {}).get("layers", [])))
+
+    def update_filter(self, layer: dict) -> int:
+        """Give waiting jobs a filter's new script and settings, keeping each job's values where the setting
+        still exists. Jobs already running are not touched. Returns how many changed."""
+        changed = 0
+        with self._lock:
+            for job in self._jobs:
+                if job.kind != "video" or job.state != "queued" or not job.recipe:
+                    continue
+                layers = job.recipe.get("video", {}).get("layers", [])
+                for i, old in enumerate(layers):
+                    if old.get("filter") != layer["filter"]:
+                        continue
+                    values = {s["id"]: s["value"] for s in old.get("settings", [])}
+                    layers[i] = {**layer, "id": old.get("id"), "enabled": old.get("enabled", True),
+                                 "settings": [{**s, "value": values.get(s["id"], s["value"])}
+                                              for s in layer["settings"]]}
+                    changed += 1
+        if changed:
+            self.changed()
+        return changed
 
     def log(self, text: str, level: str = "info") -> None:
         line = {"time": _clock(), "level": level, "text": text}
@@ -211,7 +242,7 @@ class Queue:
                   target: Path | None = None, drop: list[str] | None = None) -> str:
         with self._lock:
             # A file given its own output name is listed by that name, so it is easy to tell apart.
-            shown = f"{pipeline.clean_name(out_name).removesuffix('.mkv')}.mkv" if out_name else path.name
+            shown = target.name if out_name and target is not None else path.name
             job = Job(id=f"j{next(self._ids)}", kind="video", name=shown, source=source_id, path=path, info=info,
                       recipe=json.loads(json.dumps(recipe)), depends=depends, existing=existing, route=route,
                       out_name=out_name, out_title=out_title, target=target, drop=list(drop or []))
@@ -222,7 +253,18 @@ class Queue:
     def changed(self) -> None:
         with self._lock:
             self._wake.notify_all()
-        self._emit({"type": "queue", "queue": self.snapshot()})
+        self._emit({"type": "queue", "queue": self.snapshot(), "paused": self.paused})
+
+    def pause(self, paused: bool) -> None:
+        """Pause or resume the queue. Pausing lets the running job finish and starts nothing after it."""
+        with self._lock:
+            self.paused = paused
+        self.log("Queue paused: the running job finishes, the rest wait." if paused else "Queue resumed.")
+        self.changed()
+
+    def job(self, job_id: str) -> Job:
+        with self._lock:
+            return self._get(job_id)
 
     def cancel(self, job_id: str) -> None:
         with self._lock:
@@ -275,6 +317,8 @@ class Queue:
     # ------------------------------------------------------------ running
 
     def _next(self) -> Job | None:
+        if self.paused:
+            return None
         by_id = {j.id: j for j in self._jobs}
         found, failed = None, False
         for job in self._jobs:
@@ -365,10 +409,16 @@ class Queue:
         info = job.info or probe(job.path, ctx.ffprobe)
         plan = pipeline.plan_job(job.path, info, job.recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
                                  find_model=ctx.find_model, engine_path=ctx.engine_path, name=job.out_name,
-                                 title=job.out_title, drop=job.drop)
+                                 title=job.out_title, drop=job.drop, measure=ctx.measure,
+                                 plugins=ctx.plugins, index_dir=str(paths.index_dir()))
         job.plan, job.route = plan, plan.route
         if plan.errors:
             raise RuntimeError(plan.errors[0].message)
+        # Where it writes was checked when it was queued (existing files, other sources, other jobs). If the
+        # output folder or naming pattern changed while it waited, that check no longer holds.
+        if job.target is not None and plan.output.resolve() != job.target.resolve():
+            raise RuntimeError(f"Its output would now be {plan.output}, not {job.target.name} as when it was "
+                               "queued: the output settings changed. Start it again to check the new place.")
         if plan.engines:
             raise RuntimeError("The engine for this job is missing. Start the job again to build it.")
         plan.output.parent.mkdir(parents=True, exist_ok=True)
@@ -388,7 +438,7 @@ class Queue:
 
         job.detail = "Checking the output"
         self.changed()
-        problem = self._verify(plan.partial, info, ctx.ffprobe, plan.size, plan.keeps)
+        problem = self._verify(plan.partial, info, ctx.ffprobe, plan.size, plan.keeps, plan.duration)
         if job.id in self._cancelled:  # cancelled while checking
             self._was_cancelled(job)
             return
@@ -398,14 +448,21 @@ class Queue:
         if final.exists() and job.existing == "rename":
             final = free_name(final)
         os.replace(plan.partial, final)
+        if ctx.settings.get("defaults.keep_modified_time"):
+            try:
+                source_time = job.path.stat().st_mtime
+                os.utime(final, (final.stat().st_atime, source_time))
+            except OSError:
+                pass  # a convenience: the output is fine without it
         job.output = str(final)
         job.state, job.progress = "done", 100
         job.detail = f"Finished in {_duration(time.time() - job.started)}"
         self.log(f"{job.name}: finished. Output checked and saved as {final.name}.", "ok")
 
     def _verify(self, path: Path, source: MediaInfo, ffprobe: Path, size: tuple[int, int] | None = None,
-                keeps: dict[str, int] | None = None) -> str:
-        """Why the output is not good enough to keep, or "" when it is."""
+                keeps: dict[str, int] | None = None, duration: float | None = None) -> str:
+        """Why the output is not good enough to keep, or "" when it is. ``duration`` is the planned length
+        when a filter changes it (the user was warned); otherwise the source's length is expected."""
         if not path.is_file() or path.stat().st_size == 0:
             return "no file was written"
         try:
@@ -413,7 +470,10 @@ class Queue:
         except ProbeError as exc:
             return str(exc)
         # Both lengths are the video stream's own, so audio running longer cannot hide a short picture.
-        if source.duration and abs(out.duration - source.duration) > max(1.0, source.duration * 0.01):
+        if duration is not None:
+            if abs(out.duration - duration) > max(1.0, duration * 0.01):
+                return f"its video is {out.duration_text} long, not the planned {duration:.1f} seconds"
+        elif source.duration and abs(out.duration - source.duration) > max(1.0, source.duration * 0.01):
             return f"its video is {out.duration_text} long, the source's is {source.duration_text}"
         if size and (out.width, out.height) != size:
             return f"its picture is {out.width}×{out.height}, not the planned {size[0]}×{size[1]}"

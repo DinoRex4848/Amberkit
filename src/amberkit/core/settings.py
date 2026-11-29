@@ -23,7 +23,7 @@ SETTINGS_FILE = "settings.toml"
 MAX_TEXT = 4000
 
 # Kinds that hold a single value in the settings file.
-VALUE_KINDS = {"choice", "theme", "toggle", "number", "text", "folder"}
+VALUE_KINDS = {"choice", "recipe", "theme", "toggle", "number", "text", "folder"}
 
 
 class SettingsError(ValueError):
@@ -100,6 +100,10 @@ def validate(schema: Schema, key: str, value: Any) -> Any:
             raise SettingsError(f"{key} must be between {lo} and {hi}.")
         if isinstance(setting["default"], int) and float(value).is_integer():
             value = int(value)
+    elif kind == "recipe":
+        # Any recipe id: one that is later deleted falls back to the built-in default when used.
+        if not isinstance(value, str) or not value or len(value) > MAX_TEXT:
+            raise SettingsError(f"{key} must be a recipe.")
     elif kind in ("text", "folder"):
         if not isinstance(value, str) or len(value) > MAX_TEXT:
             raise SettingsError(f"{key} must be text.")

@@ -1,0 +1,37 @@
+# A VS filter shipped with Amberkit. Read-only: duplicate it to change it.
+# Format: docs/how-it-works/vs-filters.md
+
+order = 5
+name = "Denoise (Strong)"
+category = "Denoise"
+description = "Heavier denoise over neighbouring frames (KNLMeansCL), for grainy or noisy sources. Can soften fine detail. 0 switches it off."
+version = 1
+requires = ["knlm"]
+format = "yuv16"
+keeps_size = true
+bypass = "strength"
+
+[[settings]]
+id = "strength"
+label = "Strength"
+kind = "number"
+min = 0
+max = 6
+step = 0.1
+default = 1.5
+
+[[settings]]
+id = "frames"
+label = "Frames each side"
+kind = "number"
+min = 1
+max = 3
+step = 1
+default = 2
+help = "How many frames before and after each frame are compared. More removes more noise and is slower."
+
+[script]
+code = """
+clip = core.knlm.KNLMeansCL(clip, d=int(frames), a=2, s=4, h=strength, channels="Y")
+clip = core.knlm.KNLMeansCL(clip, d=int(frames), a=2, s=4, h=strength * 0.8, channels="UV")
+"""

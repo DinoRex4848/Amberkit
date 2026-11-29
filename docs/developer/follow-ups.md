@@ -31,9 +31,9 @@ If neither works, users can fix it in the driver: in NVIDIA Control Panel, under
 
 `core/encode.py: ALLOWED_OPTIONS` plus each encoder's flags from `encoders.toml` is the allowlist for Advanced arguments (it replaced the blocklist in the milestone 1 review). When the installer pins FFmpeg (rule 11), test the list against `ffmpeg -h full` for that build, and consider moving the shared list into a data file (rule 6). Encoder-private options not on the list are refused until added.
 
-### Keep HDR (milestone 2)
+### HDR10+ and Dolby Vision
 
-The Keep HDR switch remembers its state, but `simple_args` does not write any colour arguments yet. Using the switch shows a "not wired" message, and the recipe card no longer says "HDR kept". Wiring it means carrying `-color_primaries`, `-color_trc`, `-colorspace`, mastering display and content light level metadata (and the encoder-specific spellings such as `-x265-params hdr10=1:…` and the SVT-AV1 equivalents) from the probed source. HDR10+ and Dolby Vision dynamic metadata need their own handling (rule 8: never drop them silently).
+Keep HDR carries HDR10 static metadata (mastering display, content light level). Dynamic metadata is dropped with a warning: HDR10+ needs its JSON extracted from the source and passed to x265 (`dhdr10-info`) or SVT-AV1; Dolby Vision needs its RPU carried through the encode (dovi_tool), which only makes sense for HEVC and AV1 profiles that support it.
 
 ## Left from milestone 1
 
@@ -44,9 +44,7 @@ Frames go to FFmpeg as Y4M, which has one frame rate. A variable-frame-rate sour
 ### Not wired in milestone 1
 
 - **Jobs at once** (Settings > Queue & performance) is fixed at one job. Two GPU jobs at once rarely helps; an engine build next to an encode could.
-- **Pause** and **Run again** on queue items, and reordering the queue.
-- **MP4** output and **video only**: outputs are MKV with all tracks.
-- The project is not saved beside the videos yet (milestone 2, with recipes). Reopening the folder starts from the default recipe, and output names and titles typed in Tracks & names are lost.
+- Reordering the queue. (Pause, as "pause after this job", and Run again are wired.)
 
 ### Weight conversion
 
@@ -54,11 +52,11 @@ Frames go to FFmpeg as Y4M, which has one frame rate. A variable-frame-rate sour
 - Transformer models (DAT, SwinIR, HAT) may need a fixed export size or `multiple_of` in their manifest; Amberkit does not set it yet.
 - The installer should fetch the convert extra (about 1 GB) only when someone first adds weights (milestone 6).
 
+### Index files in the background (milestone 3)
+
+BestSource indexes a whole file the first time it opens it, to seek to exact frames: 20–30 seconds for a 24-minute 1080p episode. The index is cached, so later opens are quick. Today that first cost lands on the first job (VS filter Test avoids it by cutting a few frames out with FFmpeg). The preview will need frames the moment a file is clicked, so it should start indexing the opened folder's files in the background (one worker, lowest priority, in list order) and show progress on the file until its index is ready.
+
 ## Interface
-
-### Check the frontend with a large season (milestone 2)
-
-Progress ticks no longer redraw the whole window (see "Keeping it fast" in the [architecture overview](architecture.md)), and has been tried with real folders of a few files. Try a season of a few hundred files with several jobs running, and profile the Sources list. If it is slow, virtualise the list (render only the visible rows).
 
 ### Space and the global shortcuts
 
@@ -68,9 +66,16 @@ The global shortcut handler now ignores keys a component already handled (`event
 
 Found by the review and left for later, with the reason.
 
-- **Startup work in the app process.** `Session.open_last` probes the last folder inside `create_app`, before the window shows, and `Session.runtime()` imports VapourSynth (loading every plugin), TensorRT and CUDA into the app process. Both are fine at today's sizes; for very large folders, probe in the background and show the window first, and check the runtime in a short-lived subprocess.
+- **Startup work in the app process.** `Session.open_last` probes the last folder inside `create_app`, before the window shows. Fine at today's sizes; for very large folders, probe in the background and show the window first. (VapourSynth is no longer loaded into the app: the runtime check runs in a worker.)
 - **Do two TensorRT sessions overlap?** `vs_layers.model` keeps two sessions so copying one frame can overlap with running another. Whether `std.ModifyFrame` actually calls it in parallel was not measured; the pipeline keeps 92% of raw engine speed, so the gain is small either way.
 - **Cover pictures** are dropped with a warning. Carrying them means mapping the attached picture into Matroska as an attachment (`cover.jpg`).
 - **Windows: a worker whose app is killed** stops itself (it watches its stdin, see `worker._end_with_parent`). A Windows job object would be the belt-and-braces version, if this ever proves unreliable.
 - **Tests that need a GPU.** `queue.py`, `worker.py`, `vs_layers.py` and `trt_runtime.py` are covered by the end-to-end test and by hand, not by unit tests; an engine build and a model run in CI need a GPU runner.
 
+
+## From the milestone 2 review
+
+Found by the review and left for later, with the reason.
+
+- **Track ticks are per layout, not per group.** A layout's ticks are shared by every file with those tracks, so unticking a track while editing group A also drops it from the same-layout files in group B, whose editor is not open. Fixing it means keeping layouts per group in the project, in the window and in the project file; until then, files that need different tracks belong in different layouts or the same group. Worth doing with track reordering (milestone 4), which changes the same code.
+- **A closing window sends its last change with `keepalive`,** which browsers cap at 64 KB per request. A project of a few hundred files with long names can be larger; then a change made in the last 700 ms before closing is lost. The shell could ask the page to save before it closes instead.

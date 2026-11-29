@@ -896,3 +896,241 @@
 .episodes-box .name-cell {
   min-width: 260px;
 }
+
+/* A labelled box in a small dialog. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.field > span {
+  font-size: var(--fs-11);
+  color: var(--muted);
+}
+.field textarea {
+  resize: vertical;
+}
+
+/* The recipe's save button shows a dot while the recipe has unsaved changes. */
+.btn.icon-only.changed {
+  position: relative;
+}
+.btn.icon-only.changed::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* A layer's switch and list settings, lined up like its sliders. */
+.layer-toggle,
+.layer-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: var(--fs-11);
+  color: var(--muted);
+}
+.layer-choice .select {
+  min-width: 0;
+  flex: 1;
+  max-width: 60%;
+}
+
+/* ---------------------------------------------------------------- code editor (VS filter scripts) */
+.code-editor {
+  --code-font: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  --code-size: var(--fs-12);
+  --code-line: 1.6;
+  display: flex;
+  min-height: 220px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-input);
+  background: var(--input);
+  overflow: hidden;
+  font-family: var(--code-font);
+  font-size: var(--code-size);
+  line-height: var(--code-line);
+}
+.code-editor:focus-within {
+  border-color: var(--accent-line);
+}
+.code-gutter {
+  flex: none;
+  min-width: 38px;
+  padding: 10px 8px 10px 6px;
+  overflow: hidden;
+  text-align: right;
+  color: var(--dim);
+  border-right: 1px solid var(--line);
+  user-select: none;
+}
+.code-gutter .error {
+  color: var(--danger);
+  font-weight: 600;
+}
+.code-body {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.code-shown,
+.code-input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 10px 12px;
+  font: inherit;
+  line-height: inherit;
+  tab-size: 4;
+  white-space: pre;
+  overflow: auto;
+}
+.code-shown {
+  color: var(--text);
+  pointer-events: none;
+  overflow: hidden;
+}
+.code-input {
+  color: transparent;
+  caret-color: var(--text);
+  background: transparent;
+  border: 0;
+  outline: none;
+  resize: none;
+}
+.code-input::selection {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.code-editor.read-only .code-input {
+  cursor: default;
+}
+.tok-comment { color: var(--dim); font-style: italic; }
+.tok-string { color: var(--ok); }
+.tok-number { color: var(--warn); }
+.tok-keyword { color: var(--kind-encode); }
+.tok-call { color: var(--kind-tracks); }
+.tok-name { color: var(--accent); }
+
+/* The VS filter script editor. */
+.script-editor {
+  gap: 14px;
+}
+.script-editor .code-editor {
+  height: min(52vh, 460px);
+}
+.script-name {
+  max-width: 420px;
+}
+.script-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.script-section .section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-table td {
+  vertical-align: middle;
+}
+.settings-table .cell-input {
+  min-width: 120px;
+}
+.settings-table .select {
+  min-width: 110px;
+}
+.range-cells {
+  display: inline-flex;
+  gap: 4px;
+}
+.range-cells .input[type="number"],
+.settings-table .input[type="number"] {
+  width: 72px;
+}
+
+/* A small dialog with room for a command or a script. */
+.wide-dialog {
+  width: min(900px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  display: flex;
+  flex-direction: column;
+}
+.wide-dialog .small-dialog-body {
+  overflow: auto;
+}
+.command-block {
+  max-height: 40vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+}
+.output-facts {
+  text-align: right;
+  font-size: var(--fs-11);
+}
+
+/* Episode rows can be selected, for editing several names at once. */
+.episodes-table tr.sel td {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.episodes-table td.file-cell {
+  cursor: default;
+  user-select: none;
+}
+
+/* A button that is switched on (Link names and titles). */
+.btn.on {
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
+/* Typing into several selected episodes at once: their boxes in that column show it. */
+.cell-input.mirroring {
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 1px var(--accent-line);
+}
+
+/* A drawn cursor in each other box while typing into several at once. */
+.caret-host {
+  position: relative;
+  display: inline-flex;
+}
+.caret-host.wide {
+  display: flex;
+  width: 100%;
+}
+.fake-caret {
+  position: absolute;
+  width: 1.5px;
+  background: var(--text);
+  pointer-events: none;
+  animation: caret-blink 1.06s steps(1) infinite;
+}
+@keyframes caret-blink {
+  50% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fake-caret { animation: none; }
+}
+/* While typing into several boxes, the real cursor and selection are hidden: drawn ones, the same in every
+   box and blinking together, take their place. */
+.cell-input.mirroring {
+  caret-color: transparent;
+}
+.cell-input.mirroring::selection {
+  background: transparent;
+}
+.fake-selection {
+  position: absolute;
+  /* Stronger than the page's selection colour: these rows are already shaded as selected. */
+  background: color-mix(in srgb, var(--accent) 40%, transparent);
+  pointer-events: none;
+}

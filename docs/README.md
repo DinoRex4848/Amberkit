@@ -13,6 +13,8 @@ Written as development goes: each milestone adds the pages for what it built.
 - [The video pipeline](how-it-works/video-pipeline.md): routes, colour, outputs, what is carried across
 - [Models and engines](how-it-works/models-and-engines.md): adding models, engine builds, precision
 - [Recover Detail](how-it-works/recover-detail.md)
+- [VS filters](how-it-works/vs-filters.md): the built-in filters, the script editor, saving your own
+- [Recipes, profiles and project files](how-it-works/recipes.md): saving and sharing recipes, what a project remembers
 
 More arrives with each feature: getting started, use cases, reference and troubleshooting.
 
@@ -28,8 +30,8 @@ More arrives with each feature: getting started, use cases, reference and troubl
 | Milestone | State |
 | --- | --- |
 | 0. App shell: window, local server, both themes, the Work view with placeholder data, Settings with Appearance working | Done |
-| 1. First working path: model upscale plus encode, from a live queue | In progress |
-| 2. Recipes and routes | Not started |
+| 1. First working path: model upscale plus encode, from a live queue | Done |
+| 2. Recipes and routes: saved recipes and projects, VS filters and the script editor, groups, MP4, Keep HDR | Being tested |
 | 3. Preview | Not started |
 | 4. Tracks & names | Not started |
 | 5. Models | Not started |

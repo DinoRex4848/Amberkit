@@ -5,20 +5,64 @@ goes through a ``Session``, so a command line can do it too.
 """
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 from typing import Any, Callable
 
-from . import convert, engines, models, paths, pipeline, project, tools
+import hashlib
+import subprocess
+import sys
+
+from . import convert, engines, filters, models, paths, pipeline, profiles, project, recipes, tools
 from .models import Model
 from .queue import Context, Queue, cleanup_jobs_dir
 from .settings import SettingsStore
 
 STATE_FILE = "state.json"
+#: Frames a VS filter Test runs on, from the middle of the file.
+SNIPPET_FRAMES = 9
 
 
 class SessionError(ValueError):
     pass
+
+
+class ScriptError(SessionError):
+    """A VapourSynth script failed. Says which VS filter and which line of its code, where that is known."""
+
+    def __init__(self, text: str, line: int, script: str):
+        self.line = line
+        self.layer, self.layer_line = _locate(script, line)
+        where = f"{self.layer}, line {self.layer_line}: " if self.layer and self.layer_line else (
+            f"{self.layer}: " if self.layer else "")
+        super().__init__(f"{where}{text}")
+
+
+def _locate(script: str, line: int) -> tuple[str, int]:
+    """Which VS filter a line of a job script belongs to, and its line number within that filter's code
+    (see pipeline.filter_lines: a "# VS filter:" comment, then the code inside "def layer_N(...)")."""
+    title, start = "", 0
+    for n, text in enumerate(script.splitlines()[:line], start=1):
+        if text.startswith("# VS filter: "):
+            title, start = text[len("# VS filter: "):].split(" (version")[0], 0
+        elif title and text.startswith("def layer_"):
+            start = n
+        elif text.startswith("clip = layer_") and n < line:
+            title, start = "", 0  # past that filter
+    if title and start and line > start:
+        return title, line - start
+    return title, 0
+
+
+def _code_hash(code: str) -> str:
+    return hashlib.sha256(code.encode("utf-8")).hexdigest()
+
+
+def _with_source(recipe: dict) -> dict:
+    """A complete recipe, keeping the note of which saved recipe it was loaded from."""
+    source = recipe.get("source")
+    return {**recipes.normalize(recipe), **({"source": source} if isinstance(source, dict) else {})}
 
 
 def _given(names: dict, source_id: str) -> dict:
@@ -39,7 +83,15 @@ class Session:
         self._gpu: tuple[str, str] | None = None
         self._hashes: dict[tuple[str, float], str] = {}
         self._last_id = 0
-        self.project = project.Project(name="", folder=None, recipe=self.new_recipe())
+        #: Why the open folder's project file must not be written (it could not be read), or "".
+        self._save_blocked = ""
+        self._warned: set[str] = set()
+        #: Scripts read from a project or recipe file that the user has not trusted yet (sha-256 hashes).
+        self._untrusted: set[str] = set()
+        self._trusted: set[str] | None = None
+        self._measured: dict[str, dict] = {}
+        self._vs_info: dict | None = None
+        self.project = project.Project(name="", folder=None, groups=[project.first_group(self.new_recipe())])
         self.queue = Queue(self.context, emit)
         cleanup_jobs_dir(self.jobs_dir())
 
@@ -69,8 +121,59 @@ class Session:
             settings=self.settings(), ffmpeg=self.tool("ffmpeg"), ffprobe=self.tool("ffprobe"),
             find_model=lambda model_id: models.find(self.models_folder(), model_id),
             engine_path=self.engine_path, engine_cache=self.engine_cache(), jobs_dir=self.jobs_dir(),
-            models_folder=self.models_folder(),
+            models_folder=self.models_folder(), measure=self.measure, plugins=self.plugins(),
         )
+
+    # ------------------------------------------------------------ running VapourSynth scripts for answers
+
+    def _vapoursynth(self) -> dict:
+        """VapourSynth's version and plugins, asked of a worker once: never loaded into the app itself."""
+        if self._vs_info is None:
+            try:
+                self._vs_info = self._run_script("runtime", "")
+            except SessionError:
+                self._vs_info = {}
+        return self._vs_info
+
+    def plugins(self) -> set[str] | None:
+        """The VapourSynth plugins installed (by namespace), or None if VapourSynth itself is missing."""
+        info = self._vapoursynth()
+        return set(info["plugins"]) if "plugins" in info else None
+
+    def _run_script(self, kind: str, script: str, frame: int = 0) -> dict:
+        """Run ``script`` in a worker (a crash in a plugin stays there) and return what it reports."""
+        folder = self.jobs_dir() / "checks"
+        folder.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256(script.encode("utf-8")).hexdigest()[:16]
+        path = folder / f"{kind}-{digest}.vpy"
+        path.write_text(script, encoding="utf-8")
+        spec = folder / f"{kind}-{digest}.json"
+        spec.write_text(json.dumps({"kind": kind, "script": str(path), "frame": frame}), encoding="utf-8")
+        try:
+            result = subprocess.run([sys.executable, "-m", "amberkit.core.worker", str(spec)], capture_output=True,
+                                    timeout=120, env=tools.python_env(), creationflags=tools.CREATE_FLAGS)
+        except subprocess.TimeoutExpired:
+            raise SessionError("The script took more than two minutes to start, so it was stopped.") from None
+        report: dict = {}
+        for raw in result.stdout.decode("utf-8", errors="replace").splitlines():
+            try:
+                msg = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(msg, dict):
+                report = msg
+        if report.get("type") == "error":
+            raise ScriptError(str(report.get("text") or "The script failed."), int(report.get("line") or 0), script)
+        if report.get("type") not in ("measure", "runtime"):
+            tail = result.stderr.decode("utf-8", errors="replace").strip().splitlines()
+            raise SessionError(tail[-1] if tail else "The script stopped without saying why.")
+        return report
+
+    def measure(self, script: str) -> dict:
+        """The size, length and frame rate a script gives (see pipeline.plan_job). Remembered per script."""
+        if script not in self._measured:
+            self._measured[script] = self._run_script("measure", script)
+        return self._measured[script]
 
     def _state(self) -> dict:
         try:
@@ -101,13 +204,14 @@ class Session:
             status["ffmpeg"] = first[0].split(" Copyright")[0].replace("ffmpeg version ", "") if first else "found"
         except (tools.ToolError, OSError) as exc:
             problems.append(str(exc))
-        try:
-            import vapoursynth as vs
-
-            status["vapoursynth"] = f"R{vs.core.core_version.release_major}"
-            if not hasattr(vs.core, "bs"):
+        if refresh:
+            self._vs_info = None
+        vs_info = self._vapoursynth()
+        if vs_info.get("vapoursynth"):
+            status["vapoursynth"] = vs_info["vapoursynth"]
+            if "bs" not in vs_info.get("plugins", []):
                 problems.append("The BestSource plugin for VapourSynth is missing. Run the setup script again.")
-        except Exception:  # ImportError, or a broken install
+        else:
             problems.append("VapourSynth is not installed. Run the setup script again (scripts/dev-setup).")
         try:
             status["tensorrt"] = engines.trt_version()
@@ -186,14 +290,263 @@ class Session:
         self.queue.changed()
         return {"queued": True, "message": ""}
 
-    def new_recipe(self) -> dict[str, Any]:
-        values = self.settings()
+    def _first_model(self) -> str:
         try:
             found = models.list_models(self.models_folder())[0]
-        except Exception:  # no onnx package yet: start without a model
+        except Exception:  # no models folder yet: start without a model
             found = []
-        return project.new_recipe(model=found[0].id if found else "",
-                                  encoder_profile=str(values.get("defaults.encoder_profile", "av1-10bit")))
+        return found[0].id if found else ""
+
+    def new_recipe(self) -> dict[str, Any]:
+        """The recipe a new project starts with: Settings > Defaults > Recipe for new projects."""
+        recipe_id = str(self.settings().get("defaults.new_project_recipe") or project.DEFAULT_RECIPE)
+        return project.new_recipe(model=self._first_model(), recipe_id=recipe_id)
+
+    # ------------------------------------------------------------ recipes and encoder profiles
+
+    def recipe_list(self) -> list[dict[str, Any]]:
+        """Every recipe with its contents, so the window can tell when the one in use has been changed."""
+        items, _ = recipes.list_recipes()
+        out = []
+        for item in items:
+            try:
+                out.append({**item.to_dict(), "recipe": recipes.normalize(item.data, name=item.name)})
+            except Exception:  # a file with values Amberkit cannot use: list it without contents
+                out.append(item.to_dict())
+        return out
+
+    def load_recipe(self, recipe_id: str) -> dict[str, Any]:
+        recipe = recipes.load(recipe_id)
+        self._flag_scripts(recipe)
+        recipe = self._mark_scripts(recipe)
+        first = self._first_model()
+        for layer in recipe["video"]["layers"]:
+            if layer["type"] == "model" and not layer.get("model"):
+                layer["model"] = first
+        return recipe
+
+    def save_recipe(self, recipe: dict[str, Any], name: str, overwrite: bool = False,
+                    recipe_id: str = "") -> dict[str, Any]:
+        """Save a recipe under ``name``; with ``recipe_id``, over that one of the user's (it keeps its file
+        even when it was renamed)."""
+        self._keep_scripts([recipe])
+        if recipe_id and recipes.store.find(recipe_id).builtin:
+            raise SessionError("Built-in recipes stay as they are. Save your own copy with Save as.")
+        item = recipes.save(recipe, name, overwrite=overwrite or bool(recipe_id), item_id=recipe_id)
+        saved = recipes.load(item.id)
+        return {"recipe": saved, "recipes": self.recipe_list()}
+
+    def delete_recipe(self, recipe_id: str) -> dict[str, Any]:
+        recipes.delete(recipe_id)
+        return {"recipes": self.recipe_list()}
+
+    def import_recipe(self, path: Path) -> dict[str, Any]:
+        item = recipes.import_file(path)
+        return {"imported": item.name, "recipes": self.recipe_list()}
+
+    def profile_list(self) -> list[dict[str, Any]]:
+        found, problems = profiles.list_profiles()
+        self._warn_once(problems)
+        return found
+
+    def _warn_once(self, problems: list[str]) -> None:
+        """Say once in the log that a data file cannot be used, instead of on every refresh."""
+        for problem in problems:
+            if problem not in self._warned:
+                self._warned.add(problem)
+                self.queue.log(problem, "warn")
+
+    # ------------------------------------------------------------ scripts that came in a file
+
+    # A VS filter layer is Python. Scripts in the user's filters, and ones typed or saved in this window, are
+    # theirs. A script that arrives inside a project file or a recipe file (a season folder from someone
+    # else, a shared recipe) is not run, measured or tested until the user has read it and trusted it.
+
+    @staticmethod
+    def _filter_layers(recipe: dict[str, Any]) -> list[dict[str, Any]]:
+        return [l for l in (recipe.get("video") or {}).get("layers", [])
+                if isinstance(l, dict) and l.get("type") == "filter" and l.get("code")]
+
+    def _trusted_scripts(self) -> set[str]:
+        if self._trusted is None:
+            self._trusted = {str(h) for h in self._state().get("trusted_scripts", []) if isinstance(h, str)}
+            self._trusted |= self._filter_hashes()
+        return self._trusted
+
+    def _flag_scripts(self, recipe: dict[str, Any]) -> None:
+        """Remember the scripts in a recipe read from a file that the user has not trusted yet."""
+        trusted = self._trusted_scripts()
+        for layer in self._filter_layers(recipe):
+            h = _code_hash(str(layer["code"]))
+            if h not in trusted:
+                self._untrusted.add(h)
+
+    def _keep_scripts(self, recipes_: list[dict[str, Any]]) -> None:
+        """Scripts the window sends that did not come from a file are the user's own: trust them for good, so
+        the project file or recipe they are saved in opens without asking."""
+        fresh = {_code_hash(str(l["code"])) for r in recipes_ for l in self._filter_layers(r)}
+        fresh -= self._untrusted
+        if fresh - self._trusted_scripts():
+            self._trusted_scripts().update(fresh)
+            self._save_state(trusted_scripts=sorted(h for h in self._trusted_scripts()
+                                                    if h not in self._filter_hashes()))
+
+    @staticmethod
+    def _filter_hashes() -> set[str]:
+        """The scripts of the built-in and the user's own filters, and the new Custom script placeholder."""
+        codes = [str((i.data.get("script") or {}).get("code") or "").strip("\n") for i in filters.store.items()[0]]
+        return {_code_hash(c) for c in codes if c} | {_code_hash(filters.custom_layer()["code"])}
+
+    def _untrusted_layers(self, recipe: dict[str, Any]) -> list[str]:
+        return [str(l.get("title") or "Custom script") for l in self._filter_layers(recipe)
+                if l.get("enabled", True) and _code_hash(str(l["code"])) in self._untrusted]
+
+    def _refuse_untrusted(self, recipe: dict[str, Any]) -> None:
+        titles = self._untrusted_layers(recipe)
+        if titles:
+            raise SessionError(
+                f"{', '.join(titles)} {'runs a script' if len(titles) == 1 else 'run scripts'} that came in a "
+                f"project or recipe file and {'has' if len(titles) == 1 else 'have'} not been run on this computer. "
+                "A script can do anything your account can: open the layer, read it, and press Trust this script.")
+
+    def _mark_scripts(self, recipe: dict[str, Any]) -> dict[str, Any]:
+        """A copy of the recipe whose untrusted layers say so, for the window to show."""
+        out = copy.deepcopy(recipe)
+        for layer in self._filter_layers(out):
+            if _code_hash(str(layer["code"])) in self._untrusted:
+                layer["untrusted"] = True
+            else:
+                layer.pop("untrusted", None)
+        return out
+
+    def trust_script(self, code: str) -> dict[str, Any]:
+        """The user read a script that came in a file and chose to run it."""
+        h = _code_hash(code)
+        self._untrusted.discard(h)
+        self._trusted_scripts().add(h)
+        self._save_state(trusted_scripts=sorted(h for h in self._trusted_scripts()
+                                                if h not in self._filter_hashes()))
+        return {"trusted": True}
+
+    def save_profile(self, part: dict[str, Any], name: str, description: str = "",
+                     overwrite: bool = False) -> dict[str, Any]:
+        profiles.save(part, name, description, overwrite=overwrite)
+        return {"profiles": self.profile_list()}
+
+    def delete_profile(self, profile_id: str) -> dict[str, Any]:
+        profiles.store.delete(profile_id)
+        return {"profiles": self.profile_list()}
+
+    def import_profile(self, path: Path) -> dict[str, Any]:
+        item = profiles.import_file(path)
+        return {"imported": item.name, "profiles": self.profile_list()}
+
+    def project_dict(self) -> dict[str, Any]:
+        out = self.project.to_dict(self.recipe_list())
+        out["groups"] = [{**g, "recipe": self._mark_scripts(g["recipe"])} for g in out["groups"]]
+        out["filterUpdates"] = self.filter_updates()
+        return out
+
+    # ------------------------------------------------------------ VS filters
+
+    def filter_list(self) -> dict[str, Any]:
+        found, problems = filters.list_filters()
+        return {"filters": found, "problems": problems}
+
+    def filter_updates(self) -> list[dict[str, Any]]:
+        """Filter layers in this project whose saved filter has a newer version (prompt "filter_updated")."""
+        out = []
+        for group in self.project.groups:
+            for layer in group["recipe"]["video"]["layers"]:
+                item = filters.newer(layer) if layer.get("type") == "filter" else None
+                if item:
+                    out.append({"group": group["id"], "layer": layer["id"], "filter": item.id, "name": item.name,
+                                "version": int(item.data.get("version", 1))})
+        return out
+
+    def save_filter(self, layer: dict[str, Any], name: str, category: str = "", description: str = "",
+                    overwrite: str = "") -> dict[str, Any]:
+        """Save a layer's script as a VS filter, or update the user's own (``overwrite`` = its id)."""
+        self._refuse_untrusted({"video": {"layers": [{**layer, "enabled": True}]}})
+        item = filters.save(layer, name, category=category, description=description, overwrite_id=overwrite)
+        return {"layer": filters.layer_from(item), "waiting": self.queue.uses_filter(item.id) if overwrite else 0,
+                **self.filter_list()}
+
+    def delete_filter(self, filter_id: str) -> dict[str, Any]:
+        filters.store.delete(filter_id)
+        return self.filter_list()
+
+    def import_filter(self, path: Path) -> dict[str, Any]:
+        item = filters.import_file(path)
+        return {"imported": item.name, **self.filter_list()}
+
+    def update_queued_filter(self, filter_id: str) -> dict[str, Any]:
+        """Give waiting jobs that use a filter its newest version (after "queue_uses_edit" was answered yes)."""
+        item = filters.store.find(filter_id)
+        return {"updated": self.queue.update_filter(filters.layer_from(item))}
+
+    def test_layer(self, source_id: str, recipe: dict[str, Any], layer_id: str) -> dict[str, Any]:
+        """Run the recipe's filters up to and including one layer on the real file, and render one frame from
+        the middle: finds mistakes in a VS filter before a job does. Models are stood in for by a plain
+        enlargement, so this is quick and needs no engine."""
+        try:
+            src = self.project.find(source_id)
+        except KeyError:
+            raise SessionError("Select a file first: the test runs on it.") from None
+        layers = recipe.get("video", {}).get("layers", [])
+        target = next((l for l in layers if l.get("id") == layer_id), None)
+        if target is None or target.get("type") != "filter":
+            raise SessionError("That layer is not a VS filter.")
+        self._refuse_untrusted(recipe)
+        mistake = filters.check_code(str(target.get("code") or ""))
+        if mistake:
+            raise ScriptError(mistake.split(": ", 1)[-1], 0, "")
+        # A few frames from the middle, cut out with FFmpeg, which jumps straight there: opening the whole
+        # file would make BestSource index all of it first (half a minute for an episode).
+        snippet = self._snippet(src)
+        lines = ["import vapoursynth as vs", "from amberkit.core.vs_layers import to_16bit", "core = vs.core",
+                 pipeline.source_line(snippet, str(snippet.parent))]
+        for n, layer in enumerate(layers, start=1):
+            if layer is not target and not (layer.get("enabled") and layer in pipeline.active_layers(recipe)):
+                continue
+            if layer.get("type") == "filter":
+                lines += ["", *pipeline.filter_lines(layer, n, pipeline.matrix_of(src.info) if src.info else "709")]
+            elif layer.get("type") == "model":
+                try:
+                    scale = models.find(self.models_folder(), str(layer.get("model") or "")).scale
+                except Exception:  # no model chosen: the test is about the filter, so skip it
+                    continue
+                lines.append(f"clip = core.resize.Point(clip, width=clip.width * {scale}, "
+                             f"height=clip.height * {scale}, format=vs.YUV444PS)")
+            if layer is target:
+                break
+        frames = src.info.frames if src.info else 1
+        report = self._run_script("test", "\n".join(lines) + "\n", frame=SNIPPET_FRAMES // 2)
+        return {"width": report["width"], "height": report["height"], "frames": frames,
+                "format": report.get("format", ""), "frame": frames // 2}
+
+    def _snippet(self, src: project.SourceFile) -> Path:
+        """``SNIPPET_FRAMES`` frames from the middle of a file, losslessly, for testing VS filters. Filters that
+        look at neighbouring frames still have them. Only the latest one is kept."""
+        folder = self.jobs_dir() / "checks"
+        folder.mkdir(parents=True, exist_ok=True)
+        stat = src.path.stat()
+        digest = hashlib.sha256(f"{src.path}|{stat.st_size}|{stat.st_mtime}".encode()).hexdigest()[:16]
+        target = folder / f"snippet-{digest}.mkv"
+        if target.is_file():
+            return target
+        for old in folder.glob("snippet-*"):
+            old.unlink(missing_ok=True)
+        middle = max(0.0, (src.info.duration if src.info else 0) / 2 - 0.2)
+        partial = target.with_name(target.stem + ".partial.mkv")
+        result = tools.run([self.tool("ffmpeg"), "-v", "error", "-nostdin", "-y", "-ss", f"{middle:.3f}", "-i", src.path,
+                            "-map", f"0:{src.info.video_index if src.info else 0}", "-frames:v", str(SNIPPET_FRAMES),
+                            "-c:v", "ffv1", "-an", "-sn", "-f", "matroska", partial], timeout=60)
+        if result.returncode != 0 or not partial.is_file():
+            raise SessionError(f"Could not read frames from {src.path.name} to test on: "
+                               f"{result.stderr.strip().splitlines()[-1] if result.stderr.strip() else 'FFmpeg failed'}")
+        partial.replace(target)
+        return target
 
     # ------------------------------------------------------------ project
 
@@ -204,21 +557,95 @@ class Session:
         if last and Path(last).is_dir():
             try:
                 self.open_folder(Path(last))
-            except (OSError, tools.ToolError):
-                pass
+            except Exception as exc:  # noqa: BLE001 - whatever went wrong, the window must still start
+                self.queue.log(f"The last folder, {Path(last).name}, could not be opened again: {exc}", "warn")
 
     def open_folder(self, folder: Path) -> dict[str, Any]:
         # Number files after every file seen so far: queued jobs keep pointing at the right source.
         start = max([self._last_id, *(int(s.id[1:]) for s in self.project.sources)]) + 1
-        self.project = project.open_folder(folder, self.tool("ffprobe"), self.new_recipe(), start)
+        # Build the new project on the side: if anything below fails, the open one stays open.
+        opened = project.open_folder(folder, self.tool("ffprobe"), self.new_recipe(), start)
+        saved = project.project_file(folder, str(self.settings().get("storage.project_files") or "beside"))
+        state = project.read_state(saved) if saved else None
+        blocked = ""
+        if state:
+            try:
+                project.apply_state(opened, state, recipes.normalize)
+            except Exception as exc:  # noqa: BLE001 - a damaged or newer project file
+                # Open with the defaults, but leave the file alone: saving over it would lose the user's work.
+                opened = project.open_folder(folder, self.tool("ffprobe"), self.new_recipe(), start)
+                state = None
+                blocked = (f"{saved.name} in {folder.name} could not be read ({exc}), so the folder opened with "
+                           f"the default recipe and the file is left as it is. Changes are not saved until you "
+                           f"move it away.")
+                self.queue.log(blocked, "warn")
+        self.project = opened
+        self._save_blocked = blocked
+        for g in self.project.groups:
+            self._flag_scripts(g["recipe"])
         self._last_id = max((int(s.id[1:]) for s in self.project.sources), default=start - 1)
         self._save_state(last_folder=str(folder))
         n = len(self.project.sources)
-        self.queue.log(f"Opened {folder.name}: {n} video{'s' if n != 1 else ''}.")
+        self.queue.log(f"Opened {folder.name}: {n} video{'s' if n != 1 else ''}"
+                       f"{', with its saved recipe and choices' if state else ''}.")
         for s in self.project.sources:
             if s.problem:
                 self.queue.log(s.problem, "warn")
-        return self.project.to_dict()
+        return self.project_dict()
+
+    def _project_file(self) -> Path | None:
+        if self.project.folder is None:
+            return None
+        return project.project_file(self.project.folder, str(self.settings().get("storage.project_files") or "beside"))
+
+    def save_project(self, groups: list[dict], files: dict[str, dict]) -> dict[str, Any]:
+        """Take the window's choices (groups with their recipes; per file: group, tick, names, unticked tracks)
+        and keep them in the project file. Returns where it went, or why it could not be saved."""
+        if groups:
+            self._keep_scripts([g.get("recipe") or {} for g in groups if isinstance(g, dict)])
+            self.project.groups = [{"id": str(g.get("id") or "A"), "kind": str(g.get("kind") or "video"),
+                                    "recipe": _with_source(g.get("recipe") or {})}
+                                   for g in groups if isinstance(g, dict)]
+        by_id = {s.id: s for s in self.project.sources}
+        for source_id, choice in (files or {}).items():
+            src = by_id.get(source_id)
+            if src is None or not isinstance(choice, dict):
+                continue
+            src.group = str(choice.get("group") or self.project.groups[0]["id"])
+            src.ticked = bool(choice.get("ticked", True))
+            src.out_name = str(choice.get("name") or "")
+            src.out_title = choice.get("title") if isinstance(choice.get("title"), str) else None
+            src.drop = [str(d) for d in choice.get("drop", []) if isinstance(d, str)]
+        target = self._project_file()
+        if target is None:
+            return {"saved": "", "message": "" if self.project.folder is None else "Project files are off."}
+        if self._save_blocked:
+            return {"saved": "", "message": self._save_blocked}
+        try:
+            project.write_state(target, project.state_of(self.project, recipes.compact))
+        except OSError as exc:
+            return {"saved": "", "message": f"The project could not be saved in {target.parent} ({exc.strerror}). "
+                                            "Settings > Storage > Project files can keep it in Amberkit's data "
+                                            "folder instead."}
+        return {"saved": str(target), "message": ""}
+
+    def remove_sources(self, source_ids: list[str]) -> dict[str, Any]:
+        """Take files out of the project (the files themselves are not touched). Remembered in the project
+        file; adding a file again brings it back."""
+        ids = set(source_ids)
+        removed = [s for s in self.project.sources if s.id in ids and not s.removed]
+        for s in removed:
+            s.removed = True
+        target = self._project_file()
+        if removed and target is not None and not self._save_blocked:
+            try:
+                project.write_state(target, project.state_of(self.project, recipes.compact))
+            except OSError:
+                pass  # the window already says when the project cannot be saved
+        if removed:
+            self.queue.log(f"Removed {len(removed)} file{'s' if len(removed) != 1 else ''} from the project. "
+                           "The files themselves are untouched.")
+        return {"removed": [s.id for s in removed]}
 
     def add_files(self, files: list[Path]) -> dict[str, Any]:
         before = len(self.project.sources)
@@ -228,33 +655,54 @@ class Session:
         self._last_id = max([self._last_id, *(int(s.id[1:]) for s in self.project.sources)])
         added = len(self.project.sources) - before
         self.queue.log(f"Added {added} file{'s' if added != 1 else ''}.")
-        return self.project.to_dict()
+        return self.project_dict()
 
     # ------------------------------------------------------------ jobs
 
-    def _plans(self, source_ids: list[str], recipe: dict,
-               names: dict | None = None) -> list[tuple[project.SourceFile, pipeline.Plan]]:
-        """Plan each file. ``names`` maps a source id to {"name": …, "title": …, "drop": [track ids]}
-        the user set for it in Tracks & names."""
+    @staticmethod
+    def _batches(source_ids: list[str] | None, recipe: dict | None, names: dict | None,
+                 batches: list[dict] | None) -> list[dict]:
+        """Files to plan, as groups that each have their own recipe: ``batches`` from the window, or one
+        group made of ``source_ids`` and ``recipe``."""
+        if batches is None:
+            batches = [{"sources": source_ids or [], "recipe": recipe or {}, "names": names or {}}]
+        return [b for b in batches if isinstance(b, dict) and isinstance(b.get("recipe"), dict)]
+
+    def _plans(self, batches: list[dict]) -> list[tuple[project.SourceFile, pipeline.Plan, dict, dict]]:
+        """Plan each file with its group's recipe. A batch's ``names`` maps a source id to
+        {"name": …, "title": …, "drop": [track ids]} the user set for it in Tracks & names."""
         ctx = self.context()
-        names = names or {}
         out = []
-        for sid in source_ids:
-            try:
-                src = self.project.find(sid)
-            except KeyError:
-                raise SessionError("That file is no longer in the project. Open the folder again.") from None
-            if src.info is None:
-                continue
-            given = _given(names, sid)
-            out.append((src, pipeline.plan_job(src.path, src.info, recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
-                                               find_model=ctx.find_model, engine_path=self.engine_path,
-                                               name=given["name"], title=given["title"],
-                                               drop=given["drop"])))
-        # Two files must never write the same output.
+        for batch in batches:
+            if batch.get("sources"):
+                self._refuse_untrusted(batch["recipe"])
+            names = batch.get("names") if isinstance(batch.get("names"), dict) else {}
+            for sid in batch.get("sources", []):
+                try:
+                    src = self.project.find(sid)
+                except KeyError:
+                    raise SessionError("That file is no longer in the project. Open the folder again.") from None
+                if src.info is None:
+                    continue
+                given = _given(names, sid)
+                plan = pipeline.plan_job(src.path, src.info, batch["recipe"], ctx.settings, ffmpeg=ctx.ffmpeg,
+                                         find_model=ctx.find_model, engine_path=self.engine_path,
+                                         name=given["name"], title=given["title"], drop=given["drop"],
+                                         measure=self.measure, plugins=self.plugins(),
+                                         index_dir=str(paths.index_dir()))
+                out.append((src, plan, batch["recipe"], given))
+        # Two files must never write the same output, in one group or across groups, and no output may land on
+        # a source: one in the project (ep1 named "ep2" beside ep2.mkv) or one a queued job still reads.
         seen: dict[Path, str] = {}
-        for src, plan in out:
-            other = seen.setdefault(plan.output, src.path.name)
+        sources = {s.path.resolve(): s.path.name for s in self.project.sources}
+        sources.update({p: p.name for p in self.queue.active_files()[0]})
+        for src, plan, _, _ in out:
+            target = plan.output.resolve()
+            if target in sources and target != src.path.resolve():
+                plan.problems.append(pipeline.Problem(
+                    "error", f"Its output, {plan.output.name}, would replace the source {sources[target]}. Give "
+                             "it another name, or choose another output folder."))
+            other = seen.setdefault(target, src.path.name)
             if other != src.path.name:
                 plan.problems.append(pipeline.Problem(
                     "error", f"Its output name, {plan.output.name}, is the same as {other}'s. Give one another name."))
@@ -269,12 +717,55 @@ class Session:
             return f"A job in the queue already writes {plan.output.name}. Give this file another output name."
         return ""
 
-    def check(self, source_ids: list[str], recipe: dict, names: dict | None = None) -> dict[str, Any]:
-        """What starting these jobs involves, for the window to confirm: problems, existing outputs, engines."""
+    def preview(self, source_id: str, recipe: dict, names: dict | None = None) -> dict[str, Any]:
+        """The exact script and commands a job would run for one file, without queueing it (rule 2)."""
+        plans = self._plans([{"sources": [source_id], "recipe": recipe, "names": names or {}}])
+        if not plans:
+            raise SessionError("That file could not be read, so there is no command to show.")
+        src, plan, _, _ = plans[0]
+        return {"file": src.path.name, "route": plan.route, "script": plan.script,
+                "commands": plan.commands_text("job.vpy"), "output": str(plan.output),
+                "problems": [p.to_dict() for p in plan.problems]}
+
+    def rename(self, kind: str, item_id: str, name: str, description: str | None = None) -> dict[str, Any]:
+        """Rename one of the user's own recipes, VS filters, encoder profiles or models."""
+        if kind == "recipe":
+            recipes.store.rename(item_id, name, description)
+            return {"recipes": self.recipe_list()}
+        if kind == "filter":
+            filters.store.rename(item_id, name, description)
+            return self.filter_list()
+        if kind == "profile":
+            profiles.store.rename(item_id, name, description)
+            return {"profiles": self.profile_list()}
+        if kind == "model":
+            models.rename(self.models_folder(), item_id, name, description)
+            return self.list_models()
+        raise SessionError(f"Amberkit cannot rename a {kind}.")
+
+    def rerun(self, job_id: str) -> dict[str, Any]:
+        """Queue a finished, failed or cancelled job again, with the recipe and names it had."""
+        job = self.queue.job(job_id)
+        if job.kind != "video" or job.recipe is None or job.path is None:
+            raise SessionError("Only file jobs can be run again. Engine builds and conversions are queued when needed.")
+        if job.state in ("queued", "running"):
+            raise SessionError("That job is already in the queue.")
+        src = next((s for s in self.project.sources if s.path == job.path and not s.removed), None)
+        if src is None:
+            raise SessionError(f"{job.path.name} is not in the open project any more. Open its folder again.")
+        names = {src.id: {"name": job.out_name, "title": job.out_title, "drop": job.drop}}
+        # It was asked for by name, so an output it wrote last time is replaced.
+        return self.start(batches=[{"sources": [src.id], "recipe": job.recipe, "names": names}],
+                          existing="overwrite" if job.state == "done" else job.existing)
+
+    def check(self, source_ids: list[str] | None = None, recipe: dict | None = None, names: dict | None = None,
+              *, batches: list[dict] | None = None) -> dict[str, Any]:
+        """What starting these jobs involves, for the window to confirm: problems, existing outputs, engines.
+        ``batches`` plans several groups at once, each with its own recipe."""
         runtime = self.runtime()
-        plans = self._plans(source_ids, recipe, names)
+        plans = self._plans(self._batches(source_ids, recipe, names, batches))
         errors, warnings, existing, engines_needed = [], [], [], {}
-        for src, plan in plans:
+        for src, plan, _, _ in plans:
             problem = self._busy(src, plan)
             if problem:
                 errors.append({"file": src.path.name, "message": problem})
@@ -288,20 +779,19 @@ class Session:
             for need in plan.engines:
                 engines_needed[(need.model.name, need.width, need.height)] = (
                     f"{need.model.name} at {need.width}×{need.height}")
-        if plans and any(p.route == pipeline.ROUTE_VS for _, p in plans):
+        if plans and any(p.route == pipeline.ROUTE_VS for _, p, _, _ in plans):
             for problem in runtime["problems"]:
                 errors.insert(0, {"file": "", "message": problem})
         return {"jobs": len(plans), "errors": errors, "warnings": warnings, "existing": existing,
                 "engines": list(engines_needed.values())}
 
-    def start(self, source_ids: list[str], recipe: dict, existing: str = "overwrite",
-              names: dict | None = None) -> dict[str, Any]:
+    def start(self, source_ids: list[str] | None = None, recipe: dict | None = None, existing: str = "overwrite",
+              names: dict | None = None, *, batches: list[dict] | None = None) -> dict[str, Any]:
         """Queue jobs. Files with problems, or whose output exists when ``existing`` is "skip", are left out."""
         if existing not in ("skip", "overwrite", "rename"):
             raise SessionError("Choose skip, overwrite or rename for outputs that already exist.")
         queued, skipped = 0, []
-        names = names or {}
-        for src, plan in self._plans(source_ids, recipe, names):
+        for src, plan, recipe, given in self._plans(self._batches(source_ids, recipe, names, batches)):
             problem = self._busy(src, plan)
             if problem:
                 skipped.append(src.path.name)
@@ -316,7 +806,6 @@ class Session:
                 self.queue.log(f"{src.path.name}: skipped, its output already exists.")
                 continue
             depends = [self.queue.add_engine(need) for need in plan.engines]
-            given = _given(names, src.id)
             self.queue.add_video(src.id, src.path, src.info, recipe, plan.route, depends, existing,
                                  out_name=given["name"], out_title=given["title"],
                                  target=plan.output, drop=given["drop"])

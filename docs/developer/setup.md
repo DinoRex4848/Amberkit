@@ -30,7 +30,7 @@ powershell -ExecutionPolicy Bypass -File scripts\dev-setup.ps1
 
 The script:
 
-1. Creates `.venv` with Python 3.13 and installs Amberkit with the desktop window and the processing runtime (`uv sync --extra desktop --extra runtime --extra convert`). The runtime is VapourSynth, BestSource, TensorRT, the CUDA bindings and ONNX, at the exact versions in `pyproject.toml` (rule 11). It is about 3 GB, mostly TensorRT. The `convert` extra adds CPU PyTorch, spandrel and ONNX Runtime (about 1 GB) for converting `.pth` and `.safetensors` weights; PyTorch comes from PyTorch's own CPU package index, set in `pyproject.toml`.
+1. Creates `.venv` with Python 3.13 and installs Amberkit with the desktop window and the processing runtime (`uv sync --extra desktop --extra runtime --extra convert`). The runtime is VapourSynth, BestSource and the plugins behind the built-in VS filters (KNLMeansCL, zsmooth, akarin, CAS, Bwdif), TensorRT, the CUDA bindings and ONNX, at the exact versions in `pyproject.toml` (rule 11). It is about 3 GB, mostly TensorRT. The `convert` extra adds CPU PyTorch, spandrel and ONNX Runtime (about 1 GB) for converting `.pth` and `.safetensors` weights; PyTorch comes from PyTorch's own CPU package index, set in `pyproject.toml`.
 2. Installs the frontend packages (`npm ci` in `frontend/`).
 3. Builds the interface into `src/amberkit/web/`, where the Python package serves it from.
 

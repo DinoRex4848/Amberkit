@@ -1,9 +1,16 @@
 import type {
-  ArgProblem, Bootstrap, EncodeSimple, JobDetails, LogLine, ModelsInfo, Project, QueueItem, Recipe, RuntimeStatus,
-  StartCheck, Theme, Values,
+  ArgProblem, Bootstrap, EncodePart, EncodeSimple, JobDetails, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe,
+  RecipeEntry, RuntimeStatus, StartCheck, Theme, Values, FilterEntry, FilterTest, Layer, CommandPreview,
 } from "./types";
 
 const TOKEN_KEY = "amberkit-token";
+
+/** One group's part of a Start: its files, its recipe, and what Tracks & names sets for each file. */
+export interface StartBatch {
+  sources: string[];
+  recipe: Recipe;
+  names: Record<string, { name?: string; title?: string; drop?: string[] }>;
+}
 
 /** The session token arrives once in the URL, then lives in sessionStorage. */
 function readToken(): string {
@@ -34,12 +41,13 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   const headers: Record<string, string> = { "x-amberkit-token": token };
   if (body !== undefined) headers["content-type"] = "application/json";
   let response: Response;
   try {
-    response = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    // ``keepalive`` lets a request finish while the window closes.
+    response = await fetch(path, { method, headers, keepalive, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
     throw new ApiError("Could not reach the Amberkit core.", 0);
   }
@@ -71,9 +79,9 @@ export const api = {
   resetSettings: (category: string) => call<{ values: Values }>("POST", "/api/settings/reset", { category }),
   pickFolder: (title: string, start = "") =>
     call<{ path: string | null }>("POST", "/api/shell/pick-folder", { title, start }),
-  reveal: (target: "themes" | "settings" | "models" | "engines") =>
+  reveal: (target: "themes" | "settings" | "models" | "engines" | "recipes" | "profiles" | "filters") =>
     call<{ opened: boolean; path: string }>("POST", "/api/shell/reveal", { target }),
-  pickFiles: (title: string, kind: "videos" | "models", start = "") =>
+  pickFiles: (title: string, kind: "videos" | "models" | "toml", start = "") =>
     call<{ paths: string[] }>("POST", "/api/shell/pick-files", { title, kind, start }),
   quit: () => call<{ closing: boolean }>("POST", "/api/shell/quit", {}),
   showFile: (path: string) => call<{ opened: boolean; path: string }>("POST", "/api/shell/show-file", { path }),
@@ -85,10 +93,39 @@ export const api = {
   buildEngine: (model: string, width: number, height: number) =>
     call<{ queued: boolean; message: string }>("POST", "/api/models/engine", { model, width, height }),
   runtime: (refresh = false) => call<RuntimeStatus>("GET", `/api/runtime${refresh ? "?refresh=true" : ""}`),
-  checkStart: (sources: string[], recipe: Recipe, names: Record<string, { name?: string; title?: string; drop?: string[] }> = {}) =>
-    call<StartCheck>("POST", "/api/queue/check", { sources, recipe, names }),
-  start: (sources: string[], recipe: Recipe, existing: string, names: Record<string, { name?: string; title?: string; drop?: string[] }> = {}) =>
-    call<{ queued: number; skipped: string[]; queue: QueueItem[] }>("POST", "/api/queue/start", { sources, recipe, existing, names }),
+  /** Each batch is one group's files with its recipe, and the names set for them in Tracks & names. */
+  checkStart: (batches: StartBatch[]) => call<StartCheck>("POST", "/api/queue/check", { batches }),
+  start: (batches: StartBatch[], existing: string) =>
+    call<{ queued: number; skipped: string[]; queue: QueueItem[] }>("POST", "/api/queue/start", { batches, existing }),
+  removeSources: (sources: string[]) => call<{ removed: string[] }>("POST", "/api/project/remove", { sources }),
+  saveProject: (groups: { id: string; kind: string; recipe: Recipe }[], files: Record<string, unknown>, closing = false) =>
+    call<{ saved: string; message: string }>("POST", "/api/project/save", { groups, files }, closing),
+  recipes: () => call<{ recipes: RecipeEntry[] }>("GET", "/api/recipes"),
+  loadRecipe: (id: string) => call<{ recipe: Recipe }>("POST", "/api/recipes/load", { id }),
+  /** ``id``: save over that recipe of the user's (it keeps its file even after a rename). */
+  saveRecipe: (recipe: Recipe, name: string, id = "") =>
+    call<{ recipe: Recipe; recipes: RecipeEntry[] }>("POST", "/api/recipes/save", { recipe, name, id }),
+  deleteRecipe: (id: string) => call<{ recipes: RecipeEntry[] }>("POST", "/api/recipes/delete", { id }),
+  importRecipe: (path: string) => call<{ imported: string; recipes: RecipeEntry[] }>("POST", "/api/recipes/import", { path }),
+  filters: () => call<{ filters: FilterEntry[]; problems: string[] }>("GET", "/api/filters"),
+  saveFilter: (layer: Layer, name: string, category = "", description = "", overwrite = "") =>
+    call<{ layer: Layer; waiting: number; filters: FilterEntry[] }>("POST", "/api/filters/save", { layer, name, category, description, overwrite }),
+  deleteFilter: (id: string) => call<{ filters: FilterEntry[] }>("POST", "/api/filters/delete", { id }),
+  importFilter: (path: string) => call<{ imported: string; filters: FilterEntry[] }>("POST", "/api/filters/import", { path }),
+  trustScript: (code: string) => call<{ trusted: boolean }>("POST", "/api/filters/trust", { code }),
+  testFilter: (source: string, recipe: Recipe, layer: string) => call<FilterTest>("POST", "/api/filters/test", { source, recipe, layer }),
+  updateQueuedFilter: (filter: string) => call<{ updated: number }>("POST", "/api/queue/update-filter", { filter }),
+  profiles: () => call<{ profiles: Profile[] }>("GET", "/api/profiles"),
+  saveProfile: (encode: EncodePart, name: string, description = "", overwrite = false) =>
+    call<{ profiles: Profile[] }>("POST", "/api/profiles/save", { encode, name, description, overwrite }),
+  deleteProfile: (id: string) => call<{ profiles: Profile[] }>("POST", "/api/profiles/delete", { id }),
+  importProfile: (path: string) => call<{ imported: string; profiles: Profile[] }>("POST", "/api/profiles/import", { path }),
+  previewCommand: (source: string, recipe: Recipe, names: StartBatch["names"]) =>
+    call<CommandPreview>("POST", "/api/queue/preview", { source, recipe, names }),
+  rename: (kind: "recipe" | "filter" | "profile" | "model", id: string, name: string, description: string) =>
+    call<Record<string, unknown>>("POST", "/api/library/rename", { kind, id, name, description }),
+  pauseQueue: (paused: boolean) => call<{ paused: boolean }>("POST", "/api/queue/pause", { paused }),
+  rerunJob: (job: string) => call<{ queued: number; skipped: string[] }>("POST", "/api/queue/rerun", { job }),
   cancelJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/cancel", { job }),
   removeJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/remove", { job }),
   clearFinished: () => call<{ queue: QueueItem[] }>("POST", "/api/queue/clear", {}),
@@ -98,7 +135,7 @@ export const api = {
 export type CoreEvent =
   | { type: "hello"; version: string }
   | { type: "progress"; job: string; source: string; progress: number; detail: string }
-  | { type: "queue"; queue: QueueItem[] }
+  | { type: "queue"; queue: QueueItem[]; paused?: boolean }
   | { type: "log"; line: LogLine };
 
 /** Keeps a WebSocket to the core open, reconnecting with backoff. Returns a closer. */

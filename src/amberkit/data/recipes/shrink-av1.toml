@@ -1,0 +1,20 @@
+# A starter recipe shipped with Amberkit. Read-only: save a copy to change it.
+# Format: docs/how-it-works/recipes.md
+
+order = 4
+name = "Shrink: AV1"
+description = "Re-encode to AV1 to save space. No filters; tracks are carried across unchanged."
+
+[video]
+enabled = false
+
+[encode]
+enabled = true
+mode = "simple"
+simple = { encoder = "av1", rate = "quality", quality = 30, preset = "6", depth = 10 }
+
+[tracks]
+enabled = false
+
+[output]
+container = "MKV"

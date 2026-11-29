@@ -1,14 +1,18 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BottomPanel } from "../components/BottomPanel";
 import { EncodeEditor } from "../components/EncodeEditor";
 import { OutputEditor, TracksEditor } from "../components/PartEditors";
 import { PreviewStage, type CompareMode } from "../components/PreviewStage";
-import { RecipePanel, type RecipeSel } from "../components/RecipePanel";
+import { PREVIEW, RecipePanel, type RecipeSel } from "../components/RecipePanel";
+import { ScriptEditor } from "../components/ScriptEditor";
+import { api, type ApiError } from "../lib/api";
+import { useNotify } from "../lib/notify";
+import { namesOf, stem } from "../lib/names";
 import { SourcesPanel, type SourceSelection } from "../components/SourcesPanel";
 import { uiZoom } from "../lib/appearance";
 import { trackPointer } from "../lib/pointer";
 import { FilePlus2, FolderOpen } from "lucide-react";
-import type { EncodePart, Encoder, ModelsInfo, Project, QueueItem, Recipe, RuntimeStatus } from "../lib/types";
+import type { EncodePart, Encoder, FilterEntry, Layer, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus } from "../lib/types";
 
 /** The preview keeps at least this much height; the bottom panel gives way first. */
 const PREVIEW_MIN = 260;
@@ -32,6 +36,20 @@ export function WorkView({
   encoders,
   showEncodeRules,
   onEncodeRulesSeen,
+  recipes,
+  profiles,
+  onLoadRecipe,
+  onSaveRecipe,
+  onImportRecipe,
+  onOpenRecipes,
+  onApplyProfile,
+  onSaveProfile,
+  filters,
+  onSaveFilter,
+  onUnlink,
+  onMoveToGroup,
+  onRemove,
+  queuePaused,
 }: {
   project: Project;
   setProject: (fn: (p: Project) => Project) => void;
@@ -43,7 +61,7 @@ export function WorkView({
   onAddModel: () => Promise<string | null>;
   onBuildEngine: (model: string, width: number, height: number) => void;
   runtime: RuntimeStatus | null;
-  onJob: (action: "cancel" | "remove" | "clear" | "show", job?: QueueItem) => void;
+  onJob: (action: "cancel" | "remove" | "clear" | "show" | "rerun" | "pause" | "resume", job?: QueueItem) => void;
   showCommands: boolean;
   selection: SourceSelection;
   onSelection: (s: SourceSelection) => void;
@@ -51,7 +69,23 @@ export function WorkView({
   encoders: Encoder[];
   showEncodeRules: boolean;
   onEncodeRulesSeen: () => void;
+  recipes: RecipeEntry[];
+  profiles: Profile[];
+  onLoadRecipe: (group: string, id: string) => void;
+  onSaveRecipe: (group: string, saveAs: boolean) => void;
+  onImportRecipe: () => void;
+  onOpenRecipes: () => void;
+  onApplyProfile: (group: string, id: string) => void;
+  onSaveProfile: (group: string) => void;
+  filters: FilterEntry[];
+  /** Save a filter layer's script: over the user's saved filter (update), or as a new one. */
+  onSaveFilter: (group: string, layerId: string, update: boolean) => void;
+  onUnlink: (ids: string[]) => void;
+  onMoveToGroup: (ids: string[], group: string) => void;
+  onRemove: (ids: string[]) => void;
+  queuePaused: boolean;
 }) {
+  const notify = useNotify();
   const centre = useRef<HTMLElement>(null);
   // Start on the first switched-on layer with settings, so the recipe shows an open card.
   const [sel, setSel] = useState<RecipeSel>(() => ({
@@ -69,7 +103,10 @@ export function WorkView({
   const leftOut = project.layouts
     .filter((l) => groupFiles.some((s) => s.layout === l.id))
     .reduce((n, l) => n + l.tracks.filter((t) => !t.keep).length, 0);
-  const renamed = groupFiles.filter((s) => s.outName?.trim() || s.outTitle?.trim()).length;
+  // Renamed: a name or title that differs from the source's (typing into several boxes fills them in first).
+  const renamed = groupFiles.filter(
+    (s) => (s.outName?.trim() && s.outName.trim() !== stem(s.name)) || (s.outTitle?.trim() && s.outTitle.trim() !== (s.title ?? "")),
+  ).length;
   const trackSummaries = {
     t1: leftOut ? `${leftOut} left out` : "All kept",
     t2: renamed ? `${renamed} renamed` : "Unchanged",
@@ -98,8 +135,86 @@ export function WorkView({
     trackPointer((ev) => setBottomHeight(Math.max(120, Math.min(560, room, start - (ev.clientY - startY) / z))), undefined, "resizing");
   }, [bottomHeight]);
 
+  const setLayer = useCallback(
+    (id: string, patch: Partial<Layer>) =>
+      setRecipe((r) => ({ ...r, video: { ...r.video, layers: r.video.layers.map((l) => (l.id === id ? { ...l, ...patch } : l)) } })),
+    [setRecipe],
+  );
+  // The Encode editor's Show command: the job for the selected file, with its names and unticked tracks.
+  const previewCommand = useCallback(
+    () => (source ? api.previewCommand(source.id, group.recipe, namesOf([source], project.layouts)) : Promise.reject(new Error("Select a file first."))),
+    [source, group.recipe, project.layouts],
+  );
+  const scriptLayer = sel.part === "script" ? group.recipe.video.layers.find((l) => l.id === sel.id) : undefined;
+
+  // The Library asks for a part to be shown after using something from it.
+  useEffect(() => {
+    const onShow = (e: Event) => setSel((e as CustomEvent<RecipeSel>).detail);
+    window.addEventListener("amberkit:show", onShow);
+    return () => window.removeEventListener("amberkit:show", onShow);
+  }, []);
+
+  // E, Alt+Up and Alt+Down act on the selected layer (passed on by the app's shortcut handler).
+  const layerId = sel.part === "video" || sel.part === "script" ? sel.id : "";
+  useEffect(() => {
+    const onShortcut = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (!layerId || !["toggle_layer", "layer_up", "layer_down"].includes(id)) return;
+      setRecipe((r) => {
+        const layers = [...r.video.layers];
+        const i = layers.findIndex((l) => l.id === layerId);
+        if (i < 0) return r;
+        if (id === "toggle_layer") layers[i] = { ...layers[i], enabled: !layers[i].enabled };
+        else {
+          const j = i + (id === "layer_up" ? -1 : 1);
+          if (j < 0 || j >= layers.length) return r;
+          [layers[i], layers[j]] = [layers[j], layers[i]];
+        }
+        return { ...r, video: { ...r.video, layers } };
+      });
+    };
+    window.addEventListener("amberkit:shortcut", onShortcut);
+    return () => window.removeEventListener("amberkit:shortcut", onShortcut);
+  }, [layerId, setRecipe]);
+
   let editor;
-  if (sel.part === "tracks")
+  if (scriptLayer)
+    editor = (
+      <ScriptEditor
+        key={scriptLayer.id}
+        layer={scriptLayer}
+        filters={filters}
+        sourceName={source?.name}
+        onChange={(patch) => setLayer(scriptLayer.id, "code" in patch ? { ...patch, missing: false, untrusted: false } : patch)}
+        onTest={() =>
+          source
+            ? api.testFilter(source.id, group.recipe, scriptLayer.id).catch((e: ApiError) => ({ ok: false, message: e.message }))
+            : Promise.resolve(null)
+        }
+        onTrust={() =>
+          api
+            .trustScript(scriptLayer.code ?? "")
+            .then(() =>
+              // The same script in any group is trusted now.
+              setProject((p) => ({
+                ...p,
+                groups: p.groups.map((g) => ({
+                  ...g,
+                  recipe: {
+                    ...g.recipe,
+                    video: { ...g.recipe.video, layers: g.recipe.video.layers.map((l) => (l.untrusted && l.code === scriptLayer.code ? { ...l, untrusted: false } : l)) },
+                  },
+                })),
+              })),
+            )
+            .catch((e: ApiError) => notify.push("danger", "Could not trust the script", e.message))
+        }
+        onSave={() => onSaveFilter(groupId, scriptLayer.id, true)}
+        onSaveAs={() => onSaveFilter(groupId, scriptLayer.id, false)}
+        onClose={() => setSel(PREVIEW)}
+      />
+    );
+  else if (sel.part === "tracks")
     editor = (
       <TracksEditor
         project={project}
@@ -107,6 +222,7 @@ export function WorkView({
           setProject((p) => ({ ...p, sources: p.sources.map((s) => (ids.includes(s.id) ? { ...s, ...fn(s) } : s)) }))
         }
         group={group.id}
+        ext={group.recipe.output.container === "MP4" ? "mp4" : "mkv"}
         onToggleKeep={(layout, track, keep) =>
           setProject((p) => ({
             ...p,
@@ -118,7 +234,13 @@ export function WorkView({
       />
     );
   else if (sel.part === "output")
-    editor = <OutputEditor recipe={group.recipe} onFolder={(folder) => setRecipe((r) => ({ ...r, output: { ...r.output, folder } }))} />;
+    editor = (
+      <OutputEditor
+        recipe={group.recipe}
+        onFolder={(folder) => setRecipe((r) => ({ ...r, output: { ...r.output, folder } }))}
+        onOutput={(patch) => setRecipe((r) => ({ ...r, output: { ...r.output, ...patch } }))}
+      />
+    );
   else if (sel.part === "encode")
     editor = (
       <EncodeEditor
@@ -127,6 +249,10 @@ export function WorkView({
         onChange={setEncode}
         showRules={showEncodeRules}
         onRulesSeen={onEncodeRulesSeen}
+        profiles={profiles}
+        onProfile={(id) => onApplyProfile(groupId, id)}
+        onSaveProfile={() => onSaveProfile(groupId)}
+        onPreview={source ? previewCommand : null}
       />
     );
   else if (!source)
@@ -148,20 +274,27 @@ export function WorkView({
 
   return (
     <div className="work">
-      <SourcesPanel project={project} selection={selection} onSelection={onSelection} onTick={onTick} onAdd={onAddFiles} onRescan={onRescan} />
+      <SourcesPanel project={project} selection={selection} onSelection={onSelection} onTick={onTick} onAdd={onAddFiles} onRescan={onRescan} onUnlink={onUnlink} onMoveToGroup={onMoveToGroup} onRemove={onRemove} />
       <section
         className="centre"
         ref={centre}
         style={{ gridTemplateRows: `minmax(${PREVIEW_MIN}px, 1fr) ${collapsed ? "auto" : `minmax(43px, ${bottomHeight}px)`}` }}
       >
         {editor}
-        <BottomPanel project={project} collapsed={collapsed} onCollapse={setCollapsed} onResizeStart={startResize} onJob={onJob} showCommands={showCommands} />
+        <BottomPanel project={project} collapsed={collapsed} onCollapse={setCollapsed} onResizeStart={startResize} onJob={onJob} showCommands={showCommands} paused={queuePaused} />
       </section>
       <RecipePanel
         group={group}
         groupCount={project.groups.length}
         fileCount={fileCount}
-        recipes={project.recipes}
+        recipes={recipes}
+        onLoadRecipe={(id) => onLoadRecipe(groupId, id)}
+        onSaveRecipe={(saveAs) => onSaveRecipe(groupId, saveAs)}
+        onImportRecipe={onImportRecipe}
+        onOpenRecipes={onOpenRecipes}
+        filters={filters}
+        onEditScript={(id) => setSel({ part: "script", id })}
+        onSaveFilter={(id) => onSaveFilter(groupId, id, false)}
         selection={sel}
         onSelect={setSel}
         onChange={setRecipe}

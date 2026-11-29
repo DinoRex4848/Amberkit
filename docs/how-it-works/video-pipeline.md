@@ -35,6 +35,8 @@ source file
   → checked, then renamed to <name>.mkv
 ```
 
+BestSource reads frames exactly, which needs an index of the file: the first time a file is opened, it is read through once (a pass that takes some seconds to half a minute for an episode). The index is kept in Amberkit's cache folder (`~/.cache/Amberkit/index` on Linux, `%LOCALAPPDATA%\Amberkit\Cache\index` on Windows), so later jobs on the same file start straight away. The cache can be deleted at any time; it is made again when needed.
+
 The script is a plain `.vpy` file. The **Report** tab shows it, with the FFmpeg command and the job folder it was written to (rule 2). It can be run by hand with `vspipe` from Amberkit's environment.
 
 ## Colour
@@ -51,11 +53,22 @@ The script is a plain `.vpy` file. The **Report** tab shows it, with the FFmpeg 
 - **Pixel shape.** The pipe carries no pixel shape, so a source with non-square pixels (a 720×480 DVD meant to be seen at 16:9) gets its display shape back with `-aspect`.
 - **Rotation.** Phone videos stored sideways with a rotation flag are decoded upright, and are measured that way: the engine is built for the upright size.
 - **Even sizes.** The encoder needs an even width and height. A result that would be odd (a 1× or 3× model on an odd-sized source) is refused before the job starts.
-- **Interlaced sources** run, with a warning that models expect whole frames.
+- **Interlaced sources** run, with a warning that models expect whole frames, unless a Deinterlace layer is above the model.
+- **Filters that resize or crop** are measured before each job (see [VS filters](vs-filters.md)), so engines and the output check use the size the filters give. After a Resize or Crop, pixels are taken to be square.
 
 ### HDR
 
-HDR files keep their colour tags (PQ or HLG, BT.2020), but in milestone 1 the mastering-display and light-level metadata is not passed to the encoder yet, and Dolby Vision and HDR10+ dynamic metadata is dropped. Amberkit says so before the job starts (rule 8). Running a model on an HDR picture is experimental: models are trained on standard-range pictures.
+HDR files always keep their colour tags (PQ or HLG, BT.2020). With **Keep HDR** on in Encode (the default), an HDR10 source's mastering display and content light level metadata goes into the encode too, written the way each encoder takes it:
+
+| Encoder | How |
+| --- | --- |
+| HEVC (x265) | `-x265-params hdr10=1:repeat-headers=1:master-display=…:max-cll=…` |
+| AV1 (SVT-AV1) | `-svtav1-params enable-hdr=1:mastering-display=…:content-light=…` |
+| NVENC, FFV1 | colour tags only: they cannot write the metadata |
+
+`encoders.toml` says which encoders can encode HDR at all (`hdr`) and how they write the metadata (`hdr_meta`). The metadata is read from the source's stream, or from its first frame where most files keep it.
+
+Amberkit says before the job starts (rule 8) when something will be lost: Keep HDR switched off, an encoder that cannot encode HDR (H.264) or cannot write the metadata (NVENC), an 8-bit encode (banding), Advanced arguments without mastering metadata, and Dolby Vision or HDR10+ dynamic metadata, which is always dropped for now. Running a model on an HDR picture is experimental: models are trained on standard-range pictures.
 
 ## Keeping audio next to its video
 
@@ -73,10 +86,21 @@ This is the method Dino Compile's compile step uses, which is known to give file
 - By default, outputs go in a folder called `Amberkit` beside each source, named like the source. The recipe's **Output** part, and Settings > General > Default output folder, change the folder; Settings > Defaults > Output naming pattern changes the name.
 - Everything is written as `.partial` first. When FFmpeg finishes, Amberkit checks that the file can be read, that its video is as long as the source's video (within 1%, at least a second), that the picture is the planned size (unless `-vf` filters in Advanced mode could change it), that it has as many audio tracks, subtitles and attachments as the source and its chapters, and that its audio is stored close to its video (above). Then it renames the file into place. A file that fails the check is kept as `.partial` so you can look at it; the source is never touched (rule 9).
 - If the output already exists, Amberkit asks whether to skip the job, replace the file, or keep both (the new file gets ` (2)` in its name). Settings > Defaults > When an output already exists, or the remembered answer in Settings > Prompts, answers it for you.
+- Settings > Defaults > **Keep the source's modified time on outputs** gives each finished file its source's date and time.
+
+### MKV, MP4 and video only
+
+The recipe's **Output** part chooses the container:
+
+- **MKV** (default) holds everything.
+- **MP4** plays on more devices, but cannot hold fonts, picture-based subtitles (PGS, VobSub), or some audio formats (TrueHD, PCM, Vorbis). Those tracks are left out, and Amberkit says which before the job starts. Text subtitles become MP4's own (`mov_text`), so ASS styling is lost. The file is written with `-movflags +faststart` so it starts playing before it has fully downloaded.
+- **Video only** leaves out audio, subtitles, fonts and chapters: the output holds the picture alone.
+
+The output check expects exactly what was kept.
 
 ## Tracks
 
-Every audio track, subtitle, attachment and chapter, and the file's title and tags, are copied across unchanged, except the tracks unticked in Tracks & names, which are left out (each kept track is mapped by its number, `-map 1:a:0`; unticked fonts drop every attachment, unticked chapters write `-map_chapters -1`). The exception is MP4's text subtitles (`mov_text`), which Matroska cannot hold: they are converted to SRT, keeping their text and timing. A cover picture is not carried, and Amberkit says so before the job starts. Reordering tracks and changing their names arrives with Tracks & names in milestone 4.
+Every audio track, subtitle, attachment and chapter, and the file's title and tags, are copied across unchanged, except the tracks unticked in Tracks & names, which are left out (each kept track is mapped by its number, `-map 1:a:0`; unticked fonts drop every attachment, unticked chapters write `-map_chapters -1`). For an MKV output, MP4's text subtitles (`mov_text`), which Matroska cannot hold, are converted to SRT, keeping their text and timing. A cover picture is not carried, and Amberkit says so before the job starts. Switching off the recipe's Tracks & names part keeps every track and the source's names; switching off only **Audio & subtitles** keeps every track, and only **Episode names** keeps the source's names and titles. Reordering tracks and changing their names arrives with Tracks & names in milestone 4.
 
 ## Cancelling and closing
 
