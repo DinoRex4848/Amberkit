@@ -52,6 +52,10 @@ Frames go to FFmpeg as Y4M, which has one frame rate. A variable-frame-rate sour
 - Transformer models (DAT, SwinIR, HAT) may need a fixed export size or `multiple_of` in their manifest; Amberkit does not set it yet.
 - The installer should fetch the convert extra (about 1 GB) only when someone first adds weights (milestone 6).
 
+### Index files in the background (milestone 3)
+
+BestSource indexes a whole file the first time it opens it, to seek to exact frames: 20–30 seconds for a 24-minute 1080p episode. The index is cached, so later opens are quick. Today that first cost lands on the first VS filter Test or the first job. The preview will need frames the moment a file is clicked, so it should start indexing the opened folder's files in the background (one worker, lowest priority, in list order) and show progress on the file until its index is ready.
+
 ## Interface
 
 ### Space and the global shortcuts
