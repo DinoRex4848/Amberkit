@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { FakeCaret } from "./FakeCaret";
 import { FolderOpen, Info, Link2, Unlink2 } from "lucide-react";
 import { cleanName, mirrorEdit, stem } from "../lib/names";
 import { api } from "../lib/api";
@@ -42,8 +43,18 @@ export function TracksEditor({
 }) {
   const [linked, setLinked] = useState(() => new Set(linkedLayouts));
   const [selected, setSelected] = useState<{ ids: string[]; anchor: string }>({ ids: [], anchor: "" });
-  // Which column is being typed in while several episodes are selected: their boxes in it show the typing.
-  const [mirroring, setMirroring] = useState<"name" | "title" | null>(null);
+  // Typing into several selected episodes at once: the column, the box with focus, and a cursor position in
+  // each box. Every box keeps its own cursor, clamped to its own text, as in a file manager's multi-rename.
+  const [cursor, setCursor] = useState<{ field: "name" | "title"; focus: string; at: Record<string, number> } | null>(null);
+  const boxes = useRef<Record<string, HTMLInputElement | null>>({});
+  const mirroring = cursor?.field ?? null;
+  useLayoutEffect(() => {
+    // The box with focus shows its real cursor where Amberkit put it.
+    if (!cursor) return;
+    const el = boxes.current[`${cursor.field}:${cursor.focus}`];
+    const at = cursor.at[cursor.focus];
+    if (el && document.activeElement === el && at !== undefined) el.setSelectionRange(at, at);
+  });
 
   const toggleLink = (layoutId: string, files: Source[]) => {
     const next = new Set(linked);
@@ -87,18 +98,76 @@ export function TracksEditor({
     }
   };
 
+  /** What a box holds: what was typed, or else (once several are being edited) the name it showed. */
+  const textOf = (f: Source, field: "name" | "title") => (field === "name" ? f.outName || stem(f.name) : f.outTitle || f.title || "");
+
   /** Entering a box: with several selected, each of their boxes starts from the name it shows, so the
-   *  typing has something to edit. A box outside the selection makes its row the only one selected. */
+   *  typing has something to edit, and every cursor starts at the end. A box outside the selection makes its
+   *  row the only one selected. */
   const enter = (files: Source[], src: Source, field: "name" | "title") => {
     if (!multi(src.id)) {
       if (!selected.ids.includes(src.id)) setSelected({ ids: [src.id], anchor: src.id });
-      setMirroring(null);
+      setCursor(null);
       return;
     }
-    setMirroring(field);
     const chosen = files.filter((f) => selected.ids.includes(f.id));
     if (field === "name") onNames(chosen.filter((f) => !f.outName).map((f) => f.id), (f) => ({ outName: stem(f.name) }));
     else onNames(chosen.filter((f) => !f.outTitle && f.title).map((f) => f.id), (f) => ({ outTitle: f.title }));
+    setCursor({ field, focus: src.id, at: Object.fromEntries(chosen.map((f) => [f.id, textOf(f, field).length])) });
+  };
+
+  /** One edit at every cursor: ``fn`` turns a box's text and cursor into new ones. */
+  const atEveryCursor = (files: Source[], field: "name" | "title", isLinked: boolean, fn: (text: string, at: number) => [string, number]) => {
+    if (!cursor) return;
+    const at: Record<string, number> = { ...cursor.at };
+    for (const f of files.filter((x) => selected.ids.includes(x.id))) {
+      const before = textOf(f, field);
+      const [text, pos] = fn(before, Math.min(cursor.at[f.id] ?? before.length, before.length));
+      at[f.id] = Math.max(0, Math.min(pos, text.length));
+      if (text !== before)
+        onNames([f.id], () =>
+          field === "name"
+            ? isLinked ? { outName: text, outTitle: text } : { outName: text }
+            : isLinked ? { outTitle: text, outName: cleanName(text) } : { outTitle: text },
+        );
+    }
+    setCursor({ ...cursor, at });
+  };
+
+  /** Keys while several boxes are being typed in: each acts at each box's own cursor. */
+  const multiKey = (e: React.KeyboardEvent<HTMLInputElement>, files: Source[], src: Source, field: "name" | "title", isLinked: boolean) => {
+    if (!cursor || cursor.field !== field || !multi(src.id)) return;
+    const k = e.key;
+    let fn: ((text: string, at: number) => [string, number]) | null = null;
+    if (k === "ArrowLeft") fn = (t, a) => [t, a - 1];
+    else if (k === "ArrowRight") fn = (t, a) => [t, a + 1];
+    else if (k === "Home") fn = (t) => [t, 0];
+    else if (k === "End") fn = (t) => [t, t.length];
+    else if (k === "Backspace") fn = (t, a) => (a > 0 ? [t.slice(0, a - 1) + t.slice(a), a - 1] : [t, a]);
+    else if (k === "Delete") fn = (t, a) => [t.slice(0, a) + t.slice(a + 1), a];
+    else if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) fn = (t, a) => [t.slice(0, a) + k + t.slice(a), a + 1];
+    else if (k === "Escape") {
+      e.currentTarget.blur();
+      return;
+    }
+    if (!fn) return;
+    e.preventDefault();
+    atEveryCursor(files, field, isLinked, fn);
+  };
+
+  /** Pasting while several boxes are being typed in: the text goes in at every cursor. */
+  const multiPaste = (e: React.ClipboardEvent<HTMLInputElement>, files: Source[], src: Source, field: "name" | "title", isLinked: boolean) => {
+    if (!cursor || cursor.field !== field || !multi(src.id)) return;
+    e.preventDefault();
+    const text = e.clipboardData.getData("text").replace(/[\r\n]+/g, " ");
+    atEveryCursor(files, field, isLinked, (t, a) => [t.slice(0, a) + text + t.slice(a), a + text.length]);
+  };
+
+  /** Clicking inside the box with focus moves every cursor to that place (or the end of a shorter name). */
+  const multiClick = (e: React.MouseEvent<HTMLInputElement>, files: Source[], src: Source, field: "name" | "title") => {
+    if (!cursor || cursor.field !== field || cursor.focus !== src.id) return;
+    const pos = e.currentTarget.selectionStart ?? 0;
+    setCursor({ ...cursor, at: Object.fromEntries(files.filter((f) => selected.ids.includes(f.id)).map((f) => [f.id, Math.min(pos, textOf(f, field).length)])) });
   };
 
   const files = project.sources.filter((src) => src.group === group);
@@ -255,29 +324,51 @@ export function TracksEditor({
                         </td>
                         <td>
                           <span className="name-cell">
-                            <input
-                              className={mirroring === "name" && multi(src.id) ? "input cell-input mirroring" : "input cell-input"}
-                              data-name-for={src.id}
-                              value={src.outName ?? ""}
-                              placeholder={stem(src.name)}
-                              aria-label={`Output name for ${src.name}`}
-                              onFocus={() => enter(layout.files, src, "name")}
-                              onBlur={() => setMirroring(null)}
-                              onChange={(e) => type(layout.files, src, "name", e.target.value, linked.has(layout.id))}
-                            />
+                            <span className="caret-host">
+                              <input
+                                ref={(el) => {
+                                  boxes.current[`name:${src.id}`] = el;
+                                }}
+                                className={mirroring === "name" && multi(src.id) ? "input cell-input mirroring" : "input cell-input"}
+                                data-name-for={src.id}
+                                value={src.outName ?? ""}
+                                placeholder={stem(src.name)}
+                                aria-label={`Output name for ${src.name}`}
+                                onFocus={() => enter(layout.files, src, "name")}
+                                onBlur={() => setCursor(null)}
+                                onKeyDown={(e) => multiKey(e, layout.files, src, "name", linked.has(layout.id))}
+                                onPaste={(e) => multiPaste(e, layout.files, src, "name", linked.has(layout.id))}
+                                onMouseUp={(e) => multiClick(e, layout.files, src, "name")}
+                                onChange={(e) => type(layout.files, src, "name", e.target.value, linked.has(layout.id))}
+                              />
+                              {cursor?.field === "name" && cursor.focus !== src.id && multi(src.id) && (
+                                <FakeCaret input={boxes.current[`name:${src.id}`]} value={src.outName ?? ""} index={cursor.at[src.id] ?? 0} />
+                              )}
+                            </span>
                             <span className="muted">.{ext}</span>
                           </span>
                         </td>
                         <td>
-                          <input
-                            className={mirroring === "title" && multi(src.id) ? "input cell-input wide mirroring" : "input cell-input wide"}
-                            value={src.outTitle ?? ""}
-                            placeholder={src.title || "No title"}
-                            aria-label={`Title for ${src.name}`}
-                            onFocus={() => enter(layout.files, src, "title")}
-                            onBlur={() => setMirroring(null)}
-                            onChange={(e) => type(layout.files, src, "title", e.target.value, linked.has(layout.id))}
-                          />
+                          <span className="caret-host wide">
+                            <input
+                              ref={(el) => {
+                                boxes.current[`title:${src.id}`] = el;
+                              }}
+                              className={mirroring === "title" && multi(src.id) ? "input cell-input wide mirroring" : "input cell-input wide"}
+                              value={src.outTitle ?? ""}
+                              placeholder={src.title || "No title"}
+                              aria-label={`Title for ${src.name}`}
+                              onFocus={() => enter(layout.files, src, "title")}
+                              onBlur={() => setCursor(null)}
+                              onKeyDown={(e) => multiKey(e, layout.files, src, "title", linked.has(layout.id))}
+                              onPaste={(e) => multiPaste(e, layout.files, src, "title", linked.has(layout.id))}
+                              onMouseUp={(e) => multiClick(e, layout.files, src, "title")}
+                              onChange={(e) => type(layout.files, src, "title", e.target.value, linked.has(layout.id))}
+                            />
+                            {cursor?.field === "title" && cursor.focus !== src.id && multi(src.id) && (
+                              <FakeCaret input={boxes.current[`title:${src.id}`]} value={src.outTitle ?? ""} index={cursor.at[src.id] ?? 0} />
+                            )}
+                          </span>
                         </td>
                       </tr>
                     ))}

@@ -1097,3 +1097,26 @@
   border-color: var(--accent-line);
   box-shadow: 0 0 0 1px var(--accent-line);
 }
+
+/* A drawn cursor in each other box while typing into several at once. */
+.caret-host {
+  position: relative;
+  display: inline-flex;
+}
+.caret-host.wide {
+  display: flex;
+  width: 100%;
+}
+.fake-caret {
+  position: absolute;
+  width: 1.5px;
+  background: var(--text);
+  pointer-events: none;
+  animation: caret-blink 1.06s steps(1) infinite;
+}
+@keyframes caret-blink {
+  50% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fake-caret { animation: none; }
+}

@@ -74,7 +74,12 @@ Three buttons above the list fill them for every file in the layout: **Names fro
 
 **Link** (in an Episodes header) links names and titles for that layout: typing in either box fills both, and the name leaves out characters a file name cannot have. Turning it on copies each typed name into its title. It stays on for the layout while Amberkit is open.
 
-**Typing into many names at once.** Click a file name in the Episodes list to select it; Ctrl+click adds or removes one, Shift+click selects a run, and Ctrl+A selects them all. Then click into one of their name boxes (or press **F2**) or title boxes and type: every keystroke goes into all the selected boxes in that column, at the same place, and they are outlined while you do. An edit near the end of a name (adding " v2") is placed counting from the end, so it lands right in names of different lengths; any other edit counts from the start. Boxes that were empty start from the name they showed. Clicking a box outside the selection ends it.
+**Typing into many names at once.** Click a file name in the Episodes list to select it; Ctrl+click adds or removes one, Shift+click selects a run, and Ctrl+A selects them all. Then click into one of their name boxes (or press **F2**) or title boxes: every selected box in that column gets its own cursor, shown blinking, starting at the end. Each cursor acts on its own box, as in a file manager's multi-rename:
+
+- Typing, Backspace, Delete and paste happen at every cursor.
+- Left and Right move every cursor by one character, and each stops at the ends of its own name, so in names of different lengths they can end up in different places. Home and End send them all to the start or the end.
+- Clicking inside the box you are typing in moves every cursor to that place (or to the end of a shorter name).
+- Boxes that were empty start from the name they showed. Esc, or clicking elsewhere, ends it.
 
 Unticked files are left out of the Episodes lists (the layout's heading says how many of its files are ticked), and a layout whose files are all unticked is hidden. Both come back in their place when a file is ticked again. **Names from titles**, **Titles from names** and **Reset** work on the files shown. Layouts keep their numbers either way, so Layout 3 is still Layout 3 when 1 and 2 are hidden.
 
