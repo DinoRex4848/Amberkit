@@ -35,7 +35,7 @@ function FrameCanvas({ bitmap }: { bitmap?: ImageBitmap }) {
   return <canvas ref={ref} className="frame frame-canvas" />;
 }
 
-/** Zoom steps for the buttons and menu, as a percentage of the source's real pixels. */
+/** Zoom steps for the buttons and menu, as a percentage of the result's real pixels. */
 const STEPS = [100, 200, 400, 800];
 const MAX_PERCENT = 800;
 /** Holding still this long on the picture shows the other image (A/B). */
@@ -49,7 +49,7 @@ const HOLD_DELAY = 140;
  * the shape of the video: zooming in grows the frame until it fills the panel,
  * so tall panels end up showing tall crops.
  *
- * `pct` is the zoom as a percentage of the source's real pixels (100 = one source
+ * `pct` is the zoom as a percentage of the result's real pixels (100 = one result
  * pixel per screen pixel), or "out" for as far out as allowed: whichever is
  * smaller of 100% and the zoom at which the whole frame fits.
  * `u` and `v` say which point of the frame sits in the middle of the viewing
@@ -62,6 +62,10 @@ interface View {
 }
 
 const HOME: View = { pct: "out", u: 0, v: 0 };
+/** The zoom and place, kept while another editor (tracks, encode) is open in the preview's place. */
+let rememberedView: View = HOME;
+/** Each file's result size, last seen, so zoom does not jump while its first frame is on its way. */
+const lastResultSize = new Map<string, [number, number]>();
 
 interface Geometry {
   /** Viewing area in screen pixels. */
@@ -151,7 +155,11 @@ export const PreviewStage = memo(function PreviewStage({
   const meta = current?.meta;
   const [split, setSplit] = useState(50);
   const [held, setHeld] = useState(false);
-  const [view, setView] = useState<View>(HOME);
+  // Kept while another editor is open, so coming back finds the same zoom and place.
+  const [view, setView] = useState<View>(() => rememberedView);
+  useEffect(() => {
+    rememberedView = view;
+  }, [view]);
   const [panning, setPanning] = useState(false);
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 }); // screen pixels
   const stage = useRef<HTMLDivElement>(null);
@@ -166,6 +174,10 @@ export const PreviewStage = memo(function PreviewStage({
     ? [current.result.width * scale, current.result.height * scale]
     : [srcW, srcH];
   const sourceSize: [number, number] = [srcW, srcH];
+  // Zoom is measured against the result's pixels (100% = one result pixel per screen pixel); the source is
+  // drawn at the same size beside it. Until this file's result has arrived, the last size seen is used.
+  if (current?.result) lastResultSize.set(source.id, resultSize);
+  const [refW, refH] = current?.result ? resultSize : (lastResultSize.get(source.id) ?? sourceSize);
   // The two pictures compared: source and result, or with Preview Encode, the result before and after the
   // encoder (the result stands in until the encoded frame arrives).
   const stats = current?.encodeStats;
@@ -198,31 +210,31 @@ export const PreviewStage = memo(function PreviewStage({
   const measured = stageSize.w > 0 && stageSize.h > 0;
   const vw = Math.max(1, mode === "side" ? stageSize.w / 2 : stageSize.w);
   const vh = Math.max(1, stageSize.h);
-  const fit = Math.min(vw / srcW, vh / srcH) * 100;
+  const fit = Math.min(vw / refW, vh / refH) * 100;
   const g: Geometry = { vw, vh, fit, min: measured ? Math.min(100, fit) : 100 };
-  const shownView = clampPan(view, g, srcW, srcH);
+  const shownView = clampPan(view, g, refW, refH);
   const percent = effective(shownView, g);
   const atMin = percent <= g.min + 0.25;
   // Frame size as a fraction of the viewing area (CSS percentages, so no unit maths).
-  const wf = measured ? (srcW * percent) / 100 / vw : 1;
-  const hf = measured ? (srcH * percent) / 100 / vh : 1;
+  const wf = measured ? (refW * percent) / 100 / vw : 1;
+  const hf = measured ? (refH * percent) / 100 / vh : 1;
   const canPanAtAll = measured && (wf > 1.0001 || hf > 1.0001);
 
   // Zoom to `target`, keeping the point at (dx, dy) screen pixels from the
   // viewing area's centre where it is.
   const zoomTo = (target: number, dx = 0, dy = 0) =>
     setView((cur) => {
-        const from = clampPan(cur, g, srcW, srcH);
+        const from = clampPan(cur, g, refW, refH);
         const p1 = effective(from, g);
         const p2 = Math.max(g.min, Math.min(MAX_PERCENT, target));
-        const fw1 = (srcW * p1) / 100, fh1 = (srcH * p1) / 100;
-        const fw2 = (srcW * p2) / 100, fh2 = (srcH * p2) / 100;
+        const fw1 = (refW * p1) / 100, fh1 = (refH * p1) / 100;
+        const fw2 = (refW * p2) / 100, fh2 = (refH * p2) / 100;
         const next: View = {
           pct: p2 <= g.min + 0.01 ? "out" : p2,
           u: from.u + dx / fw1 - dx / fw2,
           v: from.v + dy / fh1 - dy / fh2,
         };
-        return clampPan(next, g, srcW, srcH);
+        return clampPan(next, g, refW, refH);
       });
 
   /** Zoom stops for the buttons and menu: Fit plus the fixed steps, inside the range. */
@@ -306,8 +318,8 @@ export const PreviewStage = memo(function PreviewStage({
     }
     const start = { x: e.clientX, y: e.clientY, view: shownView };
     const canPan = canPanAtAll;
-    const fw = (srcW * percent) / 100;
-    const fh = (srcH * percent) / 100;
+    const fw = (refW * percent) / 100;
+    const fh = (refH * percent) / 100;
     const dpr = window.devicePixelRatio;
     let moved = false;
     let timer: number | undefined;
@@ -326,7 +338,7 @@ export const PreviewStage = memo(function PreviewStage({
         setHeld(false);
         setPanning(true);
       }
-      setView(clampPan({ pct: start.view.pct, u: start.view.u - (dx * dpr) / fw, v: start.view.v - (dy * dpr) / fh }, g, srcW, srcH));
+      setView(clampPan({ pct: start.view.pct, u: start.view.u - (dx * dpr) / fw, v: start.view.v - (dy * dpr) / fh }, g, refW, refH));
     };
     trackPointer(move, () => {
       window.clearTimeout(timer);
@@ -382,7 +394,7 @@ export const PreviewStage = memo(function PreviewStage({
             <span className="muted"> of {(total - 1).toLocaleString("en-US")}</span>
           </h2>
         </div>
-        <div className="zoom-controls" title="Zoom, as a percentage of the source's pixels. Scroll on the picture to zoom.">
+        <div className="zoom-controls" title="Zoom, as a percentage of the result's pixels. Scroll on the picture to zoom.">
           <button className="icon-btn" onClick={zoomOut} disabled={atMin} aria-label="Zoom out" title="Zoom out (Ctrl+-)">
             <Minus size={14} />
           </button>

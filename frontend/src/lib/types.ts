@@ -313,6 +313,9 @@ export interface TrackChoice {
 export interface TrackLayout {
   id: string;
   tracks: Track[];
+  /** The arrangement a file of this layout starts with (first audio and subtitle default, none forced), and
+   *  what Reset goes back to. */
+  start: TrackChoice[];
 }
 
 export interface QueueItem {

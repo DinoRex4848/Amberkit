@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FakeCaret } from "./FakeCaret";
 import { ChevronDown, ChevronUp, CircleAlert, FolderOpen, GripVertical, Info, Link2, ListOrdered, RotateCcw, Unlink2 } from "lucide-react";
 import { cleanName, mirrorEdit, stem } from "../lib/names";
@@ -428,6 +428,7 @@ export function TracksEditor({
             <div className="tracks-grid">
               <TrackTable
                 found={layout.tracks}
+                start={layout.start ?? []}
                 arrangement={layout.files[0]?.tracks ?? []}
                 languages={languages}
                 onChange={(next) => onTracks(layout.id, next)}
@@ -745,12 +746,15 @@ function RenameBar({
  */
 function TrackTable({
   found,
+  start,
   arrangement,
   languages,
   onChange,
 }: {
   /** The tracks as the source has them. */
   found: Track[];
+  /** Where these files start, and Reset goes back to. */
+  start: TrackChoice[];
   /** How this layout's files arrange them. */
   arrangement: TrackChoice[];
   languages: { code: string; name: string }[];
@@ -780,14 +784,7 @@ function TrackTable({
     const target = same[i + by];
     if (target) moveTo(id, target.id);
   };
-  const reset = () =>
-    onChange(
-      found.map((t) =>
-        t.kind === "Audio" || t.kind === "Subtitles"
-          ? { id: t.id, keep: true, name: t.name, lang: t.code, default: t.default, forced: t.forced }
-          : { id: t.id, keep: true },
-      ),
-    );
+  const reset = () => onChange(start.map((c) => ({ ...c })));
   const languageOptions = (code: string) => {
     const list = languages.some((l) => l.code === code) ? languages : [...languages, { code, name: code }];
     return list.map((l) => ({ value: l.code, label: l.code === "und" ? l.name : `${l.name} (${l.code})` }));
@@ -798,7 +795,7 @@ function TrackTable({
       <div className="surface-head row">
         <Eyebrow small>TRACKS</Eyebrow>
         <span className="grow" />
-        <button className="btn small" title="Back to the source's tracks: all kept, in their own order, names and flags" onClick={reset}>
+        <button className="btn small" title="Back to where these files started: every track kept in the source's order, with its names and languages; the first audio and subtitle track default, none forced" onClick={reset}>
           <RotateCcw size={13} /> Reset
         </button>
       </div>
@@ -815,22 +812,37 @@ function TrackTable({
               <th title="Subtitles shown even when subtitles are off (signs, songs, foreign lines)">Forced</th>
             </tr>
           </thead>
-          <tbody>
-            {rows.map((c) => {
+          <tbody
+            // Leaving the list, not just moving between the parts of a row, takes the line away (rows have
+            // many parts, and leaving each one would make the line flicker).
+            onDragLeave={(e) => {
+              if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setOver(null);
+            }}
+          >
+            {rows.map((c, i) => {
               const t = byId.get(c.id)!;
               const media = t.kind === "Audio" || t.kind === "Subtitles";
               const same = rows.filter((x) => kindOf(x.id) === t.kind);
               const place = same.findIndex((x) => x.id === c.id);
+              const section = (k: string) => (k === "Audio" ? "AUDIO" : k === "Subtitles" ? "SUBTITLES" : "FONTS & CHAPTERS");
+              const prev = i > 0 ? byId.get(rows[i - 1].id)?.kind : undefined;
+              const heading = i === 0 || section(prev ?? "") !== section(t.kind);
               return (
+                <Fragment key={c.id}>
+                {heading && (
+                  <tr className="track-section">
+                    <td colSpan={7}>
+                      <Eyebrow small>{section(t.kind)}</Eyebrow>
+                    </td>
+                  </tr>
+                )}
                 <tr
-                  key={c.id}
                   className={[c.keep ? "" : "off", dragging === c.id ? "dragging" : "", over === c.id && dragging && kindOf(dragging) === t.kind ? "drop-target" : ""].join(" ").trim() || undefined}
                   onDragOver={(e) => {
                     if (!dragging || kindOf(dragging) !== t.kind) return;
                     e.preventDefault();
                     setOver(c.id);
                   }}
-                  onDragLeave={() => setOver((o) => (o === c.id ? null : o))}
                   onDrop={(e) => {
                     e.preventDefault();
                     if (dragging) moveTo(dragging, c.id);
@@ -903,6 +915,7 @@ function TrackTable({
                     {t.kind === "Subtitles" && <Checkbox on={!!c.forced} disabled={!c.keep} onChange={(on) => set(c.id, { forced: on })} label={`${t.kind} ${t.n} is forced`} />}
                   </td>
                 </tr>
+                </Fragment>
               );
             })}
           </tbody>

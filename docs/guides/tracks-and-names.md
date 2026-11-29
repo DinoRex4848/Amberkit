@@ -12,7 +12,7 @@ Layouts belong to a group: an edit applies to every file of that layout **in the
 
 ## Tracks
 
-The list shows the tracks in the order the outputs will have them. For each:
+The list shows the tracks in the order the outputs will have them, in three sections: **Audio**, **Subtitles**, and **Fonts & chapters**. Tracks move within their own section. For each:
 
 | Column | What it does |
 | --- | --- |
@@ -26,7 +26,7 @@ The list shows the tracks in the order the outputs will have them. For each:
 
 Default and Forced are greyed out on a track that is not kept, since it will not be in the output.
 
-**Reset** goes back to the source's tracks: all kept, in their own order, with their own names, languages and flags.
+**Where files start.** Every track is kept, in the source's order, with its own names and languages. The **first audio** and the **first subtitle** track are Default and the others are not, and nothing is Forced, whatever the source says (sources often mark several tracks default). **Reset** goes back to this.
 
 The recipe's **Audio & subtitles** row says how many tracks are left out, or *Arranged* when tracks are only moved, renamed or flagged. The output is checked after the job: it must have exactly the tracks kept.
 

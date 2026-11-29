@@ -43,6 +43,21 @@ def source_arrangement(info: MediaInfo) -> list[dict[str, Any]]:
     return out
 
 
+def default_arrangement(info: MediaInfo) -> list[dict[str, Any]]:
+    """Where a file starts in Tracks & names, and what Reset goes back to: every track kept in its own
+    order with its own names and languages; the first audio and the first subtitle track are the default
+    ones, and nothing is forced. (Sources often mark several tracks default, or none.)"""
+    out = source_arrangement(info)
+    first: set[str] = set()
+    for choice in out:
+        kind = choice["id"][:1]
+        if kind in ("a", "s"):
+            choice["default"] = kind not in first
+            choice["forced"] = False
+            first.add(kind)
+    return out
+
+
 def _kind_rank(track: str) -> int:
     return {"a": 0, "s": 1, "f": 2, "c": 3}.get(track[:1], 4)
 
@@ -50,9 +65,9 @@ def _kind_rank(track: str) -> int:
 def arrangement_of(info: MediaInfo, saved: Any = None, drop: Any = ()) -> list[dict[str, Any]]:
     """A complete arrangement for ``info`` from a saved or given one, which may be partial or come from a
     file (anything malformed is ignored): tracks it names come in its order with its choices, tracks it
-    leaves out keep the source's, and tracks the file does not have are dropped from it. ``drop`` (track ids,
+    leaves out start as ``default_arrangement`` has them, and tracks the file does not have are dropped from it. ``drop`` (track ids,
     the older way of saving unticked tracks) unticks those tracks."""
-    base = {c["id"]: c for c in source_arrangement(info)}
+    base = {c["id"]: c for c in default_arrangement(info)}
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
     for item in saved if isinstance(saved, list) else []:
@@ -88,8 +103,8 @@ def dropped(arrangement: list[dict[str, Any]]) -> frozenset[str]:
 
 
 def is_changed(info: MediaInfo, arrangement: list[dict[str, Any]]) -> bool:
-    """Whether the arrangement does anything: leaves out, moves, renames or re-flags a track."""
-    return arrangement != source_arrangement(info)
+    """Whether the arrangement differs from where the file starts (``default_arrangement``)."""
+    return arrangement != default_arrangement(info)
 
 
 def same_language(a: str, b: str) -> bool:

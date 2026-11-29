@@ -2,16 +2,10 @@ import type { Source, TrackChoice, TrackLayout } from "./types";
 
 export type Names = Record<string, { name?: string; title?: string; tracks?: TrackChoice[]; trim?: [number, number] }>;
 
-/** Whether a file's arrangement does anything: leaves out, moves, renames or re-flags a track. */
+/** Whether a file's arrangement differs from where its layout starts (``start``). */
 export function tracksChanged(s: Source, layouts: TrackLayout[]): boolean {
-  const found = layouts.find((l) => l.id === s.layout)?.tracks ?? [];
-  const media = found.filter((t) => t.kind === "Audio" || t.kind === "Subtitles");
-  return (s.tracks ?? []).some((c, i) => {
-    if (!c.keep) return true;
-    const t = found.find((x) => x.id === c.id);
-    if (!t || t.kind === "Fonts" || t.kind === "Chapters") return false;
-    return media[i]?.id !== c.id || (c.name ?? t.name) !== t.name || (c.lang ?? t.code) !== t.code || !!c.default !== t.default || !!c.forced !== t.forced;
-  });
+  const start = layouts.find((l) => l.id === s.layout)?.start ?? [];
+  return JSON.stringify(s.tracks ?? []) !== JSON.stringify(start);
 }
 
 /** What Tracks & names sets for each file: typed output names and titles (empty boxes keep the source's),

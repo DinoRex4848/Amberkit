@@ -129,7 +129,9 @@ class Project:
             key = info.layout_key() if info else ("unreadable", s.id)
             if key not in layouts:
                 layouts[key] = f"L{len(layouts) + 1}"
-                layout_list.append({"id": layouts[key], "tracks": _layout_tracks(info)})
+                # "start": the arrangement a file of this layout starts with, and Reset goes back to.
+                layout_list.append({"id": layouts[key], "tracks": _layout_tracks(info),
+                                    "start": tracks.default_arrangement(info) if info else []})
             badges = []
             if info and info.hdr:
                 badges.append(info.hdr)

@@ -35,7 +35,16 @@ def test_the_source_arrangement_is_the_file_as_it_is():
     arr = tracks.source_arrangement(media())
     assert [c["id"] for c in arr] == ["a1", "a2", "s1", "s2", "f", "c"]
     assert arr[2] == {"id": "s1", "keep": True, "name": "Signs", "lang": "eng", "default": False, "forced": True}
-    assert not tracks.is_changed(media(), arr)
+
+
+def test_a_file_starts_with_the_first_audio_and_subtitle_default_and_nothing_forced():
+    start = tracks.default_arrangement(media())
+    flags = [(c["id"], c.get("default"), c.get("forced")) for c in start]
+    assert flags == [("a1", True, False), ("a2", False, False), ("s1", True, False), ("s2", False, False),
+                     ("f", None, None), ("c", None, None)]
+    assert not tracks.is_changed(media(), start) and tracks.is_changed(media(), tracks.source_arrangement(media()))
+    # Tracks a saved arrangement does not mention start the same way.
+    assert tracks.arrangement_of(media(), [{"id": "a2"}])[0]["default"] is False
 
 
 def test_an_arrangement_from_a_file_is_checked():
