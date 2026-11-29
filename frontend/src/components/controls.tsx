@@ -180,6 +180,13 @@ export function Select({
     typedTo.current = null;
   }, [open]);
 
+  // The highlighted option stays in sight in a long list, whether reached by typing or the arrow keys.
+  useEffect(() => {
+    if (!open || !pos) return;
+    const el = list.current?.children[active] as HTMLElement | undefined;
+    el?.scrollIntoView({ block: "nearest" });
+  }, [open, pos, active]);
+
   // Typing jumps to an option, as in a native list: "ger" to German, "jpn" to the option whose value is jpn.
   // Letters typed within a moment of each other add up; the same letter again goes to the next match.
   const typed = useRef({ text: "", at: 0 });
