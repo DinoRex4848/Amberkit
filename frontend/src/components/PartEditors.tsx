@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FakeCaret } from "./FakeCaret";
-import { FolderOpen, Info, Link2, Unlink2 } from "lucide-react";
+import { CircleAlert, FolderOpen, Info, Link2, Unlink2 } from "lucide-react";
 import { cleanName, mirrorEdit, stem } from "../lib/names";
 import { api } from "../lib/api";
 import { useNotify } from "../lib/notify";
@@ -56,6 +56,7 @@ export function TracksEditor({
   onToggleKeep,
   onNames,
   ext = "mkv",
+  off,
 }: {
   project: Project;
   group: string;
@@ -64,6 +65,8 @@ export function TracksEditor({
   onNames: (ids: string[], fn: (s: Source) => Partial<Source>) => void;
   /** The output's extension, from the recipe's container. */
   ext?: string;
+  /** Which of this part's choices the recipe does not use: the part, or one of its cards, is switched off. */
+  off?: { tracks: boolean; names: boolean; part: boolean };
 }) {
   // Layout ids (L1, L2…) are reused by every folder, so the links are kept per folder.
   const linkKey = project.path || project.name;
@@ -356,6 +359,18 @@ export function TracksEditor({
         </div>
       </div>
       <div className="editor-body">
+        {off && (off.tracks || off.names) && (
+          <div className="msg msg-warn banner">
+            <CircleAlert size={14} />
+            <span>
+              {off.part
+                ? "Tracks & names is switched off in the recipe, so nothing set here is used: every track is kept and outputs keep the source's names and titles. Turn the part on in the recipe to use them."
+                : off.names
+                  ? "The Episode names card is switched off in the recipe, so the output names and titles typed here are not used. Turn it on to use them."
+                  : "The Audio & subtitles card is switched off in the recipe, so every track is kept, whatever is unticked here. Turn it on to use the ticks."}
+            </span>
+          </div>
+        )}
         <Banner text="These are the tracks in your files. Untick a track, the fonts or the chapters to leave them out of the outputs of every file in that layout; reordering and renaming tracks arrive in milestone 4. Output names and titles can be changed in the episode lists; an empty box keeps the source's. Files whose tracks differ get their own layout below." />
         {shown.length === 0 && layouts.length > 0 && (
           <p className="muted">Every file is unticked. Tick a file in Sources to see its tracks and names.</p>

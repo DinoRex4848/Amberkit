@@ -247,3 +247,19 @@ def test_preview_encode_shows_the_encoded_frame(tmp_path):
         assert "encoded" not in off["frames"] and off["encodeStats"] is None
     finally:
         session.close()
+
+
+def test_names_typed_in_a_part_that_is_off_are_mentioned():
+    r = recipes.load("shrink-av1")
+    r["tracks"]["enabled"] = False
+    p = plan(r, name="My name", title="My title", drop={"a1"})
+    warnings = [w.message for w in p.problems if w.level == "warn"]
+    assert any("names and titles typed there are not used" in w for w in warnings)
+    assert any("unticked there are kept" in w for w in warnings)
+    assert p.output.name == "E01.mkv"
+    r["tracks"]["enabled"] = True
+    r["tracks"]["items"][1]["enabled"] = False
+    p = plan(r, name="My name")
+    assert any(w.message.startswith("The Episode names card") for w in p.problems)
+    r["tracks"]["items"][1]["enabled"] = True
+    assert plan(r, name="My name").output.name == "My name.mkv"

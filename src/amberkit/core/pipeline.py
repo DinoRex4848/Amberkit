@@ -478,9 +478,15 @@ def plan_job(
     tracks_part = recipe.get("tracks", {})
     items = {i.get("id"): i.get("enabled", True) for i in tracks_part.get("items", []) if isinstance(i, dict)}
     tracks_on = tracks_part.get("enabled", True)
+    # Choices made in a part that is off are not used, and the check before Start says so (rule 8).
+    ignored = []
     if not (tracks_on and items.get("t1", True)):
+        if drop:
+            ignored.append(("the tracks unticked there are kept", "Audio & subtitles"))
         drop = frozenset()
     if not (tracks_on and items.get("t2", True)):
+        if name or title is not None:
+            ignored.append(("the output names and titles typed there are not used", "Episode names"))
         name, title = "", None
     container = container_of(recipe)
     drop, container_warnings = container_drops(info, frozenset(drop), container,
@@ -489,6 +495,9 @@ def plan_job(
     plan = Plan(route=ROUTE_REMUX, output=output, partial=partial_of(output), frames=info.frames,
                 keeps=_keeps(info, drop))
     problems = plan.problems
+    for what, card in ignored:
+        where = "Tracks & names is off" if not tracks_on else f"The {card} card in Tracks & names is off"
+        problems.append(Problem("warn", f"{where}, so {what}. Turn it on in the recipe to use them."))
     # A trim: the frames kept, and where they are in the file (every input is opened at the same place).
     fps = info.fps or 24
     first, last = 0, max(0, info.frames - 1)

@@ -84,6 +84,8 @@ Three buttons above the list fill them for every file in the layout: **Names fro
 - Clicking inside the box you are typing in moves every cursor to that place (or to the end of a shorter name).
 - Boxes that were empty show the name they would get, and are only changed when you type. Esc, or clicking elsewhere, ends it.
 
+**Switched off in the recipe.** When the Tracks & names part, or one of its cards (Audio & subtitles, Episode names), is switched off, what is set in this editor is not used: tracks are all kept, and outputs keep the source's names and titles. The editor says so at the top, and the check before Start warns when typed names or unticked tracks would be ignored.
+
 Unticked files are left out of the Episodes lists (the layout's heading says how many of its files are ticked), and a layout whose files are all unticked is hidden. Both come back in their place when a file is ticked again. **Names from titles**, **Titles from names** and **Reset** work on the files shown. Layouts keep their numbers either way, so Layout 3 is still Layout 3 when 1 and 2 are hidden.
 
 ### Encoding

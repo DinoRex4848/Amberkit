@@ -237,6 +237,11 @@ export function WorkView({
         }
         group={group.id}
         ext={group.recipe.output.container === "MP4" ? "mp4" : "mkv"}
+        off={{
+          part: !group.recipe.tracks.enabled,
+          tracks: !group.recipe.tracks.enabled || group.recipe.tracks.items.find((i) => i.id === "t1")?.enabled === false,
+          names: !group.recipe.tracks.enabled || group.recipe.tracks.items.find((i) => i.id === "t2")?.enabled === false,
+        }}
         onToggleKeep={(layout, track, keep) =>
           setProject((p) => ({
             ...p,
