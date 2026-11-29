@@ -897,10 +897,10 @@ function TrackTable({
                     )}
                   </td>
                   <td>
-                    {media && <Checkbox on={!!c.default} onChange={(on) => setDefault(c.id, on)} label={`${t.kind} ${t.n} is the default`} />}
+                    {media && <Checkbox on={!!c.default} disabled={!c.keep} onChange={(on) => setDefault(c.id, on)} label={`${t.kind} ${t.n} is the default`} />}
                   </td>
                   <td>
-                    {t.kind === "Subtitles" && <Checkbox on={!!c.forced} onChange={(on) => set(c.id, { forced: on })} label={`${t.kind} ${t.n} is forced`} />}
+                    {t.kind === "Subtitles" && <Checkbox on={!!c.forced} disabled={!c.keep} onChange={(on) => set(c.id, { forced: on })} label={`${t.kind} ${t.n} is forced`} />}
                   </td>
                 </tr>
               );

@@ -460,6 +460,11 @@ kbd {
   background: var(--accent);
   border-color: var(--accent);
 }
+/* Not used while something else is off (a track left out cannot be the default). */
+.checkbox:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
 
 .slider-field {
   margin: 10px 0 4px;

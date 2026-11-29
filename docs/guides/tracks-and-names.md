@@ -19,10 +19,12 @@ The list shows the tracks in the order the outputs will have them. For each:
 | Move | Drag the grip, or use the arrows, to move a track among the others of its kind. Audio always comes before subtitles. |
 | Keep | Untick to leave the track out. Fonts (the attachments styled subtitles use) and Chapters can be left out too. |
 | Track | Which track of the source it is (Audio 2 is the source's second audio track), and its format. |
-| Language | The language stored in the output. Pick one from the list; it holds the languages in `data/languages.toml`, and the file's own code when it is not listed. |
+| Language | The language stored in the output. Pick one from the list, or type to jump to it: a name (`ger` for German) or a code (`jpn`). The list holds the languages in `data/languages.toml`, and the file's own code when it is not listed. |
 | Name | The track's name in the output, which players show in their track menus. Empty leaves it without one. |
 | Default | The track players pick first. One per kind, or none: ticking one unticks the others. |
 | Forced | Subtitles a player shows even with subtitles off: signs, songs, lines in another language. |
+
+Default and Forced are greyed out on a track that is not kept, since it will not be in the output.
 
 **Reset** goes back to the source's tracks: all kept, in their own order, with their own names, languages and flags.
 

@@ -56,6 +56,7 @@ A recipe has four parts in a fixed order: video layers, tracks & names, encode, 
 - Click a layer to open its settings in place. **Double-click** to edit it fully: for a VS filter, that opens its script in the editor (see [VS filters](../how-it-works/vs-filters.md)).
 - **Add layer** adds a Model, Recover Detail, any VS filter (by category), or a **Custom script** of your own.
 - **E** turns the selected layer on or off; **Alt+Up** and **Alt+Down** move it.
+- In any drop-down list, typing jumps to an option: the start of its name (`ger` for German), or its code where it shows one (`jpn`). The same letter again goes to the next match.
 - **Ctrl+Z** undoes changes to recipes and groups, and **Ctrl+Shift+Z** redoes them. A slider drag is one step, and the keys work straight away with the slider still selected. In a text box, the same keys undo typing instead.
 - The **Output** card opens the output settings: the folder, **MKV** or **MP4**, and **Video only**.
 - **Tracks & names** is one box with two rows, **Audio & subtitles** and **Episode names**, each with its own switch; clicking either opens the same editor. Switching off the part, or one of its rows, makes Amberkit ignore what is set there: every track is kept and the source's names are used.
