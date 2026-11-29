@@ -1,17 +1,14 @@
-import { FolderOpen, Info } from "lucide-react";
+import { useState } from "react";
+import { FolderOpen, Info, Link2, PencilLine, Unlink2 } from "lucide-react";
+import { BatchNames, cleanName, type NameChange } from "./BatchNames";
 import { api } from "../lib/api";
 import { useNotify } from "../lib/notify";
 import type { Project, Recipe, Source, Track } from "../lib/types";
 
 const stem = (name: string) => name.replace(/\.[^.]+$/, "");
 
-/** A title made safe as a file name on Windows and Linux. */
-const cleanName = (text: string) =>
-  text
-    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/\.+$/, "");
+/** Layouts whose names and titles are linked, remembered while Amberkit is open. */
+const linkedLayouts = new Set<string>();
 import { Checkbox, Eyebrow, Tag, Segmented, Switch } from "./controls";
 
 function Banner({ text }: { text: string }) {
@@ -34,13 +31,54 @@ export function TracksEditor({
   group,
   onToggleKeep,
   onNames,
+  ext = "mkv",
 }: {
   project: Project;
   group: string;
   onToggleKeep: (layout: string, track: string, keep: boolean) => void;
   /** Change output names and titles: a function from each file to its new names. */
   onNames: (ids: string[], fn: (s: Source) => Partial<Source>) => void;
+  /** The output's extension, from the recipe's container. */
+  ext?: string;
 }) {
+  const [linked, setLinked] = useState(() => new Set(linkedLayouts));
+  const [selected, setSelected] = useState<{ ids: string[]; anchor: string }>({ ids: [], anchor: "" });
+  const [batch, setBatch] = useState<{ files: Source[]; linked: boolean } | null>(null);
+
+  const toggleLink = (layoutId: string, files: Source[]) => {
+    const next = new Set(linked);
+    if (next.has(layoutId)) next.delete(layoutId);
+    else {
+      next.add(layoutId);
+      // From now on a title follows its name: names already typed become titles too.
+      onNames(files.filter((f) => f.outName).map((f) => f.id), (f) => ({ outTitle: f.outName }));
+    }
+    linkedLayouts.clear();
+    next.forEach((id) => linkedLayouts.add(id));
+    setLinked(next);
+  };
+
+  // Click selects one episode, Ctrl+click adds or removes one, Shift+click a run: as in Sources.
+  const pick = (files: Source[], id: string, e: React.MouseEvent) => {
+    const ids = files.map((f) => f.id);
+    if (e.shiftKey && selected.anchor && ids.includes(selected.anchor)) {
+      const [a, b] = [ids.indexOf(selected.anchor), ids.indexOf(id)].sort((x, y) => x - y);
+      setSelected({ ids: ids.slice(a, b + 1), anchor: selected.anchor });
+    } else if (e.ctrlKey || e.metaKey) {
+      setSelected({ ids: selected.ids.includes(id) ? selected.ids.filter((x) => x !== id) : [...selected.ids, id], anchor: id });
+    } else setSelected({ ids: [id], anchor: id });
+  };
+
+  /** Edit names: the selected episodes of this layout, or all of them when none is selected. */
+  const openBatch = (layoutId: string, files: Source[]) => {
+    const chosen = files.filter((f) => selected.ids.includes(f.id));
+    setBatch({ files: chosen.length ? chosen : files, linked: linked.has(layoutId) });
+  };
+
+  const applyBatch = (changes: Record<string, NameChange>) => {
+    for (const [id, change] of Object.entries(changes)) onNames([id], () => change);
+    setBatch(null);
+  };
   const files = project.sources.filter((src) => src.group === group);
   const layouts = project.layouts
     .map((l) => ({ ...l, files: files.filter((f) => f.layout === l.id) }))
@@ -126,10 +164,36 @@ export function TracksEditor({
                 </table>
                 </div>
               </section>
-              <section className="surface episodes-box">
+              <section
+                className="surface episodes-box"
+                onKeyDown={(e) => {
+                  if (e.key === "F2") {
+                    e.preventDefault();
+                    openBatch(layout.id, layout.files);
+                  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && !(e.target instanceof HTMLInputElement)) {
+                    e.preventDefault();
+                    setSelected({ ids: layout.files.map((f) => f.id), anchor: layout.files[0]?.id ?? "" });
+                  }
+                }}
+              >
                 <div className="surface-head row">
                   <Eyebrow small>EPISODES</Eyebrow>
                   <span className="grow" />
+                  <button
+                    className={linked.has(layout.id) ? "btn small on" : "btn small"}
+                    aria-pressed={linked.has(layout.id)}
+                    title={linked.has(layout.id) ? "Names and titles are linked: typing in one fills both. Click to unlink" : "Link names and titles: typing in one fills both"}
+                    onClick={() => toggleLink(layout.id, layout.files)}
+                  >
+                    {linked.has(layout.id) ? <Link2 size={13} /> : <Unlink2 size={13} />} {linked.has(layout.id) ? "Linked" : "Link"}
+                  </button>
+                  <button
+                    className="btn small"
+                    title="Edit the selected episodes' names together, one per line (F2). With none selected, all of them"
+                    onClick={() => openBatch(layout.id, layout.files)}
+                  >
+                    <PencilLine size={13} /> Edit names…
+                  </button>
                   <button
                     className="btn small"
                     title="Name each output after the file's title"
@@ -154,7 +218,7 @@ export function TracksEditor({
                   </button>
                 </div>
                 <div className="table-scroll">
-                <table className="table">
+                <table className="table episodes-table">
                   <thead>
                     <tr>
                       <th>File</th>
@@ -164,8 +228,10 @@ export function TracksEditor({
                   </thead>
                   <tbody>
                     {layout.files.map((src) => (
-                      <tr key={src.id}>
-                        <td className="muted">{src.name}</td>
+                      <tr key={src.id} className={selected.ids.includes(src.id) ? "sel" : undefined}>
+                        <td className="muted file-cell" title="Click to select; Ctrl or Shift to select several, then F2 to edit their names" onClick={(e) => pick(layout.files, src.id, e)}>
+                          {src.name}
+                        </td>
                         <td>
                           <span className="name-cell">
                             <input
@@ -173,9 +239,13 @@ export function TracksEditor({
                               value={src.outName ?? ""}
                               placeholder={stem(src.name)}
                               aria-label={`Output name for ${src.name}`}
-                              onChange={(e) => onNames([src.id], () => ({ outName: e.target.value }))}
+                              onChange={(e) =>
+                                onNames([src.id], () =>
+                                  linked.has(layout.id) ? { outName: e.target.value, outTitle: e.target.value } : { outName: e.target.value },
+                                )
+                              }
                             />
-                            <span className="muted">.mkv</span>
+                            <span className="muted">.{ext}</span>
                           </span>
                         </td>
                         <td>
@@ -184,7 +254,11 @@ export function TracksEditor({
                             value={src.outTitle ?? ""}
                             placeholder={src.title || "No title"}
                             aria-label={`Title for ${src.name}`}
-                            onChange={(e) => onNames([src.id], () => ({ outTitle: e.target.value }))}
+                            onChange={(e) =>
+                              onNames([src.id], () =>
+                                linked.has(layout.id) ? { outTitle: e.target.value, outName: cleanName(e.target.value) } : { outTitle: e.target.value },
+                              )
+                            }
                           />
                         </td>
                       </tr>
@@ -197,6 +271,7 @@ export function TracksEditor({
           </section>
         ))}
       </div>
+      {batch && <BatchNames files={batch.files} linked={batch.linked} ext={ext} onApply={applyBatch} onClose={() => setBatch(null)} />}
     </div>
   );
 }

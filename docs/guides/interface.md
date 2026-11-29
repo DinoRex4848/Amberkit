@@ -72,6 +72,10 @@ In **Episodes**, each file has two boxes:
 
 Three buttons above the list fill them for every file in the layout: **Names from titles** names each output after its file's title (handy when sources are called `JJK_S01E01.mkv` but titled "Jujutsu Kaisen - S01E01 - Ryomen Sukuna"), **Titles from names** sets each title to its output name, and **Reset** empties the boxes. Two files given the same output name are refused when you press Start. A file with its own output name is listed by that name in the queue. Names are kept while Amberkit is open; saving them with the project arrives in milestone 2.
 
+**Link** (in an Episodes header) links names and titles for that layout: typing in either box fills both, and the name leaves out characters a file name cannot have. Turning it on copies each typed name into its title. It stays on for the layout while Amberkit is open.
+
+**Editing many names at once.** Click a file name in the Episodes list to select it; Ctrl+click adds or removes one, Shift+click selects a run, and Ctrl+A selects them all. Then press **F2** (or **Edit names…**): a window lists one line per selected file (all of them when none is selected), with the output names beside the titles, or a single list when they are linked. Edit them like text: type, paste a list from elsewhere, or edit several lines together. Each list needs exactly one line per file; a line left as the source's name or title keeps it. **Apply** sets them all.
+
 Unticked files are left out of the Episodes lists (the layout's heading says how many of its files are ticked), and a layout whose files are all unticked is hidden. Both come back in their place when a file is ticked again. **Names from titles**, **Titles from names** and **Reset** work on the files shown. Layouts keep their numbers either way, so Layout 3 is still Layout 3 when 1 and 2 are hidden.
 
 ### Encoding

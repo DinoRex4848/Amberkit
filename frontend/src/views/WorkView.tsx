@@ -199,6 +199,7 @@ export function WorkView({
           setProject((p) => ({ ...p, sources: p.sources.map((s) => (ids.includes(s.id) ? { ...s, ...fn(s) } : s)) }))
         }
         group={group.id}
+        ext={group.recipe.output.container === "MP4" ? "mp4" : "mkv"}
         onToggleKeep={(layout, track, keep) =>
           setProject((p) => ({
             ...p,
