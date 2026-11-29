@@ -33,7 +33,11 @@ export function ScriptEditor({
   onSaveAs: () => void;
   onClose: () => void;
 }) {
-  const [test, setTest] = useState<FilterTest | null>(null);
+  // A test's result keeps the file, script and settings it ran with: selecting another file or editing the
+  // script afterwards must not make an old result look like a new one.
+  const [test, setTest] = useState<(FilterTest & { file?: string; ran: string }) | null>(null);
+  const ranWith = JSON.stringify({ code: layer.code, settings: layer.settings, format: layer.format });
+  const stale = test !== null && (test.ran !== ranWith || test.file !== sourceName);
   const [testing, setTesting] = useState(false);
   const saved = filters.find((f) => f.id === layer.filter);
   const settings = layer.settings;
@@ -42,7 +46,10 @@ export function ScriptEditor({
 
   const runTest = async () => {
     setTesting(true);
-    setTest(await onTest());
+    const file = sourceName;
+    const ran = ranWith;
+    const result = await onTest();
+    setTest(result ? { ...result, file, ran } : null);
     setTesting(false);
   };
 
@@ -102,15 +109,16 @@ export function ScriptEditor({
           <input className="input" value={layer.title} onChange={(e) => onChange({ title: e.target.value })} />
         </label>
 
-        <CodeEditor label="VapourSynth script" value={layer.code ?? ""} onChange={(code) => onChange({ code })} errorLine={test && !test.ok && test.layer === layer.title ? test.line : undefined} />
+        <CodeEditor label="VapourSynth script" value={layer.code ?? ""} onChange={(code) => onChange({ code })} errorLine={test && !stale && !test.ok && test.layer === layer.title ? test.line : undefined} />
 
         {test && (
-          <div className={test.ok ? "msg msg-ok" : "msg msg-danger"}>
-            {test.ok ? <CircleCheck size={14} /> : <CircleAlert size={14} />}
+          <div className={stale ? "msg msg-info" : test.ok ? "msg msg-ok" : "msg msg-danger"}>
+            {stale ? <Info size={14} /> : test.ok ? <CircleCheck size={14} /> : <CircleAlert size={14} />}
             <span>
               {test.ok
-                ? `It ran on ${sourceName}, frame ${test.frame}: ${test.width}×${test.height}, ${test.format}, ${test.frames} frames.`
+                ? `It ran on ${test.file}, frame ${test.frame}: ${test.width}×${test.height}, ${test.format}, ${test.frames} frames.`
                 : test.message}
+              {stale && ` That was before ${test.file !== sourceName ? `you selected ${sourceName ?? "another file"}` : "the script or its settings changed"}: press Test to run it again.`}
             </span>
           </div>
         )}
@@ -216,7 +224,7 @@ export function ScriptEditor({
               <span className="help">Whatever the script leaves in clip, in any format: the next layer, or the encoder, converts it as it needs.</span>
             </label>
             <span className="muted output-facts">
-              {test?.ok
+              {test?.ok && !stale
                 ? `${test.width}×${test.height}, ${test.format} (from the last test)`
                 : layer.keeps_size
                   ? "The same size it received. Press Test to see its format."
