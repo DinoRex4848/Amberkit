@@ -517,7 +517,9 @@ def plan_job(
     if trim is not None:
         start = info.video_start + first / fps
         end = float(info.video_start + (last + 1) / fps)
-        seek = ["-ss", f"{float(start):.6f}", "-to", f"{end:.6f}"]
+        # Half a frame before the next one: timestamps are stored rounded (to milliseconds in Matroska),
+        # so the next frame can sit a hair before its exact time, and -to at that time would keep it.
+        seek = ["-ss", f"{float(start):.6f}", "-to", f"{end - 0.5 / float(fps):.6f}"]
         plan.frames = last - first + 1
         plan.duration = plan.frames / float(fps)
         plan.keeps["chapters"] = -1  # a trim may leave out some or all chapters: not checked
@@ -548,8 +550,8 @@ def plan_job(
     if seek and encode_on:
         # The copied audio and subtitles start at the trim too, not at the keyframe before it as a copy
         # otherwise would (the encoded picture starts on the exact frame). -t leaves out chapters after
-        # the end; -frames:v keeps exactly the frames asked for.
-        rest += ["-copypriorss", "0", "-t", f"{float(plan.duration or 0):.6f}", "-frames:v", str(plan.frames)]
+        # the end. (Not -frames:v: with it FFmpeg lets copied audio run seconds ahead of a slow encoder.)
+        rest += ["-copypriorss", "0", "-t", f"{float(plan.duration or 0):.6f}"]
     rest += ["-max_interleave_delta", INTERLEAVE_DELTA, *muxer, str(plan.partial)]
     tail = [*_colour_tags(info, video_args), *rest] if encode_on else rest
 

@@ -39,7 +39,7 @@ def test_a_trim_cuts_every_input_at_the_same_place():
     p = plan(r, trim=(48, 95))
     cmd = p.ffmpeg
     assert cmd.count("-ss") == 3 and cmd.count("-to") == 3  # video, audio, subtitles and chapters
-    assert cmd[cmd.index("-ss") + 1] == "2.000000" and cmd[cmd.index("-to") + 1] == "4.000000"
+    assert cmd[cmd.index("-ss") + 1] == "2.000000" and cmd[cmd.index("-to") + 1] == f"{4 - 0.5 / 24:.6f}"
     assert (p.frames, p.duration) == (48, 2.0) and p.keeps["chapters"] == -1
 
 
@@ -84,7 +84,7 @@ def test_an_encoded_trim_cuts_the_copied_tracks_at_the_frame():
     p = plan(recipes.load("shrink-av1"), trim=(48, 95))
     cmd = p.ffmpeg
     assert cmd[cmd.index("-copypriorss") + 1] == "0"
-    assert cmd[cmd.index("-t") + 1] == "2.000000" and cmd[cmd.index("-frames:v") + 1] == "48"
+    assert cmd[cmd.index("-t") + 1] == "2.000000" and "-frames:v" not in cmd
 
 
 def test_trims_are_kept_in_the_project_file():
