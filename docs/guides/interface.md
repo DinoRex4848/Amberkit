@@ -54,6 +54,10 @@ A recipe has four parts in a fixed order: video layers, encode, tracks & names, 
 - **Video layers** run in the order shown. To reorder, drag a layer by its top strip (the grip and name) up or down. The layer turns see-through and a line shows where it will land; Esc cancels. Alt+Up and Alt+Down will also move the selected layer.
 - Click a layer to open its settings in place. **Double-click** to edit it fully: for a VS filter, that opens its script in the editor (see [VS filters](../how-it-works/vs-filters.md)).
 - **Add layer** adds a Model, Recover Detail, any VS filter (by category), or a **Custom script** of your own.
+- **E** turns the selected layer on or off; **Alt+Up** and **Alt+Down** move it.
+- **Ctrl+Z** undoes changes to recipes and groups, and **Ctrl+Shift+Z** redoes them. A slider drag is one step. In a text box, the same keys undo typing instead.
+- The **Output** card opens the output settings: the folder, **MKV** or **MP4**, and **Video only**.
+- Switching off the **Tracks & names** part, or one of its cards, makes Amberkit ignore what is set there: every track is kept and the source's names are used.
 
 ### Tracks & names
 
@@ -95,7 +99,10 @@ The queue panel below can be dragged taller or shorter by its top edge, or colla
 
 ### The queue, log and report
 
-- **Queue** lists every job: model conversions and engine builds first, then each file, with its speed and time left while it runs. **Clear finished** removes jobs that are done, failed or cancelled. Double-click a job to open its report.
+- **Queue** lists every job: model conversions and engine builds first, then each file, with its speed and time left while it runs. **Clear finished** removes jobs that are done, failed or cancelled. Double-click a job to open its report. Right-click a job for:
+  - **Pause the queue after this job**: the running job finishes and nothing else starts until you press **Paused · Resume**;
+  - **Run again** on a finished, failed or cancelled file job: it is queued again with the recipe and names it had, replacing the output it wrote;
+  - cancel, remove, the output folder, and the script and commands.
 - **Log** is the running record of what happened, newest at the bottom.
 - **Report** shows one job: its route, how long it took, where its output went, its last log lines, and the exact VapourSynth script and FFmpeg command (rule 2). Settings > Advanced > Show scripts and commands opens them by default.
 

@@ -36,6 +36,14 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] Settings > Storage > Project files > In Amberkit's data folder: nothing is written to the video folder.
 - [ ] A read-only folder (a network share): Amberkit says once that the project is not being saved, and keeps working.
 
+### Outputs and the queue (milestone 2)
+
+- [ ] **MP4** output of a file with ASS subtitles and fonts: it plays in the Windows Films & TV app, with the subtitles as text.
+- [ ] **Keep HDR** with an HDR10 source to HEVC and to AV1: Windows reports the output as HDR (MediaInfo, or the file's Properties).
+- [ ] **Keep the source's modified time**: the output's date in Explorer matches the source's.
+- [ ] **Pause the queue after this job**, then **Resume**; **Run again** on a finished job replaces its output.
+- [ ] **Show in file manager** on a source opens Explorer at its folder.
+
 ### The window
 
 - [ ] **G-Sync** drops the monitor to about 50 Hz while Amberkit is open. Try the two fixes in [follow-ups](follow-ups.md#windows-g-sync-drops-the-monitor-to-about-50-hz-milestone-1), one at a time, and note which keeps the full refresh rate.

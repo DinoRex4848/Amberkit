@@ -31,9 +31,9 @@ If neither works, users can fix it in the driver: in NVIDIA Control Panel, under
 
 `core/encode.py: ALLOWED_OPTIONS` plus each encoder's flags from `encoders.toml` is the allowlist for Advanced arguments (it replaced the blocklist in the milestone 1 review). When the installer pins FFmpeg (rule 11), test the list against `ffmpeg -h full` for that build, and consider moving the shared list into a data file (rule 6). Encoder-private options not on the list are refused until added.
 
-### Keep HDR (milestone 2)
+### HDR10+ and Dolby Vision
 
-The Keep HDR switch remembers its state, but `simple_args` does not write any colour arguments yet. Using the switch shows a "not wired" message, and the recipe card no longer says "HDR kept". Wiring it means carrying `-color_primaries`, `-color_trc`, `-colorspace`, mastering display and content light level metadata (and the encoder-specific spellings such as `-x265-params hdr10=1:…` and the SVT-AV1 equivalents) from the probed source. HDR10+ and Dolby Vision dynamic metadata need their own handling (rule 8: never drop them silently).
+Keep HDR carries HDR10 static metadata (mastering display, content light level). Dynamic metadata is dropped with a warning: HDR10+ needs its JSON extracted from the source and passed to x265 (`dhdr10-info`) or SVT-AV1; Dolby Vision needs its RPU carried through the encode (dovi_tool), which only makes sense for HEVC and AV1 profiles that support it.
 
 ## Left from milestone 1
 
@@ -44,8 +44,7 @@ Frames go to FFmpeg as Y4M, which has one frame rate. A variable-frame-rate sour
 ### Not wired in milestone 1
 
 - **Jobs at once** (Settings > Queue & performance) is fixed at one job. Two GPU jobs at once rarely helps; an engine build next to an encode could.
-- **Pause** and **Run again** on queue items, and reordering the queue.
-- **MP4** output and **video only**: outputs are MKV with all tracks.
+- Reordering the queue. (Pause, as "pause after this job", and Run again are wired.)
 
 ### Weight conversion
 
