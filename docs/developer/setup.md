@@ -72,9 +72,10 @@ Run `npm run build` again before using the window, which always serves the built
 .venv/bin/python -m pytest          # Linux
 .venv\Scripts\python -m pytest      # Windows
 cd frontend && npm run typecheck    # frontend types
+cd frontend && npm test             # frontend logic (Node's own test runner, Node 22.18 or newer)
 ```
 
-The tests cover the core (themes, settings, encode arguments, job planning, probing, folder scanning), the server (token, host check, settings API, WebSocket), and two project rules: the core has no UI imports, and every text file is opened as UTF-8. With FFmpeg installed, one test also runs a real encode job end to end through the server, queue and worker. Nothing in the tests needs a GPU.
+The tests cover the core (themes, settings, encode arguments, job planning, probing, folder scanning), the server (token, host check, settings API, WebSocket), and two project rules: the core has no UI imports, and every text file is opened as UTF-8. With FFmpeg installed, one test also runs a real encode job end to end through the server, queue and worker. Nothing in the tests needs a GPU. The frontend tests (`frontend/tests/*.test.ts`) cover logic that lives only in the window, such as rename patterns; they need no packages beyond Node.
 
 To try a model job from the command line, run a job script by hand: every job writes its VapourSynth script to its job folder, and the Report tab shows the folder and the command.
 

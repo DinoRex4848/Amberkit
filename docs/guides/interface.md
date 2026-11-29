@@ -73,6 +73,8 @@ In **Episodes**, each file has two boxes:
 
 Three buttons above the list fill them for every file in the layout: **Names from titles** names each output after its file's title (handy when sources are called `JJK_S01E01.mkv` but titled "Jujutsu Kaisen - S01E01 - Ryomen Sukuna"), **Titles from names** sets each title to its output name, and **Reset** empties the boxes. Two files given the same output name are refused when you press Start. A file with its own output name is listed by that name in the queue.
 
+**Rename…** (in an Episodes header, or Shift+F2) renames the selected episodes, or all of them, with a pattern such as `Jujutsu Kaisen S02E##` (each run of `#` counts up: 01, 02 …) or a pasted list of names, showing the result in every box before it is applied. See [Renaming many episodes at once](tracks-and-names.md#renaming-many-episodes-at-once).
+
 **Link** (in an Episodes header) links names and titles for that layout: typing in either box fills both, and the name leaves out characters a file name cannot have. Turning it on copies each typed name into its title. It stays on for that layout of that folder while Amberkit is open.
 
 **Typing into many names at once.** Click a file name in the Episodes list to select it; Ctrl+click adds or removes one, Shift+click or click-and-drag down the names selects a run, and Ctrl+A selects them all; clicking empty space in the editor, or Esc, clears the selection. Then click into one of their name boxes (or press **F2**) or title boxes: every selected box in that column gets its own cursor, shown blinking, starting at the end. Each cursor acts on its own box, as in a file manager's multi-rename:

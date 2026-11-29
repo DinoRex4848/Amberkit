@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FakeCaret } from "./FakeCaret";
-import { ChevronDown, ChevronUp, CircleAlert, FolderOpen, GripVertical, Info, Link2, RotateCcw, Unlink2 } from "lucide-react";
+import { ChevronDown, ChevronUp, CircleAlert, FolderOpen, GripVertical, Info, Link2, ListOrdered, RotateCcw, Unlink2 } from "lucide-react";
 import { cleanName, mirrorEdit, stem } from "../lib/names";
+import { expand } from "../lib/rename";
 import { api } from "../lib/api";
 import { useNotify } from "../lib/notify";
 import type { Project, Recipe, Source, Track, TrackChoice } from "../lib/types";
@@ -77,6 +78,10 @@ export function TracksEditor({
   const [linked, setLinked] = useState(() => new Set(linkedLayouts.get(linkKey)));
   useEffect(() => setLinked(new Set(linkedLayouts.get(linkKey))), [linkKey]);
   const [selected, setSelected] = useState<{ ids: string[]; anchor: string }>({ ids: [], anchor: "" });
+  // Renaming several episodes with a pattern (or a pasted list), for one layout at a time; the boxes show
+  // what each file would get until it is applied.
+  const [rename, setRename] = useState<RenameState | null>(null);
+  const lastRename = useRef<Omit<RenameState, "layout">>({ field: "name", mode: "pattern", pattern: "", list: "", start: 1 });
   // Typing into several selected episodes at once: the column, the box with focus, and a cursor position in
   // each box. Every box keeps its own cursor, clamped to its own text, as in a file manager's multi-rename.
   // ``tick`` counts cursor changes: the drawn cursors restart their blink together on each one.
@@ -205,8 +210,11 @@ export function TracksEditor({
 
   /** What a box shows: while several are being typed in, the name each would get; otherwise what was typed
    *  (an empty box shows the source's name greyed out). */
-  const shownText = (f: Source, field: "name" | "title") =>
-    cursor?.field === field && multi(f.id) ? textOf(f, field) : field === "name" ? (f.outName ?? "") : (f.outTitle ?? "");
+  const shownText = (f: Source, field: "name" | "title") => {
+    const planned = renamed.get(f.id);
+    if (planned !== undefined && (rename?.field === field || linked.has(rename?.layout ?? ""))) return field === "name" ? cleanName(planned) : planned;
+    return cursor?.field === field && multi(f.id) ? textOf(f, field) : field === "name" ? (f.outName ?? "") : (f.outTitle ?? "");
+  };
 
   /** An input method finished a word in the box with focus: put the same word in at every other cursor. */
   const compositionEnd = (e: React.CompositionEvent<HTMLInputElement>, files: Source[], src: Source, field: "name" | "title", isLinked: boolean) => {
@@ -332,6 +340,33 @@ export function TracksEditor({
     .filter((l) => l.files.length > 0);
   const hidden = layouts.length - shown.length;
 
+  // What the rename bar would give each file of its layout: the selected ones, or else all those shown.
+  const renameTargets = (layoutFiles: Source[]) => {
+    const chosen = layoutFiles.filter((f) => selected.ids.includes(f.id));
+    return chosen.length ? chosen : layoutFiles;
+  };
+  const renamed = new Map<string, string>();
+  const renameLayout = rename ? shown.find((l) => l.id === rename.layout) : undefined;
+  if (rename && renameLayout) {
+    const lines = rename.list.split(/\r?\n/).map((l) => l.trim());
+    renameTargets(renameLayout.files).forEach((f, i) => {
+      const text = rename.mode === "pattern" ? (rename.pattern ? expand(rename.pattern, { name: f.name, title: f.title ?? "" }, i, rename.start) : undefined) : lines[i] || undefined;
+      if (text !== undefined) renamed.set(f.id, text);
+    });
+  }
+  const applyRename = () => {
+    if (!rename) return;
+    const isLinked = linked.has(rename.layout);
+    const plan = new Map(renamed);
+    onNames([...plan.keys()], (f) => {
+      const text = plan.get(f.id) ?? "";
+      if (rename.field === "name") return isLinked ? { outName: cleanName(text), outTitle: text } : { outName: cleanName(text) };
+      return isLinked ? { outTitle: text, outName: cleanName(text) } : { outTitle: text };
+    });
+    lastRename.current = { field: rename.field, mode: rename.mode, pattern: rename.pattern, list: rename.list, start: rename.start };
+    setRename(null);
+  };
+
   const describe = (tracks: Track[]) => {
     const audio = tracks.filter((t) => t.kind === "Audio").length;
     const subs = tracks.filter((t) => t.kind === "Subtitles").length;
@@ -401,7 +436,10 @@ export function TracksEditor({
                 className="surface episodes-box"
                 onKeyDown={(e) => {
                   if (e.key === "Escape" && !(e.target instanceof HTMLInputElement)) setSelected({ ids: [], anchor: "" });
-                  if (e.key === "F2") {
+                  if (e.key === "F2" && e.shiftKey) {
+                    e.preventDefault();
+                    setRename({ layout: layout.id, ...lastRename.current });
+                  } else if (e.key === "F2") {
                     // Into the first selected episode's name box; with several selected, typing goes into all.
                     e.preventDefault();
                     const first = layout.files.find((f) => selected.ids.includes(f.id)) ?? layout.files[0];
@@ -415,6 +453,14 @@ export function TracksEditor({
                 <div className="surface-head row">
                   <Eyebrow small>EPISODES</Eyebrow>
                   <span className="grow" />
+                  <button
+                    className={rename?.layout === layout.id ? "btn small on" : "btn small"}
+                    aria-pressed={rename?.layout === layout.id}
+                    title="Rename the selected episodes (or all of them) with a pattern such as Show S01E## or a pasted list (Shift+F2)"
+                    onClick={() => setRename(rename?.layout === layout.id ? null : { layout: layout.id, ...lastRename.current })}
+                  >
+                    <ListOrdered size={13} /> Rename…
+                  </button>
                   <button
                     className={linked.has(layout.id) ? "btn small on" : "btn small"}
                     aria-pressed={linked.has(layout.id)}
@@ -446,6 +492,18 @@ export function TracksEditor({
                     Reset
                   </button>
                 </div>
+                {rename?.layout === layout.id && (
+                  <RenameBar
+                    state={rename}
+                    count={renameTargets(layout.files).length}
+                    selectedCount={layout.files.filter((f) => selected.ids.includes(f.id)).length}
+                    linked={linked.has(layout.id)}
+                    same={renamed.size > 1 && new Set([...renamed.values()].map((t) => cleanName(t).toLowerCase())).size < renamed.size}
+                    onChange={(patch) => setRename({ ...rename, ...patch })}
+                    onApply={applyRename}
+                    onCancel={() => setRename(null)}
+                  />
+                )}
                 <div className="table-scroll">
                 <table className="table episodes-table">
                   <thead>
@@ -486,7 +544,7 @@ export function TracksEditor({
                                 ref={(el) => {
                                   boxes.current[`name:${src.id}`] = el;
                                 }}
-                                className={mirroring === "name" && multi(src.id) ? "input cell-input mirroring" : "input cell-input"}
+                                className={["input cell-input", mirroring === "name" && multi(src.id) ? "mirroring" : "", renamed.has(src.id) && (rename?.field === "name" || linked.has(layout.id)) ? "previewing" : ""].join(" ").trim()}
                                 data-name-for={src.id}
                                 value={shownText(src, "name")}
                                 placeholder={stem(src.name)}
@@ -514,7 +572,7 @@ export function TracksEditor({
                               ref={(el) => {
                                 boxes.current[`title:${src.id}`] = el;
                               }}
-                              className={mirroring === "title" && multi(src.id) ? "input cell-input wide mirroring" : "input cell-input wide"}
+                              className={["input cell-input wide", mirroring === "title" && multi(src.id) ? "mirroring" : "", renamed.has(src.id) && (rename?.field === "title" || linked.has(layout.id)) ? "previewing" : ""].join(" ").trim()}
                               value={shownText(src, "title")}
                               placeholder={src.title || "No title"}
                               aria-label={`Title for ${src.name}`}
@@ -543,6 +601,140 @@ export function TracksEditor({
           </section>
         ))}
       </div>
+    </div>
+  );
+}
+
+interface RenameState {
+  layout: string;
+  /** Which boxes it fills (with names and titles linked, both). */
+  field: "name" | "title";
+  /** A pattern (Show S01E##), or a pasted list with one line per episode. */
+  mode: "pattern" | "list";
+  pattern: string;
+  list: string;
+  /** The first number a run of # gives. */
+  start: number;
+}
+
+/** The rename bar above an episode list. The boxes below show what each file would get. */
+function RenameBar({
+  state,
+  count,
+  selectedCount,
+  linked,
+  same,
+  onChange,
+  onApply,
+  onCancel,
+}: {
+  state: RenameState;
+  count: number;
+  selectedCount: number;
+  linked: boolean;
+  /** Two files would get the same name. */
+  same: boolean;
+  onChange: (patch: Partial<RenameState>) => void;
+  onApply: () => void;
+  onCancel: () => void;
+}) {
+  const keys = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onCancel();
+    } else if (e.key === "Enter" && (state.mode === "pattern" || e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      onApply();
+    }
+  };
+  const lines = state.list.split(/\r?\n/).filter((l) => l.trim()).length;
+  const what = linked ? "names and titles" : state.field === "name" ? "names" : "titles";
+  return (
+    <div className="rename-bar" onKeyDown={keys}>
+      <div className="row rename-row">
+        <Segmented<"pattern" | "list">
+          value={state.mode}
+          onChange={(mode) => onChange({ mode })}
+          options={[
+            { value: "pattern", label: "Pattern" },
+            { value: "list", label: "List" },
+          ]}
+        />
+        {!linked && (
+          <Segmented<"name" | "title">
+            value={state.field}
+            onChange={(field) => onChange({ field })}
+            options={[
+              { value: "name", label: "Names" },
+              { value: "title", label: "Titles" },
+            ]}
+          />
+        )}
+        {state.mode === "pattern" && (
+          <>
+            <input
+              className="input grow"
+              autoFocus
+              value={state.pattern}
+              placeholder="Jujutsu Kaisen S02E##"
+              aria-label="Rename pattern"
+              spellCheck={false}
+              onChange={(e) => onChange({ pattern: e.target.value })}
+            />
+            <label className="row rename-start" title="The number the first episode gets from a run of #">
+              Start at
+              <input
+                className="input"
+                type="number"
+                min={0}
+                value={state.start}
+                aria-label="Start at"
+                onChange={(e) => onChange({ start: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
+              />
+            </label>
+          </>
+        )}
+        <span className="grow" />
+        <button className="btn small primary" onClick={onApply} disabled={state.mode === "pattern" ? !state.pattern : !lines}>
+          Rename {count} {what}
+        </button>
+        <button className="btn small" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+      {state.mode === "list" && (
+        <textarea
+          className="input rename-list"
+          autoFocus
+          rows={Math.min(10, Math.max(3, count))}
+          value={state.list}
+          placeholder={"One per line, in list order:\nRyomen Sukuna\nFor Myself\nGirl of Steel"}
+          aria-label="Names, one per line"
+          spellCheck={false}
+          onChange={(e) => onChange({ list: e.target.value })}
+        />
+      )}
+      <p className="muted small rename-help">
+        {selectedCount ? `The ${count} selected episode${count === 1 ? "" : "s"}` : `All ${count} episode${count === 1 ? "" : "s"} (select some to rename only those)`},{" "}
+        in list order.{" "}
+        {state.mode === "pattern" ? (
+          <>
+            <code>##</code> counts up from the start number, padded to its length (01, 02…); <code>{"{name}"}</code> and <code>{"{title}"}</code> are the source's;{" "}
+            <code>{"{season}"}</code> and <code>{"{episode}"}</code> are the numbers in its file name; <code>\#</code> is a plain #. Enter renames, Esc cancels.
+          </>
+        ) : (
+          <>
+            Line 1 goes to the first episode, line 2 to the second, and so on{lines && lines !== count ? ` (${lines} line${lines === 1 ? "" : "s"} for ${count} episodes: the rest keep theirs)` : ""}. Ctrl+Enter renames.
+          </>
+        )}
+      </p>
+      {same && (state.field === "name" || linked) && (
+        <div className="msg msg-warn">
+          <CircleAlert size={14} />
+          <span>Some files would get the same name. Add ## or a placeholder, or Start would refuse them.</span>
+        </div>
+      )}
     </div>
   );
 }

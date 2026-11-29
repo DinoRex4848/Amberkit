@@ -32,4 +32,33 @@ Each file's arrangement is kept in the project file (see [Projects](../how-it-wo
 
 ## Episode names
 
-See [The window: Tracks & names](interface.md#tracks--names) for the output name and title boxes, typing into several at once, and linking names and titles.
+Each file has an **output name** (the finished file's name, without `.mkv`) and a **title** (stored inside the file, shown by players). An empty box keeps the source's. See [The window: Tracks & names](interface.md#tracks--names) for typing into several boxes at once and linking names and titles.
+
+### Renaming many episodes at once
+
+**Rename…** in an Episodes header (or Shift+F2 in the list) opens the rename bar. It renames the selected episodes, or all of them when none is selected, in list order. While it is open, the boxes show in amber what each file would get; nothing changes until you press Enter (or the **Rename** button). Esc closes it. Ctrl+Z undoes a rename like any other edit.
+
+**Names** or **Titles** chooses which boxes it fills. With names and titles linked, it fills both.
+
+**Pattern** gives every file a name built from a pattern:
+
+| In the pattern | Becomes |
+| --- | --- |
+| `#`, `##`, `###` … | A number counting up from **Start at**, one per episode, padded with zeros to the run's length: `##` gives 01, 02 … 10, 11; `###` gives 001. |
+| `{name}` | The source's file name, without its extension. |
+| `{title}` | The source's title. |
+| `{season}`, `{episode}` | The season and episode numbers in the source's file name (`S01E05`, `1x05`, `E05`, ` - 05`), padded to two digits. `{episode:3}` pads to three. Empty when the name has none. |
+| `\#` | A plain `#`. |
+
+Anything else is kept as typed. Some examples, for three selected files:
+
+| Pattern | Start at | Gives |
+| --- | --- | --- |
+| `Jujutsu Kaisen S02E##` | 1 | Jujutsu Kaisen S02E01, S02E02, S02E03 |
+| `Jujutsu Kaisen S02E##` | 25 | Jujutsu Kaisen S02E25, S02E26, S02E27 |
+| `Show S{season}E{episode}` | | the numbers already in each file's name |
+| `{name} (Remastered)` | | each source name with " (Remastered)" added |
+
+**List** takes a pasted list instead, one line per episode: the first line goes to the first episode, and so on. Handy for a list of episode titles copied from a website. Lines left over are ignored, and episodes with no line keep theirs.
+
+Names are made safe for file names (characters Windows does not allow are left out). If two files would get the same name, the bar says so; Start refuses outputs that would overwrite each other.
