@@ -12,7 +12,7 @@ import { api, ApiError, type StartBatch } from "./lib/api";
 import { applyAppearance } from "./lib/appearance";
 import { useNotify } from "./lib/notify";
 import { ProgressProvider } from "./lib/progress";
-import { findShortcut, isControl, isTyping } from "./lib/shortcuts";
+import { findShortcut, isControl, isTextEntry, isTyping } from "./lib/shortcuts";
 import { isChanged, savedOf } from "./lib/recipes";
 import { namesOf } from "./lib/names";
 import type { Bootstrap, FilterEntry, FilterUpdate, Layer, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus, StartCheck, Theme, Values } from "./lib/types";
@@ -960,7 +960,7 @@ export function App() {
       if (!modified && (isTyping(e.target) || (isControl(e.target) && CONTROL_KEYS.has(e.key)))) return;
       if (settingsOpen && sc.id !== "settings") return;
       // In a text box, Ctrl+Z and Ctrl+Shift+Z undo typing, as they always do.
-      if ((sc.id === "undo" || sc.id === "redo") && isTyping(e.target)) return;
+      if ((sc.id === "undo" || sc.id === "redo") && isTextEntry(e.target)) return;
       e.preventDefault();
       if (sc.id === "settings") setSettingsOpen((o) => !o);
       else if (sc.id === "section_work") setSection("work");

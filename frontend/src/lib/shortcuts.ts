@@ -38,6 +38,16 @@ export function isTyping(target: EventTarget | null): boolean {
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 
+/** Not typing text: a slider, switch, checkbox or the like has no undo of its own. */
+const NO_TEXT = new Set(["range", "checkbox", "radio", "button", "submit", "reset", "color", "file", "image"]);
+
+/** A box with text in it, where Ctrl+Z and Ctrl+Shift+Z undo the typing. A slider is not one. */
+export function isTextEntry(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target instanceof HTMLInputElement) return !NO_TEXT.has(target.type);
+  return target.isContentEditable || target.tagName === "TEXTAREA";
+}
+
 /** A focused control that handles plain keys itself (Space, arrows). Source rows are not. */
 export function isControl(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
