@@ -6,9 +6,11 @@ import type { LogLine, QueueItem } from "./types";
 export interface Progress {
   jobs: Record<string, { progress: number; detail: string }>;
   sources: Record<string, number>;
+  /** Background indexing by source id: 0–99 while it runs, 100 when ready, -1 when it could not be done. */
+  index: Record<string, number>;
 }
 
-const EMPTY: Progress = { jobs: {}, sources: {} };
+const EMPTY: Progress = { jobs: {}, sources: {}, index: {} };
 const ProgressContext = createContext<Progress>(EMPTY);
 
 /**
@@ -44,9 +46,12 @@ export function ProgressProvider({
       (e) => {
         if (e.type === "progress") {
           setProgress((p) => ({
+            ...p,
             jobs: { ...p.jobs, [e.job]: { progress: e.progress, detail: e.detail } },
             sources: e.source ? { ...p.sources, [e.source]: e.progress } : p.sources,
           }));
+        } else if (e.type === "index") {
+          setProgress((p) => ({ ...p, index: { ...p.index, [e.source]: e.percent } }));
         } else if (e.type === "queue") {
           handlers.current.onQueue(e.queue, Boolean(e.paused));
         } else if (e.type === "log") {

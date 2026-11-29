@@ -2,7 +2,7 @@
 
 Amberkit's window has two sections along the top: **Work**, where jobs are set up and run, and **Library**, which holds recipes, VS filters, encoder profiles and models. Press **1** for Work and **2** for Library. Settings opens over the window with the gear button or **Ctrl+,**.
 
-Much of what is described here is still a placeholder in this early version. Controls whose feature has not arrived yet say "Not wired yet" when you use them.
+Some of what is described here is still being built. Controls whose feature has not arrived yet say "Not wired yet" when you use them.
 
 ## Work
 
@@ -84,6 +84,8 @@ Three buttons above the list fill them for every file in the layout: **Names fro
 - Clicking inside the box you are typing in moves every cursor to that place (or to the end of a shorter name).
 - Boxes that were empty show the name they would get, and are only changed when you type. Esc, or clicking elsewhere, ends it.
 
+**Switched off in the recipe.** When the Tracks & names part, or one of its cards (Audio & subtitles, Episode names), is switched off, what is set in this editor is not used: tracks are all kept, and outputs keep the source's names and titles. The editor says so at the top, and the check before Start warns when typed names or unticked tracks would be ignored.
+
 Unticked files are left out of the Episodes lists (the layout's heading says how many of its files are ticked), and a layout whose files are all unticked is hidden. Both come back in their place when a file is ticked again. **Names from titles**, **Titles from names** and **Reset** work on the files shown. Layouts keep their numbers either way, so Layout 3 is still Layout 3 when 1 and 2 are hidden.
 
 ### Encoding
@@ -95,9 +97,19 @@ Click the Encode card in the recipe to open its settings in the middle. At the t
 
 Turning Encode off in the recipe copies the video as it is, which is only possible when no video layers are on.
 
+### The preview
+
+The preview shows the selected file: its source, and the result of its group's recipe, as a job would make it. Moving a slider renders the frame again a moment after you let go. A file is indexed in the background after the folder opens (Sources shows **Indexing 45%**). The preview does not wait for it: until then frames are found by time, quick but now and then one frame off, and the note at the bottom of the picture says so. A model whose engine is not built yet is shown as a plain enlargement. See [The preview](../how-it-works/preview.md).
+
+**Preview Encode.** The switch under the Encode card shows each frame after the encoder too, with its bitrate and the file size that would make, so you can tell whether the quality setting is enough. It asks first, since it makes the preview slower to respond. See [Preview Encode](../how-it-works/preview.md#preview-encode).
+
+**Moving around.** Click or drag on the scrub bar below the picture. Left and Right step one frame, Shift+Left and Shift+Right one second. The bar above the picture shows the frame number, and the times beside the scrub bar the position and the length.
+
+**Trim.** **I** (or the **In** button) starts the output at the frame shown, **O** (or **Out**) ends it there; the kept part is shaded on the scrub bar. **Shift+X**, or the × beside the buttons, keeps the whole file again. Each file has its own trim, kept in the project file, and Ctrl+Z undoes it.
+
 ### Comparing before and after
 
-The buttons above the preview pick a compare mode:
+The buttons above the preview pick a compare mode (**C** switches between them):
 
 | Mode | Shows |
 | --- | --- |

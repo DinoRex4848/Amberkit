@@ -20,7 +20,7 @@ import textwrap
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from . import encode, filters, library
 from .models import Model
@@ -75,8 +75,18 @@ class Plan:
     size: tuple[int, int] | None = None
     #: What the output should hold: audio and subtitle counts, attachments, and whether it has chapters.
     keeps: dict[str, int] = field(default_factory=dict)
-    #: The video's length in seconds when a filter changes it (trims, or a new frame rate); else None.
+    #: The video's length in seconds when a filter or a trim changes it; else None.
     duration: float | None = None
+    #: For the preview (VapourSynth route): the script's opening lines up to opening the source, the lines
+    #: of the layers, and how to show the result (``display_lines``).
+    script_head: list[str] = field(default_factory=list)
+    script_layers: list[str] = field(default_factory=list)
+    display_lines: list[str] = field(default_factory=list)
+    #: Models stood in for by a plain enlargement because their engine is not built (preview only).
+    stand_ins: list[str] = field(default_factory=list)
+    #: For Preview Encode: the line that turns the picture into what the encoder gets, the encoder's FFmpeg
+    #: arguments, and how to show its YUV as RGB. None when Encode is off.
+    encode_preview: dict | None = None
     problems: list[Problem] = field(default_factory=list)
 
     @property
@@ -177,6 +187,8 @@ VS_FORMATS = {"yuv420p": "YUV420P8", "yuvj420p": "YUV420P8", "nv12": "YUV420P8",
 def vs_format(pix_fmt: str) -> str:
     if pix_fmt in VS_FORMATS:
         return VS_FORMATS[pix_fmt]
+    if pix_fmt.startswith(("gbr", "rgb", "bgr")):  # packed or with alpha (bgr0, rgba, rgb48le …)
+        return "RGB48" if any(n in pix_fmt for n in ("48", "64", "16")) else "RGB24"
     return "YUV420P10" if "10" in pix_fmt else "YUV420P8"
 
 
@@ -194,7 +206,7 @@ def filter_lines(layer: dict, n: int, matrix: str = "709") -> list[str]:
     name = f"layer_{n}"
     code = str(layer.get("code") or "").strip("\n") or "pass"
     lines = [f"# VS filter: {one_line(layer.get('title', 'Filter'))}"
-             + (f" (version {layer['version']})" if layer.get("version") else "")]
+             + (f" (version {one_line(layer['version'])})" if layer.get("version") else "")]
     if layer.get("format") == "yuv16":
         lines.append(f"clip = to_16bit(clip, matrix={matrix!r})")
     lines += [f"def {name}(clip{', ' if args else ''}{args}):", textwrap.indent(code, "    "), "    return clip",
@@ -295,6 +307,24 @@ def _keep_hdr(source: Path, info: MediaInfo, recipe: dict, video_args: list[str]
                          hdr_params(info, style))
 
 
+def _encode_preview(video_args: list[str], depth: int, matrix: str, rng: str, rgb: bool) -> dict:
+    """What Preview Encode needs: the picture in the encoder's format, and the encoder's own arguments."""
+    fmt = {8: "YUV420P8", 12: "YUV420P12"}.get(depth, "YUV420P10")
+    left = f", matrix_s={matrix!r}" if rgb else ""
+    return {"to_encoder": f"clip = core.resize.Bicubic(clip, format=vs.{fmt}, range_s={rng!r}{left}, "
+                          "dither_type='error_diffusion')",
+            "video_args": list(video_args), "format": fmt, "matrix": matrix, "range": rng}
+
+
+def display_source_line(info: MediaInfo) -> str:
+    """The preview's script line that turns the source picture (``source``) into 8-bit RGB for the screen."""
+    if is_rgb(info):
+        return "source = core.resize.Bicubic(source, format=vs.RGB24)"
+    rng = "full" if info.color_range == "pc" else "limited"
+    return (f"source = core.resize.Bicubic(source, format=vs.RGB24, matrix_in_s={matrix_of(info)!r}, "
+            f"range_in_s={rng!r}, dither_type='error_diffusion')")
+
+
 def is_rgb(info: MediaInfo) -> bool:
     return info.color_space == "gbr" or info.pix_fmt.startswith(("gbr", "rgb", "bgr"))
 
@@ -318,7 +348,11 @@ def _colour_tags(info: MediaInfo, video_args: list[str], matrix: str = "") -> li
 INTERLEAVE_DELTA = "1000000"
 
 
-def _source_inputs(source: Path) -> list[str]:
+#: How much earlier than -ss FFmpeg seeks when a video has B-frames (3/23 of a second, in its source).
+SEEK_BACK = 3 / 23
+
+
+def _source_inputs(source: Path, seek: list[str] | None = None) -> list[str]:
     """The source opened twice more: once for audio, once for subtitles, fonts and chapters.
 
     Two things keep audio next to its video in the file, so seeking works:
@@ -332,8 +366,12 @@ def _source_inputs(source: Path) -> list[str]:
 
     This is what Dino Compile's compile step does, which is known to give files
     that seek correctly. ``+genpts`` regenerates audio timestamps the source lacks.
+
+    ``seek`` (``-ss``/``-to``) opens both at a trim's start and end, so audio, subtitles and chapters are
+    cut with the video.
     """
-    return ["-fflags", "+genpts", "-i", str(source), "-i", str(source)]
+    seek = seek or []
+    return ["-fflags", "+genpts", *seek, "-i", str(source), *seek, "-i", str(source)]
 
 
 def track_id(kind: str, n: int) -> str:
@@ -424,6 +462,9 @@ def plan_job(
     measure: Any = None,
     plugins: set[str] | None = None,
     index_dir: str = "",
+    trim: tuple[int, int] | list[int] | None = None,
+    preview: bool = False,
+    keyframe: Callable[[Path, int, float], float] | None = None,
 ) -> Plan:
     """Plan one job.
 
@@ -434,14 +475,25 @@ def plan_job(
     source's shape, for filters that change the size (``None`` in tests: such filters are an error).
     ``plugins`` are the VapourSynth plugins installed, to check each filter's ``requires``.
     ``index_dir`` is where BestSource keeps its frame index (otherwise a folder in the user's home).
+    ``trim`` is the first and last frame to keep (both kept); ``None`` keeps the whole file.
+    ``keyframe(path, stream, seconds)`` finds the last keyframe at or before a time, for a trim with the
+    video copied, which starts there (``None`` in tests: the trim start is taken as a keyframe).
+    ``preview`` plans for the preview: a model whose engine is not built is stood in by a plain
+    enlargement (named in ``plan.stand_ins``) instead of needing a build.
     """
     # Tracks & names switched off (the part, or one of its cards): its choices are not used.
     tracks_part = recipe.get("tracks", {})
     items = {i.get("id"): i.get("enabled", True) for i in tracks_part.get("items", []) if isinstance(i, dict)}
     tracks_on = tracks_part.get("enabled", True)
+    # Choices made in a part that is off are not used, and the check before Start says so (rule 8).
+    ignored = []
     if not (tracks_on and items.get("t1", True)):
+        if drop:
+            ignored.append(("the tracks unticked there are kept", "Audio & subtitles"))
         drop = frozenset()
     if not (tracks_on and items.get("t2", True)):
+        if name or title is not None:
+            ignored.append(("the output names and titles typed there are not used", "Episode names"))
         name, title = "", None
     container = container_of(recipe)
     drop, container_warnings = container_drops(info, frozenset(drop), container,
@@ -450,6 +502,28 @@ def plan_job(
     plan = Plan(route=ROUTE_REMUX, output=output, partial=partial_of(output), frames=info.frames,
                 keeps=_keeps(info, drop))
     problems = plan.problems
+    for what, card in ignored:
+        where = "Tracks & names is off" if not tracks_on else f"The {card} card in Tracks & names is off"
+        problems.append(Problem("warn", f"{where}, so {what}. Turn it on in the recipe to use them."))
+    # A trim: the frames kept, and where they are in the file (every input is opened at the same place).
+    fps = info.fps or 24
+    first, last = 0, max(0, info.frames - 1)
+    seek: list[str] = []
+    end = 0.0
+    if trim is not None:
+        first, last = sorted((max(0, min(int(trim[0]), last)), max(0, min(int(trim[1]), last))))
+        if (first, last) == (0, max(0, info.frames - 1)):
+            trim = None
+    if trim is not None:
+        start = info.video_start + first / fps
+        end = float(info.video_start + (last + 1) / fps)
+        # Half a frame before the next one: timestamps are stored rounded (to milliseconds in Matroska),
+        # so the next frame can sit a hair before its exact time, and -to at that time would keep it.
+        seek = ["-ss", f"{float(start):.6f}", "-to", f"{end - 0.5 / float(fps):.6f}"]
+        plan.frames = last - first + 1
+        plan.duration = plan.frames / float(fps)
+        plan.keeps["chapters"] = -1  # a trim may leave out some or all chapters: not checked
+    kept = plan.frames
     problems += [Problem("warn", w) for w in container_warnings]
     if output.resolve() == source.resolve():
         problems.append(Problem("error", "The output would replace the source. Choose another output folder."))
@@ -473,6 +547,11 @@ def plan_job(
         # The file's title, which players show. After -map_metadata, so it replaces the source's.
         rest += ["-metadata", f"title={title}"]
     muxer = ["-f", "mp4", "-movflags", "+faststart"] if container == "mp4" else ["-f", "matroska"]
+    if seek and encode_on:
+        # The copied audio and subtitles start at the trim too, not at the keyframe before it as a copy
+        # otherwise would (the encoded picture starts on the exact frame). -t leaves out chapters after
+        # the end. (Not -frames:v: with it FFmpeg lets copied audio run seconds ahead of a slow encoder.)
+        rest += ["-copypriorss", "0", "-t", f"{float(plan.duration or 0):.6f}"]
     rest += ["-max_interleave_delta", INTERLEAVE_DELTA, *muxer, str(plan.partial)]
     tail = [*_colour_tags(info, video_args), *rest] if encode_on else rest
 
@@ -491,10 +570,41 @@ def plan_job(
 
     resizes = any(a.split(":")[0] in ("-vf", "-filter") for a in video_args)
     if not layers:
+        if encode_on:
+            rgb = is_rgb(info)
+            rng = "full" if info.color_range == "pc" and not rgb else "limited"
+            plan.encode_preview = _encode_preview(video_args, depth, matrix_of(info), rng, rgb)
         plan.size = None if resizes else (info.width, info.height)
         plan.route = ROUTE_FFMPEG if encode_on else ROUTE_REMUX
-        plan.ffmpeg = [*head, "-progress", "pipe:1", "-i", str(source), *_source_inputs(source),
-                       "-map", f"0:{info.video_index}", *_carry_streams(1, 2, info, drop, container), *video_args, *tail]
+        chapters: list[str] = []
+        carry = _carry_streams(1, 2, info, drop, container)
+        if seek and not encode_on:
+            # A copied video starts at the keyframe before the trim, and the audio and subtitles with it.
+            start = info.video_start + first / fps
+            key = start
+            if keyframe is not None:
+                try:
+                    key = min(start, keyframe(source, info.video_index, start))
+                except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+                    key = start
+            if info.b_frames:
+                # With B-frames FFmpeg seeks a little before -ss, which from a keyframe (or just after one)
+                # would land on the keyframe before it, a whole stretch earlier. Asking for a moment just
+                # after the keyframe plus that much lands on it.
+                seek[1] = f"{max(start, key + SEEK_BACK + 0.001):.6f}"
+            if first > 0 and key < start - 0.5 / float(fps):
+                problems.append(Problem("warn", f"{source.name}: copying the video can only cut at keyframes, so "
+                                                f"the output starts {start - key:.1f} seconds before the trim "
+                                                "start, at a keyframe. Turn Encode on to cut on the exact frame."))
+            plan.duration = end - key
+            # Chapters come from a source opened at no time but moved by the keyframe's, so they land where
+            # the picture is; -t leaves out those after the end.
+            if "-map_chapters" in carry and carry[carry.index("-map_chapters") + 1] != "-1":
+                carry[carry.index("-map_chapters") + 1] = "3"
+                chapters = ["-itsoffset", f"{-key:.6f}", "-i", str(source)]
+            tail = ["-t", f"{plan.duration:.6f}", *tail]
+        plan.ffmpeg = [*head, "-progress", "pipe:1", *seek, "-i", str(source), *_source_inputs(source, seek),
+                       *chapters, "-map", f"0:{info.video_index}", *carry, *video_args, *tail]
         return plan
 
     plan.route = ROUTE_VS
@@ -507,11 +617,13 @@ def plan_job(
         "",
         source_line(source, index_dir),
     ]
+    plan.script_head = list(lines)
+    if trim is not None:
+        lines += [f"clip = clip[{first}:{last + 1}]  # trim: frames {first} to {last}"]
     # The same script on a blank picture of the source's shape, with each model as a plain enlargement:
     # it tells the size after filters that change it, without opening the file or running a model.
-    fps = info.fps or 24
     mlines = [*lines[2:5], f"clip = core.std.BlankClip(format=vs.{vs_format(info.pix_fmt)}, width={info.width}, "
-              f"height={info.height}, length={max(1, info.frames)}, fpsnum={fps.numerator}, "
+              f"height={info.height}, length={max(1, kept)}, fpsnum={fps.numerator}, "
               f"fpsden={fps.denominator}, keep=True)"]
     matrix = matrix_of(info)
     rgb_source = is_rgb(info)
@@ -569,14 +681,19 @@ def plan_job(
             except Exception as exc:  # no GPU or no TensorRT: say so instead of failing the plan
                 problems.append(Problem("error", str(exc) if str(exc) else "TensorRT is not available."))
                 continue
-            if engine is None:
+            stand_in = False
+            if engine is None and preview:
+                stand_in = True
+                plan.stand_ins.append(f"{m.name} at {width}×{height}")
+                engine_text = ""
+            elif engine is None:
                 plan.engines.append(EngineNeed(m, width, height, effective))
                 engine_text = f"<engine for {m.name} at {width}×{height}, built before the job>"
             else:
                 engine_text = str(engine)
             n_model += 1
             rgb_fmt = "vs.RGBH" if effective == "fp16" else "vs.RGBS"
-            lines += ["", f"# Model: {m.name} ({m.scale}×)"]
+            lines += ["", f"# Model: {one_line(m.name)} ({m.scale}×)"]
             if in_yuv_float:
                 lines += ["before = clip", f"rgb = core.resize.Bicubic(clip, format={rgb_fmt}, matrix_in_s={matrix!r})"]
             else:
@@ -588,8 +705,15 @@ def plan_job(
                     lines += [f"before = core.resize.Bicubic(clip, format=vs.YUV444PS, range_in_s={rng!r})",
                               f"rgb = core.resize.Bicubic(clip, format={rgb_fmt}, matrix_in_s={matrix!r}, "
                               f"range_in_s={rng!r})"]
-            lines += [f"up = model(rgb, {engine_text!r})",
-                      f"clip = core.resize.Bicubic(up, format=vs.YUV444PS, matrix_s={matrix!r})"]
+            if stand_in:
+                # Preview only: no engine yet, so a plain enlargement shows the size and the layers after it.
+                lines += [f"up = core.resize.Bicubic(rgb, width=rgb.width * {m.scale}, height=rgb.height * {m.scale})"]
+            elif preview:
+                # One session: the preview renders one frame at a time, and each holds GPU memory.
+                lines += [f"up = model(rgb, {engine_text!r}, sessions=1)"]
+            else:
+                lines += [f"up = model(rgb, {engine_text!r})"]
+            lines += [f"clip = core.resize.Bicubic(up, format=vs.YUV444PS, matrix_s={matrix!r})"]
             mlines += [f"clip = core.resize.Point(clip, width=clip.width * {m.scale}, height=clip.height * {m.scale}, "
                        "format=vs.YUV444PS)"]
             before = "before"
@@ -649,12 +773,12 @@ def plan_job(
     if layers and not any(p.level == "error" for p in problems):
         if remeasure() and measured:
             fps_in = (fps.numerator, fps.denominator)
-            if int(measured["frames"]) != max(1, info.frames) or tuple(measured["fps"]) != fps_in:
+            if int(measured["frames"]) != max(1, kept) or tuple(measured["fps"]) != fps_in:
                 problems.append(Problem("warn", "A VS filter changes the number of frames or the frame rate, so "
                                                 "the copied audio and subtitles will not line up with the video."))
             plan.frames = int(measured["frames"])
             mfps = Fraction(int(measured["fps"][0]), int(measured["fps"][1] or 1)) if measured["fps"][0] else None
-            if mfps and (plan.frames != max(1, info.frames) or tuple(measured["fps"]) != fps_in):
+            if mfps and (plan.frames != max(1, kept) or tuple(measured["fps"]) != fps_in):
                 plan.duration = plan.frames / float(mfps)
     if info.field_order in INTERLACED and n_model and not deinterlaced:
         problems.append(Problem("warn", f"{source.name} is interlaced. Models expect whole frames, so combing "
@@ -670,13 +794,20 @@ def plan_job(
     out_fmt = {8: "vs.YUV420P8", 12: "vs.YUV420P12"}.get(depth, "vs.YUV420P10")
     # An RGB source that no model turned into YUV needs the matrix here.
     rgb_left = f", matrix_s={matrix!r}" if clip_rgb else ""
-    lines += ["", "# To the encoder", f"clip = core.resize.Bicubic(clip, format={out_fmt}, range_s={rng!r}{rgb_left}, "
-              "dither_type='error_diffusion')", "clip.set_output()", ""]
+    plan.script_layers = lines[len(plan.script_head) + (1 if trim is not None else 0):]
+    to_encoder = (f"clip = core.resize.Bicubic(clip, format={out_fmt}, range_s={rng!r}{rgb_left}, "
+                  "dither_type='error_diffusion')")
+    # The preview shows what the encoder gets, turned into RGB for the screen.
+    plan.display_lines = [to_encoder, f"clip = core.resize.Bicubic(clip, format=vs.RGB24, matrix_in_s={matrix!r}, "
+                                      f"range_in_s={rng!r}, dither_type='error_diffusion')"]
+    lines += ["", "# To the encoder", to_encoder, "clip.set_output()", ""]
+    plan.encode_preview = _encode_preview(video_args, depth, matrix, rng, clip_rgb)
     plan.size = None if resizes else (width, height)
     plan.script = "\n".join(lines)
     # The picture from VapourSynth starts at 0. Where the source's video starts after its audio, it is
     # moved by the same amount, so the copied audio stays in sync.
-    offset = ["-itsoffset", f"{info.video_start:.6f}"] if info.video_start > 0.0005 else []
+    # A trim opens the source at the first kept frame, so audio and video start together there.
+    offset = ["-itsoffset", f"{info.video_start:.6f}"] if info.video_start > 0.0005 and not seek else []
     # The pipe carries no pixel shape, so a source with non-square pixels (DVD, some TV) is given its
     # display shape again.
     aspect = []
@@ -689,7 +820,7 @@ def plan_job(
         problems.append(Problem("warn", f"{source.name} has non-square pixels (like a DVD). After a Crop or Resize "
                                         "layer the output has square pixels, so the picture looks squeezed unless "
                                         "Resize gives it its display shape."))
-    plan.ffmpeg = [*head, *offset, "-f", "yuv4mpegpipe", "-i", "-", *_source_inputs(source), "-map", "0:v:0",
+    plan.ffmpeg = [*head, *offset, "-f", "yuv4mpegpipe", "-i", "-", *_source_inputs(source, seek), "-map", "0:v:0",
                    *_carry_streams(1, 2, info, drop, container), *video_args, *aspect,
                    *_colour_tags(info, video_args, matrix), *rest]
     return plan

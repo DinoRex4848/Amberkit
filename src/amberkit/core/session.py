@@ -14,8 +14,10 @@ import hashlib
 import subprocess
 import sys
 
-from . import convert, engines, filters, models, paths, pipeline, profiles, project, recipes, tools
+from . import convert, engines, filters, models, paths, pipeline, probe, profiles, project, recipes, tools
 from .models import Model
+from .indexer import Indexer
+from .preview import FrameCache, PreviewBusy, PreviewError, PreviewWorker, script_key
 from .queue import Context, Queue, cleanup_jobs_dir
 from .settings import SettingsStore
 
@@ -69,11 +71,11 @@ def _given(names: dict, source_id: str) -> dict:
     """The output name and title set for one file, ignoring anything malformed."""
     given = names.get(source_id)
     if not isinstance(given, dict):
-        return {"name": "", "title": None, "drop": []}
+        return {"name": "", "title": None, "drop": [], "trim": None}
     title = given.get("title")
     drop = given.get("drop")
     return {"name": str(given.get("name") or ""), "title": title if isinstance(title, str) else None,
-            "drop": [str(d) for d in drop] if isinstance(drop, list) else []}
+            "drop": [str(d) for d in drop] if isinstance(drop, list) else [], "trim": project.trim_of(given.get("trim"))}
 
 
 class Session:
@@ -94,6 +96,21 @@ class Session:
         self.project = project.Project(name="", folder=None, groups=[project.first_group(self.new_recipe())])
         self.queue = Queue(self.context, emit)
         cleanup_jobs_dir(self.jobs_dir())
+        # Events go through the queue's sender, which the server may replace after this.
+        self.indexer = Indexer(lambda e: self.queue._emit(e), self.queue.running_video)
+        self.preview_worker = PreviewWorker()
+        # A model's engine needs a lot of GPU memory, and the preview worker keeps its own loaded: it is
+        # stopped when a job starts, and the preview shows models as plain enlargements until the job ends.
+        self.queue.before_gpu = self.preview_worker.stop
+        # A model is not loaded while a job has the GPU, even by a frame planned just before it started.
+        self.preview_worker.gate = lambda script: not ("= model(" in script and self.queue.running_gpu())
+        self._frames = FrameCache(int(self.settings().get("preview.cache_mb") or 1024) * 1024 * 1024)
+
+    def close(self) -> None:
+        """The app is closing: stop the queue (and its running job), the indexing and the preview."""
+        self.queue.stop()
+        self.indexer.stop()
+        self.preview_worker.stop()
 
     # ------------------------------------------------------------ settings and places
 
@@ -445,7 +462,14 @@ class Session:
         out = self.project.to_dict(self.recipe_list())
         out["groups"] = [{**g, "recipe": self._mark_scripts(g["recipe"])} for g in out["groups"]]
         out["filterUpdates"] = self.filter_updates()
+        for s in out["sources"]:
+            s["index"] = self.indexer.state.get(s["id"], -1)
         return out
+
+    def _index_project(self) -> None:
+        """Index the project's readable files in the background, in list order (see core/indexer.py)."""
+        self.indexer.set_files([(s.id, s.path, s.info.video_index) for s in self.project.sources
+                                if s.info is not None and not s.removed])
 
     # ------------------------------------------------------------ VS filters
 
@@ -548,6 +572,151 @@ class Session:
         partial.replace(target)
         return target
 
+    # ------------------------------------------------------------ preview
+
+    #: Frames decoded at a time for the preview of a file not indexed yet: a block of this many, with a few
+    #: more on each side for filters that look at neighbouring frames.
+    PREVIEW_BLOCK = 12
+    PREVIEW_MARGIN = 4
+
+    def preview_frame(self, source_id: str, frame: int, recipe: dict[str, Any],
+                      ticket: int | None = None, encode: bool = False, retry: bool = False) -> dict[str, Any] | None:
+        """One frame of a file as the preview shows it: the source, and the result of ``recipe`` (what the
+        encoder would get), as 8-bit RGB. None when a newer request overtook this one.
+
+        A file already indexed is opened as a job opens it, so the frame is exact. Until then FFmpeg decodes
+        a block of frames around it straight into the preview worker (a fraction of a second; ``approx``: found
+        by time, a frame can be one off), and the file is moved to the front of the indexing.
+
+        ``encode`` (Preview Encode) also encodes about a second around the frame with the recipe's encoder
+        settings and adds the decoded frame as "encoded", with the stretch's bitrate (``encodeStats``).
+        A newer request gives up on a Preview Encode still running, which then returns None."""
+        if not retry:
+            self.preview_worker.cancel_encode()
+        try:
+            src = self.project.find(source_id)
+        except KeyError:
+            raise SessionError("That file is no longer in the project.") from None
+        if src.info is None:
+            raise SessionError(src.problem or f"{src.path.name} could not be read.")
+        info = src.info
+        total = max(1, info.frames)
+        frame = max(0, min(int(frame), total - 1))
+        values = self.settings()
+        scale = {"half": 2, "quarter": 4}.get(str(values.get("preview.resolution")), 1)
+        exact = self.indexer.ready(source_id)
+        if not exact:
+            self.indexer.first(source_id)
+
+        # The script's opening: the real file, or a block decoded around the frame. Preview Encode needs
+        # about half a second on each side of the frame, so the encoder works as it does in a whole file.
+        fps = info.fps or 24
+        half = max(1, round(float(fps) / 2))
+        if exact:
+            opening, at = [pipeline.source_line(src.path, str(paths.index_dir()))], frame
+            stretch = (max(0, frame - half), min(total, frame + half + 1))
+        else:
+            if encode:
+                start, count = max(0, frame - half), 2 * half + 1
+            else:
+                start = max(0, (frame // self.PREVIEW_BLOCK) * self.PREVIEW_BLOCK - self.PREVIEW_MARGIN)
+                count = self.PREVIEW_BLOCK + 2 * self.PREVIEW_MARGIN
+            opening = [f"clip = ffmpeg_frames({str(self.tool('ffmpeg'))!r}, {str(src.path)!r}, "
+                       f"{float(info.video_start + start / fps):.6f}, {count}, "
+                       f"{info.video_index}, {info.width}, {info.height}, {pipeline.vs_format(info.pix_fmt)!r}, "
+                       f"{fps.numerator}, {fps.denominator})"]
+            at = frame - start
+            stretch = (0, count)
+
+        message, stand_ins, layers, display, enc = "", [], [], [], None
+        gpu_busy = self.queue.running_gpu()
+        try:
+            self._refuse_untrusted(recipe)
+            plan = pipeline.plan_job(src.path, info, recipe, values, ffmpeg=self.tool("ffmpeg"),
+                                     find_model=lambda m: models.find(self.models_folder(), m),
+                                     engine_path=(lambda *a: None) if gpu_busy else self.engine_path,
+                                     measure=self.measure, plugins=self.plugins(),
+                                     index_dir=str(paths.index_dir()), preview=True)
+            problems = [p.message for p in plan.errors if not p.message.startswith(("The output", "Its output"))]
+            if problems:
+                message = problems[0]
+            elif plan.route == pipeline.ROUTE_VS:
+                layers, display, stand_ins = plan.script_layers, plan.display_lines, plan.stand_ins
+            if encode and not problems:
+                enc = plan.encode_preview
+        except SessionError as exc:
+            message = str(exc)
+
+        def script(with_layers: bool) -> str:
+            lines = ["import vapoursynth as vs",
+                     "from amberkit.core.vs_layers import ffmpeg_frames, model, recover_detail, to_16bit",
+                     "core = vs.core", *opening, "source = clip"]
+            if with_layers and enc:
+                # What the encoder gets, kept before it is turned into RGB for the screen.
+                if not layers:
+                    lines.append("clip = source")
+                lines += [*layers, enc["to_encoder"], "encoder_input = clip"]
+                if layers:
+                    lines += [*display[1:], "result = clip"]
+            elif with_layers:
+                lines += [*layers, *display, "result = clip"]
+            lines.append(pipeline.display_source_line(info))
+            if not with_layers or not layers:
+                lines.append("result = source")  # no video layers: the picture is the source's
+            if scale > 1:
+                for name in ("source", "result"):
+                    lines.append(f"{name} = core.resize.Bicubic({name}, width=max(2, {name}.width // {scale}), "
+                                 f"height=max(2, {name}.height // {scale}))")
+            return "\n".join(lines) + "\n"
+
+        text = script(not message)
+        request = None
+        if enc:
+            request = {"start": stretch[0], "end": stretch[1], "target": at, "scale": scale,
+                       "matrix": enc["matrix"], "range": enc["range"],
+                       "cmd": [str(self.tool("ffmpeg")), "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+                               "-f", "yuv4mpegpipe", "-i", "-", *enc["video_args"], "-an", "-f", "matroska", "{out}"]}
+        try:
+            rendered = self._render(text, at, ticket, request)
+        except PreviewBusy:
+            # A job took the GPU after this frame was planned: plan it again, with stand-ins for models.
+            if gpu_busy or retry:
+                raise SessionError("The preview was stopped for a job. Try the frame again.") from None
+            return self.preview_frame(source_id, frame, recipe, ticket, encode, retry=True)
+        except PreviewError as exc:
+            if message or not layers:
+                raise SessionError(str(exc)) from None
+            message = str(ScriptError(str(exc), exc.line, text))
+            text = script(False)
+            try:
+                rendered = self._render(text, at, ticket)
+            except PreviewError as again:
+                raise SessionError(str(again)) from None
+        if rendered is None:
+            return None
+        stats = None
+        if rendered.get("encode"):
+            seconds = rendered["encode"]["frames"] / float(fps)
+            kbps = rendered["encode"]["bytes"] * 8 / 1000 / max(seconds, 1e-6)
+            stats = {"kbps": round(kbps), "estimate": round(kbps * 1000 / 8 * total / float(fps))}
+        return {"frames": rendered["frames"], "frame": frame, "total": total, "approx": not exact,
+                "encodeStats": stats,
+                "message": message, "standIns": stand_ins, "index": self.indexer.state.get(source_id, -1),
+                "scale": scale, "gpuBusy": gpu_busy and bool(stand_ins)}
+
+    def _render(self, script: str, frame: int, ticket: int | None, encode: dict | None = None) -> dict | None:
+        key = (script_key(script), frame, json.dumps(encode, sort_keys=True) if encode else "")
+        cached = self._frames.get(key)
+        if cached is not None:
+            return cached
+        # With Preview Encode, the result before encoding stands beside the encoded one; the source is not sent.
+        outputs = ["result"] if encode else ["source", "result"]
+        rendered = self.preview_worker.render(script, frame, outputs, 1, ticket, encode=encode)
+        if rendered is not None:
+            self._frames.limit = int(self.settings().get("preview.cache_mb") or 1024) * 1024 * 1024
+            self._frames.put(key, rendered)
+        return rendered
+
     # ------------------------------------------------------------ project
 
     def open_last(self) -> None:
@@ -585,6 +754,7 @@ class Session:
             self._flag_scripts(g["recipe"])
         self._last_id = max((int(s.id[1:]) for s in self.project.sources), default=start - 1)
         self._save_state(last_folder=str(folder))
+        self._index_project()
         n = len(self.project.sources)
         self.queue.log(f"Opened {folder.name}: {n} video{'s' if n != 1 else ''}"
                        f"{', with its saved recipe and choices' if state else ''}.")
@@ -616,6 +786,7 @@ class Session:
             src.out_name = str(choice.get("name") or "")
             src.out_title = choice.get("title") if isinstance(choice.get("title"), str) else None
             src.drop = [str(d) for d in choice.get("drop", []) if isinstance(d, str)]
+            src.trim = project.trim_of(choice.get("trim"))
         target = self._project_file()
         if target is None:
             return {"saved": "", "message": "" if self.project.folder is None else "Project files are off."}
@@ -636,6 +807,8 @@ class Session:
         removed = [s for s in self.project.sources if s.id in ids and not s.removed]
         for s in removed:
             s.removed = True
+        if removed:
+            self._index_project()
         target = self._project_file()
         if removed and target is not None and not self._save_blocked:
             try:
@@ -655,6 +828,7 @@ class Session:
         self._last_id = max([self._last_id, *(int(s.id[1:]) for s in self.project.sources)])
         added = len(self.project.sources) - before
         self.queue.log(f"Added {added} file{'s' if added != 1 else ''}.")
+        self._index_project()
         return self.project_dict()
 
     # ------------------------------------------------------------ jobs
@@ -688,8 +862,11 @@ class Session:
                 plan = pipeline.plan_job(src.path, src.info, batch["recipe"], ctx.settings, ffmpeg=ctx.ffmpeg,
                                          find_model=ctx.find_model, engine_path=self.engine_path,
                                          name=given["name"], title=given["title"], drop=given["drop"],
+                                         trim=given["trim"],
                                          measure=self.measure, plugins=self.plugins(),
-                                         index_dir=str(paths.index_dir()))
+                                         index_dir=str(paths.index_dir()),
+                                         keyframe=lambda path, stream, at: probe.keyframe_before(
+                                             path, ctx.ffprobe, stream, at))
                 out.append((src, plan, batch["recipe"], given))
         # Two files must never write the same output, in one group or across groups, and no output may land on
         # a source: one in the project (ep1 named "ep2" beside ep2.mkv) or one a queued job still reads.
@@ -753,7 +930,7 @@ class Session:
         src = next((s for s in self.project.sources if s.path == job.path and not s.removed), None)
         if src is None:
             raise SessionError(f"{job.path.name} is not in the open project any more. Open its folder again.")
-        names = {src.id: {"name": job.out_name, "title": job.out_title, "drop": job.drop}}
+        names = {src.id: {"name": job.out_name, "title": job.out_title, "drop": job.drop, "trim": job.trim}}
         # It was asked for by name, so an output it wrote last time is replaced.
         return self.start(batches=[{"sources": [src.id], "recipe": job.recipe, "names": names}],
                           existing="overwrite" if job.state == "done" else job.existing)
@@ -807,7 +984,7 @@ class Session:
                 continue
             depends = [self.queue.add_engine(need) for need in plan.engines]
             self.queue.add_video(src.id, src.path, src.info, recipe, plan.route, depends, existing,
-                                 out_name=given["name"], out_title=given["title"],
+                                 out_name=given["name"], out_title=given["title"], trim=given["trim"],
                                  target=plan.output, drop=given["drop"])
             queued += 1
         self.queue.changed()

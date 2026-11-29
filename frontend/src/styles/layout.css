@@ -896,6 +896,11 @@
 .episodes-box .name-cell {
   min-width: 260px;
 }
+/* The name box fills its column, as the title box does; ".mkv" stays at its end. */
+.name-cell .caret-host {
+  flex: 1;
+  min-width: 0;
+}
 
 /* A labelled box in a small dialog. */
 .field {

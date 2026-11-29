@@ -46,9 +46,11 @@ So far:
 | `engines.py` | Builds TensorRT engines from ONNX (fixing the size, converting to FP16 with fp32 islands), checks them on a test picture, and keeps them in a cache named by model checksum, size, precision, GPU and TensorRT version. |
 | `convert.py` | Converts `.pth` / `.safetensors` weights to an ONNX model package: rebuilds the network with an adapter (`src/amberkit/adapters`) or spandrel, exports it, checks it against PyTorch with ONNX Runtime. |
 | `trt_runtime.py` | Runs an engine on pictures with TensorRT's Python API and the CUDA bindings: one execution context, stream and pinned buffers per session. |
-| `vs_layers.py` | The video layers as VapourSynth functions (`model`, `recover_detail`), imported by job scripts. |
+| `vs_layers.py` | The video layers as VapourSynth functions (`model`, `recover_detail`, `to_16bit`), imported by job scripts; and `ffmpeg_frames`, which the preview uses to decode frames of a file not indexed yet. |
 | `pipeline.py` | Plans a job without running anything: the route, the VapourSynth script, the FFmpeg command, engines needed, and problems to warn about. Pure data, so it is tested without a GPU. |
 | `worker.py` | `python -m amberkit.core.worker job.json`: runs one engine build, conversion or job in its own process and reports progress as JSON lines. Also answers questions that need VapourSynth (`runtime`, `measure`, `test`), so VapourSynth and its plugins are never loaded into the app itself: their native libraries (OpenCL, LLVM) can clash with the window's. |
+| `preview.py` | The preview worker (one process, started on first use, kept running; requests on its stdin, answers on its stdout, pictures as raw RGB files) and the cache of rendered frames. `Session.preview_frame` builds the script from the job's plan (`plan_job(preview=True)`: models without an engine are stood in for). |
+| `indexer.py` | Indexes the open project's files with BestSource in the background, one worker at a time, at the lowest priority, waiting while a job runs; finds an index already made (`index_file`). |
 | `queue.py` | The queue: one job at a time, engine builds ahead of the jobs that need them, re-planning each job just before it runs, verifying outputs and renaming them into place, cancelling. |
 | `library.py` | A folder pair of TOML data files, the built-in ones and the user's: listing, reading, saving and deleting. Recipes, encoder profiles and VS filters use it. |
 | `filters.py` | VS filter files: the built-in filters and the user's own; turning a filter into a recipe layer (a copy), saving a layer as a filter with versions, and checking a script's syntax. |
@@ -106,10 +108,11 @@ A FastAPI app (`app.py`), run by Uvicorn in a background thread (`runner.py`).
 | `GET /api/filters`, `POST /api/filters/save`, `/delete`, `/import`, `/test` | VS filters; `/test` runs one on the selected file |
 | `POST /api/queue/update-filter` | Give waiting jobs a filter's new version |
 | `POST /api/queue/preview` | The script and commands a job would run for one file, without queueing it |
+| `POST /api/preview/frame` | A preview frame: `{"source", "frame", "recipe", "encode"}` (`encode`: Preview Encode, which adds an `encoded` picture and the bitrate). The answer is the pictures as raw RGB bytes, one after another, described by the `X-Amberkit-Preview` header (JSON: sizes, offsets, whether it is exact, stand-ins, a layer's problem). 204 when a newer request overtook it. |
 | `POST /api/library/rename` | Rename the user's own recipe, VS filter, encoder profile or model (`kind`, `id`, `name`, `description`) |
 | `GET /api/queue/{job}` | A job's script, commands, output and log (rule 2) |
 | `POST /api/shell/pick-files`, `/show-file` | Native file picker; open the folder of a finished output (window only) |
-| `WS /ws` | Events from the core: `queue` (the whole queue when it changes), `progress` (a running job's percent, speed and time left), `log` (a new log line). |
+| `WS /ws` | Events from the core: `queue` (the whole queue when it changes), `progress` (a running job's percent, speed and time left), `log` (a new log line), `index` (background indexing of a file: percent, 100 when ready). |
 
 ### Window: `src/amberkit/shell`
 

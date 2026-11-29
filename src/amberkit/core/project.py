@@ -65,6 +65,19 @@ class SourceFile:
     drop: list[str] = field(default_factory=list)
     #: Removed from the project by the user: kept out until added again.
     removed: bool = False
+    #: The first and last frame to keep (both kept), set in the preview; None keeps the whole file.
+    trim: list[int] | None = None
+
+
+def trim_of(value: Any) -> list[int] | None:
+    """A trim from a file or the window: two whole frame numbers, first not after last; else None."""
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        return None
+    try:
+        first, last = int(value[0]), int(value[1])
+    except (TypeError, ValueError):
+        return None
+    return [first, last] if 0 <= first <= last else None
 
 
 def first_group(recipe: dict[str, Any]) -> dict[str, Any]:
@@ -121,6 +134,10 @@ class Project:
                 "size": [info.width, info.height] if info else [0, 0],
                 "title": info.title if info else "",
                 "path": str(s.path),
+                # For the preview: length in frames, frame rate, and the trim.
+                "frames": info.frames if info else 0,
+                "fps": [info.fps.numerator, info.fps.denominator] if info and info.fps else [24, 1],
+                **({"trim": s.trim} if s.trim else {}),
                 **({"outName": s.out_name} if s.out_name else {}),
                 **({"outTitle": s.out_title} if s.out_title else {}),
             })
@@ -137,9 +154,7 @@ class Project:
             "layouts": layout_list,
             "queue": [],
             "log": [],
-            "preview": {"source": shown[0].id if shown else "", "frame": 0, "position": "0:00",
-                        "duration": first.duration_text if first else "0:00", "source_size": size,
-                        "result_size": [size[0] * 2, size[1] * 2], "trim": [0, 1], "playhead": 0},
+            "preview": {"source": shown[0].id if shown else "", "source_size": size},
             "engine": {"state": "idle", "text": ""},
         }
 
@@ -236,6 +251,7 @@ def apply_state(project: Project, state: dict[str, Any], normalize: Any) -> None
         src.out_title = saved.get("title") if isinstance(saved.get("title"), str) else None
         src.drop = [str(d) for d in saved.get("drop", []) if isinstance(d, str)]
         src.removed = bool(saved.get("removed", False))
+        src.trim = trim_of(saved.get("trim"))
 
 
 def _relative_output(recipe: dict[str, Any], folder: Path | None) -> dict[str, Any]:
@@ -271,7 +287,8 @@ def state_of(project: Project, compact: Any) -> dict[str, Any]:
                    for g in project.groups],
         "files": {s.path.name: {"group": s.group, "ticked": s.ticked is not False, "name": s.out_name,
                                 **({"title": s.out_title} if s.out_title is not None else {}), "drop": s.drop,
-                                **({"removed": True} if s.removed else {})}
+                                **({"removed": True} if s.removed else {}),
+                                **({"trim": s.trim} if s.trim else {})}
                   for s in project.sources},
     }
 

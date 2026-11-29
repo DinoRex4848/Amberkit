@@ -244,6 +244,41 @@ export interface Source {
   outTitle?: string;
   /** Full path on disk. */
   path?: string;
+  /** Length in frames and frame rate (numerator, denominator), for the preview. */
+  frames?: number;
+  fps?: [number, number];
+  /** First and last frame kept (both kept), set in the preview; absent keeps the whole file. */
+  trim?: [number, number];
+  /** How far background indexing has got: 0–99 while waiting or indexing, 100 ready, -1 not indexed. */
+  index?: number;
+}
+
+/** One picture of a preview frame: plain RGB, three bytes a pixel. */
+export interface PreviewPicture {
+  name: "source" | "result" | "encoded";
+  width: number;
+  height: number;
+  data: Uint8Array;
+}
+
+/** A preview frame as the core sends it. */
+export interface PreviewFrame {
+  frame: number;
+  total: number;
+  /** Cut out with FFmpeg because the file is not indexed yet: can be a frame or two off. */
+  approx: boolean;
+  /** Why the result could not be shown (a layer's problem); the source is shown alone. */
+  message: string;
+  /** Models shown with a plain enlargement because their engine is not built. */
+  standIns: string[];
+  index: number;
+  /** Pictures are this many times smaller than the real frames (Settings > Preview > Preview resolution). */
+  scale: number;
+  /** A job is using the GPU, so models are shown as plain enlargements until it ends. */
+  gpuBusy?: boolean;
+  /** Preview Encode: the encoded stretch's bitrate (kb/s) and a whole file's size at that rate (bytes). */
+  encodeStats?: { kbps: number; estimate: number } | null;
+  pictures: PreviewPicture[];
 }
 
 export interface Track {
@@ -335,14 +370,8 @@ export interface Project {
   log: LogLine[];
   preview: {
     source: string;
-    frame: number;
-    position: string;
-    duration: string;
-    /** Width and height in pixels. */
+    /** Width and height in pixels of the first file. */
     source_size: [number, number];
-    result_size: [number, number];
-    trim: [number, number];
-    playhead: number;
   };
   engine: { state: string; text: string };
 }

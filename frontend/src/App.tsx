@@ -28,7 +28,14 @@ function projectState(p: Project) {
     files: Object.fromEntries(
       p.sources.map((s) => [
         s.id,
-        { group: s.group, ticked: s.ticked, name: s.outName?.trim() ?? "", ...(s.outTitle?.trim() ? { title: s.outTitle.trim() } : {}), drop: drops.get(s.layout) ?? [] },
+        {
+          group: s.group,
+          ticked: s.ticked,
+          name: s.outName?.trim() ?? "",
+          ...(s.outTitle?.trim() ? { title: s.outTitle.trim() } : {}),
+          drop: drops.get(s.layout) ?? [],
+          ...(s.trim ? { trim: s.trim } : {}),
+        },
       ]),
     ),
   };
@@ -68,25 +75,28 @@ const WIRED_SHORTCUTS = new Set(["section_work", "section_library", "settings", 
 
 /** Keys a focused button, switch or slider uses itself; other plain keys still reach shortcuts. */
 const CONTROL_KEYS = new Set([" ", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
+const BUTTON_KEYS = new Set([" ", "Enter"]);
 
 /** Shortcuts handled inside a view: passed on as an "amberkit:shortcut" event. */
-const VIEW_SHORTCUTS = new Set(["zoom_in", "zoom_out", "zoom_reset", "toggle_layer", "layer_up", "layer_down"]);
+const VIEW_SHORTCUTS = new Set([
+  "zoom_in", "zoom_out", "zoom_reset", "toggle_layer", "layer_up", "layer_down",
+  "frame_back", "frame_forward", "second_back", "second_forward", "trim_start", "trim_end", "trim_clear", "compare_mode",
+]);
 
 /** Ask the Work view to open a part of the recipe (after it shows again, so on the next frame). */
 const showPart = (sel: { part: string; id?: string }) =>
   window.setTimeout(() => window.dispatchEvent(new CustomEvent("amberkit:show", { detail: sel })), 0);
 
 /** What Undo and Redo cover: every group's recipe, and which group each file is in. */
-const undoState = (p: Project) => JSON.stringify({ groups: p.groups, membership: Object.fromEntries(p.sources.map((s) => [s.id, s.group])) });
+const undoState = (p: Project) =>
+  JSON.stringify({
+    groups: p.groups,
+    membership: Object.fromEntries(p.sources.map((s) => [s.id, s.group])),
+    trims: Object.fromEntries(p.sources.map((s) => [s.id, s.trim ?? null])),
+  });
 
 /** When each unwired shortcut's feature arrives, for the "not wired" message. */
-const SHORTCUT_MILESTONE: Record<string, string> = {
-  frame_back: "milestone 3",
-  frame_forward: "milestone 3",
-  trim_start: "milestone 3",
-  trim_end: "milestone 3",
-  compare_mode: "milestone 3",
-};
+const SHORTCUT_MILESTONE: Record<string, string> = {};
 
 export function App() {
   const notify = useNotify();
@@ -320,6 +330,26 @@ export function App() {
 
   // The project file: saved a moment after each change, for opened folders (Settings > Storage > Project files).
   const saveWarned = useRef(false);
+
+  // Preview Encode: on for this session only. Turning it on says first that the preview gets slower
+  // (prompt "encode_preview", rule 16).
+  const [encodePreview, setEncodePreview] = useState(false);
+  const askEncodePreview = useCallback(
+    (on: boolean) => {
+      if (!on || String(valuesRef.current["prompts.encode_preview"] ?? "ask") === "on") {
+        setEncodePreview(on);
+        return;
+      }
+      setConfirm({
+        title: "Preview the encode?",
+        body: "Each frame the preview shows is then encoded with these settings and decoded back, so you see what the output will look like and roughly how big it will be. This makes the preview slower to respond: a second or two with HEVC, several with slow AV1 presets, more on large results. Scrubbing stays quick; the encoded frame follows once you stop.",
+        action: "Turn it on",
+        run: () => setEncodePreview(true),
+        remember: { key: "prompts.encode_preview", yes: "on", no: "ask" },
+      });
+    },
+    [],
+  );
   const saveProject = useCallback((p: Project) => {
     const state = projectState(p);
     const text = JSON.stringify(state);
@@ -459,14 +489,18 @@ export function App() {
       const from = back ? h.past : h.future;
       const target = from.pop();
       if (!target) {
-        notify.push("info", back ? "Nothing to undo" : "Nothing to redo", "Undo covers changes to recipes and groups.");
+        notify.push("info", back ? "Nothing to undo" : "Nothing to redo", "Undo covers changes to recipes, groups and trims.");
         return;
       }
       (back ? h.future : h.past).push(h.last);
       if (h.burst !== undefined) window.clearTimeout(h.burst);
       h.burst = undefined;
       h.applying = true;
-      const { groups, membership } = JSON.parse(target) as { groups: Project["groups"]; membership: Record<string, string> };
+      const { groups, membership, trims } = JSON.parse(target) as {
+        groups: Project["groups"];
+        membership: Record<string, string>;
+        trims?: Record<string, [number, number] | null>;
+      };
       // A file never points at a group that no longer exists, or Start would leave it out.
       const ids = new Set(groups.map((g) => g.id));
       setProject((p) => ({
@@ -474,7 +508,8 @@ export function App() {
         groups,
         sources: p.sources.map((s) => {
           const group = membership[s.id] ?? s.group;
-          return { ...s, group: ids.has(group) ? group : groups[0].id };
+          const trim = trims && s.id in trims ? (trims[s.id] ?? undefined) : s.trim;
+          return { ...s, group: ids.has(group) ? group : groups[0].id, trim };
         }),
       }));
     },
@@ -1000,7 +1035,11 @@ export function App() {
       const modified = e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.key);
       // Plain keys belong to whatever control has focus: Space presses a focused
       // button or switch, arrows move a slider, and so on.
-      if (!modified && (isTyping(e.target) || (isControl(e.target) && CONTROL_KEYS.has(e.key)))) return;
+      // A plain button only uses Space and Enter, so after clicking one (a step arrow, In, Out) the arrows
+      // still step frames.
+      const plainButton = e.target instanceof HTMLElement && e.target.tagName === "BUTTON" && !e.target.getAttribute("role");
+      const keys = plainButton ? BUTTON_KEYS : CONTROL_KEYS;
+      if (!modified && (isTyping(e.target) || (isControl(e.target) && keys.has(e.key)))) return;
       if (settingsOpen && sc.id !== "settings") return;
       // In a text box, Ctrl+Z and Ctrl+Shift+Z undo typing, as they always do.
       if ((sc.id === "undo" || sc.id === "redo") && isTextEntry(e.target)) return;
@@ -1083,6 +1122,8 @@ export function App() {
             onMoveToGroup={moveToGroup}
             onRemove={removeSources}
             queuePaused={queuePaused}
+            encodePreview={encodePreview}
+            onEncodePreview={askEncodePreview}
           />
         )}
         {section === "library" && (

@@ -192,7 +192,7 @@ class Window(QMainWindow):
             )
             QTimer.singleShot(2000, lambda: answered(False))
             return
-        session.queue.stop()
+        session.close()
         self.server.stop()
         super().closeEvent(event)
         # The page must go before its profile, or Qt WebEngine warns at exit.

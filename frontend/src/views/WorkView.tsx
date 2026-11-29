@@ -50,6 +50,8 @@ export function WorkView({
   onMoveToGroup,
   onRemove,
   queuePaused,
+  encodePreview,
+  onEncodePreview,
 }: {
   project: Project;
   setProject: (fn: (p: Project) => Project) => void;
@@ -84,6 +86,9 @@ export function WorkView({
   onMoveToGroup: (ids: string[], group: string) => void;
   onRemove: (ids: string[]) => void;
   queuePaused: boolean;
+  /** Preview Encode (asked about in App, which owns the prompts). */
+  encodePreview: boolean;
+  onEncodePreview: (on: boolean) => void;
 }) {
   const notify = useNotify();
   const centre = useRef<HTMLElement>(null);
@@ -93,6 +98,8 @@ export function WorkView({
     id: project.groups[0]?.recipe.video.layers.find((l) => l.enabled && l.settings.length)?.id ?? "",
   }));
   const [mode, setMode] = useState<CompareMode>(defaultCompare);
+  // Where the preview is in each file, so going back to a file finds the same frame.
+  const [frames, setFrames] = useState<Record<string, number>>({});
   const [bottomHeight, setBottomHeight] = useState(230);
   const [collapsed, setCollapsed] = useState(false);
 
@@ -115,6 +122,13 @@ export function WorkView({
   // Edits are functions of the latest recipe, so a slow reply or two quick
   // clicks never undo one another. Stable, so the memoised panels stay put.
   const groupId = group.id;
+  const sourceId = source?.id ?? "";
+  const onFrame = useCallback((n: number) => setFrames((f) => ({ ...f, [sourceId]: n })), [sourceId]);
+  const onTrim = useCallback(
+    (trim: [number, number] | undefined) =>
+      setProject((p) => ({ ...p, sources: p.sources.map((s) => (s.id === sourceId ? { ...s, trim } : s)) })),
+    [setProject, sourceId],
+  );
   const setRecipe = useCallback(
     (fn: (r: Recipe) => Recipe) =>
       setProject((p) => ({ ...p, groups: p.groups.map((g) => (g.id === groupId ? { ...g, recipe: fn(g.recipe) } : g)) })),
@@ -223,6 +237,11 @@ export function WorkView({
         }
         group={group.id}
         ext={group.recipe.output.container === "MP4" ? "mp4" : "mkv"}
+        off={{
+          part: !group.recipe.tracks.enabled,
+          tracks: !group.recipe.tracks.enabled || group.recipe.tracks.items.find((i) => i.id === "t1")?.enabled === false,
+          names: !group.recipe.tracks.enabled || group.recipe.tracks.items.find((i) => i.id === "t2")?.enabled === false,
+        }}
         onToggleKeep={(layout, track, keep) =>
           setProject((p) => ({
             ...p,
@@ -270,7 +289,20 @@ export function WorkView({
         </div>
       </div>
     );
-  else editor = <PreviewStage preview={project.preview} sourceName={source.name} mode={mode} onMode={setMode} />;
+  else
+    editor = (
+      <PreviewStage
+        source={source}
+        recipe={group.recipe}
+        frame={frames[source.id] ?? 0}
+        onFrame={onFrame}
+        onTrim={onTrim}
+        mode={mode}
+        onMode={setMode}
+        gpuBusy={project.queue.some((q) => q.state === "running" && !q.convert)}
+        encodePreview={encodePreview}
+      />
+    );
 
   return (
     <div className="work">
@@ -284,6 +316,8 @@ export function WorkView({
         <BottomPanel project={project} collapsed={collapsed} onCollapse={setCollapsed} onResizeStart={startResize} onJob={onJob} showCommands={showCommands} paused={queuePaused} />
       </section>
       <RecipePanel
+        encodePreview={encodePreview}
+        onEncodePreview={onEncodePreview}
         group={group}
         groupCount={project.groups.length}
         fileCount={fileCount}

@@ -24,7 +24,7 @@ from typing import Any, Callable
 
 from . import paths, pipeline, tools
 from .pipeline import EngineNeed, Plan
-from .probe import MediaInfo, ProbeError, audio_lead, probe
+from .probe import MediaInfo, ProbeError, audio_lead, keyframe_before, probe
 
 ACTIVE = {"queued", "running"}
 #: Audio stored further ahead of its video than this makes seeking go silent (seconds).
@@ -48,6 +48,8 @@ class Job:
     out_title: str | None = None
     #: Track ids unticked in Tracks & names, left out of the output.
     drop: list[str] = field(default_factory=list)
+    #: First and last frame kept, set in the preview; None keeps the whole file.
+    trim: list[int] | None = None
     #: Where the job will write, as planned when it was queued (so two jobs never share an output).
     target: Path | None = None
     depends: list[str] = field(default_factory=list)
@@ -142,6 +144,8 @@ class Queue:
         self._stopping = False
         #: Paused: the running job finishes, the next one waits until resumed.
         self.paused = False
+        #: Called just before a job that uses the GPU starts: the preview gives its GPU memory back.
+        self.before_gpu: Callable[[], None] = lambda: None
         self._session = time.strftime("%Y%m%d-%H%M%S")
         self._thread = threading.Thread(target=self._run, name="amberkit-queue", daemon=True)
         self._thread.start()
@@ -239,13 +243,15 @@ class Queue:
 
     def add_video(self, source_id: str, path: Path, info: MediaInfo, recipe: dict, route: str,
                   depends: list[str], existing: str, out_name: str = "", out_title: str | None = None,
-                  target: Path | None = None, drop: list[str] | None = None) -> str:
+                  target: Path | None = None, drop: list[str] | None = None,
+                  trim: list[int] | None = None) -> str:
         with self._lock:
             # A file given its own output name is listed by that name, so it is easy to tell apart.
             shown = target.name if out_name and target is not None else path.name
             job = Job(id=f"j{next(self._ids)}", kind="video", name=shown, source=source_id, path=path, info=info,
                       recipe=json.loads(json.dumps(recipe)), depends=depends, existing=existing, route=route,
-                      out_name=out_name, out_title=out_title, target=target, drop=list(drop or []))
+                      out_name=out_name, out_title=out_title, target=target, drop=list(drop or []),
+                      trim=list(trim) if trim else None)
             self._jobs.append(job)
             self._wake.notify_all()
         return job.id
@@ -289,6 +295,22 @@ class Queue:
         with self._lock:
             self._jobs = [j for j in self._jobs if j.state in ACTIVE]
         self.changed()
+
+    @staticmethod
+    def _uses_gpu(job: Job) -> bool:
+        """Engine builds and VapourSynth jobs may need all of the GPU's memory; a remux or a plain FFmpeg
+        encode does not."""
+        return job.kind == "engine" or (job.kind == "video" and job.route == pipeline.ROUTE_VS)
+
+    def running_gpu(self) -> bool:
+        """Whether a job that may need all of the GPU's memory is running (see ``_uses_gpu``)."""
+        with self._lock:
+            return any(self._uses_gpu(j) and j.state == "running" for j in self._jobs)
+
+    def running_video(self) -> bool:
+        """Whether a file job is running now (background indexing waits meanwhile)."""
+        with self._lock:
+            return any(j.kind == "video" and j.state == "running" for j in self._jobs)
 
     def stop(self) -> None:
         """Stop for good (the app is closing): end the running job and delete its unfinished output."""
@@ -364,6 +386,11 @@ class Queue:
         ctx = self._context()
         job.folder = ctx.jobs_dir / f"{self._session}-{job.id}"
         job.folder.mkdir(parents=True, exist_ok=True)
+        if self._uses_gpu(job):
+            try:
+                self.before_gpu()
+            except Exception:  # noqa: BLE001 - freeing memory is a courtesy; the job goes ahead either way
+                pass
         if job.kind == "engine":
             self._run_engine(job, ctx)
         elif job.kind == "convert":
@@ -409,8 +436,9 @@ class Queue:
         info = job.info or probe(job.path, ctx.ffprobe)
         plan = pipeline.plan_job(job.path, info, job.recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
                                  find_model=ctx.find_model, engine_path=ctx.engine_path, name=job.out_name,
-                                 title=job.out_title, drop=job.drop, measure=ctx.measure,
-                                 plugins=ctx.plugins, index_dir=str(paths.index_dir()))
+                                 title=job.out_title, drop=job.drop, measure=ctx.measure, trim=job.trim,
+                                 plugins=ctx.plugins, index_dir=str(paths.index_dir()),
+                                 keyframe=lambda path, stream, at: keyframe_before(path, ctx.ffprobe, stream, at))
         job.plan, job.route = plan, plan.route
         if plan.errors:
             raise RuntimeError(plan.errors[0].message)
@@ -485,7 +513,7 @@ class Queue:
                 return f"it has {got} {kind.lower()} track{'s' if got != 1 else ''}, {keeps[kind]} were to be kept"
         if out.attachments != keeps["attachments"]:
             return f"it has {out.attachments} attachments, {keeps['attachments']} were to be kept"
-        if bool(out.chapters) != bool(keeps["chapters"]):
+        if keeps["chapters"] >= 0 and bool(out.chapters) != bool(keeps["chapters"]):
             return "its chapters are missing" if keeps["chapters"] else "it has chapters that were to be left out"
         if any(t.kind == "Audio" for t in out.tracks):
             try:

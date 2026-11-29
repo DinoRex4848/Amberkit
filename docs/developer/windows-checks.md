@@ -50,6 +50,20 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] **Pause the queue after this job**, then **Resume**; **Run again** on a finished job replaces its output.
 - [ ] **Show in file manager** on a source opens Explorer at its folder.
 
+### The preview (milestone 3)
+
+- [ ] Open a folder of episodes: Sources shows **Indexing N%** on one file at a time, and Task Manager shows its `python.exe` at **Low** priority. The window stays smooth meanwhile.
+- [ ] After indexing, the index files are in `%LOCALAPPDATA%\Amberkit\Cache\index`, and reopening the folder does not index again (no "Indexing" shown). This checks how BestSource lays out its index folders on Windows, which `indexer.index_file` guesses.
+- [ ] Scrub, step with Left/Right, and switch compare modes on a model recipe: frames appear in well under a second, and the model stand-in note disappears once its engine is built.
+- [ ] A file path with **spaces and non-English characters**: the preview shows it, before and after indexing.
+- [ ] Close Amberkit while the preview has frames shown and a file is indexing: no `python.exe` is left in Task Manager.
+- [ ] **Preview Encode** with HEVC, AV1 and NVENC: the encoded frame appears after a few seconds, with a bitrate; step through several frames (a still-open `encoded-N.mkv` would show up as an error on the second), and the preview's `encoded-*` files do not pile up in `%LOCALAPPDATA%\Amberkit\Cache\preview`.
+- [ ] Start a job during a slow Preview Encode, and close the window during one: both happen at once, without waiting for the frame.
+- [ ] Scrub away during a slow Preview Encode (AV1, a slow preset): the picture follows at once, and no `cancel-*` files are left in the preview cache.
+- [ ] Set a **trim** (I and O) and run the job: the output starts and ends at those frames, with audio in sync.
+- [ ] Trim with Encode off (a remux), with the In frame a few seconds after a keyframe and once on a keyframe: the job passes its check, audio is in sync, and chapters land on their moments.
+- [ ] Preview a model recipe, then Start a model job: the job runs (Task Manager's GPU memory for the preview's `python.exe` drops away), the preview says the GPU is busy, and the model comes back in the preview when the job ends.
+
 ### The window
 
 - [ ] Typing into **several episode names** at once with **AltGr** characters (@, €, { on a German or French keyboard) and with the **Japanese IME**: each box gets the character or word once, at its own cursor.
