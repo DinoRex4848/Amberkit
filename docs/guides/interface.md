@@ -23,11 +23,23 @@ The tick box decides whether a file is included when the queue starts. Selecting
 
 The preview and the recipe follow the file you clicked last.
 
+### Groups
+
+Every file in a project shares one recipe until you **unlink** some of them. Unlinking moves the selected files into a new group whose recipe starts as a copy of the one they left, then changes on its own. Use it for files that need something different: the creditless opening and ending next to the episodes, or a special that needs a crop.
+
+- **Unlink** (below the list, or right-click) makes a new group from the selected files.
+- Right-click > **Move to group B** moves files to another group; **Link back to group A** (or the **Link** button) returns them to the first group.
+- A group with no files left disappears.
+- Once there is a second group, each file shows its group's letter and colour, and the recipe panel says which group it is showing. The recipe panel always shows the group of the file you clicked last; editing it changes that group only.
+- **Start** runs every group's ticked files, each with its own group's recipe, checked together (two files can never write the same output, even from different groups).
+
+Groups and their recipes are kept in the project file. **Remove from project** (right-click, or Delete) takes files out of the project without touching them; the project file remembers it, and adding the file again brings it back.
+
 ### Right-click menus
 
 Right-click (or press the Menu key, or Shift+F10) for actions on what is under the pointer:
 
-- **Sources**: tick, select all, unlink into a new group, move to a group, show in file manager, remove from the project. Right-clicking a file outside the selection selects it first.
+- **Sources**: tick, select all, unlink into a new group, move to a group, link back, remove from the project (Delete). Right-clicking a file outside the selection selects it first.
 - **Sources, empty space below the files**: **Refresh files** reads the opened folder again (also F5), picking up files added, renamed or removed since it was opened. The recipe, ticks and typed output names and titles of files still there are kept. Loose files added one by one are not refreshed. **Add files or a folder** and **Select all** are there too.
 - **Recipe layers**: edit, turn on or off, move up or down, duplicate, save as a new VS filter, remove.
 - **Queue items**: open the output folder, show the job's script and commands, show in the log, cancel, or remove a finished job from the list.

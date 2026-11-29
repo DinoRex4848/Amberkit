@@ -63,6 +63,8 @@ class SourceFile:
     out_title: str | None = None
     #: Track ids unticked in Tracks & names (see pipeline.track_id).
     drop: list[str] = field(default_factory=list)
+    #: Removed from the project by the user: kept out until added again.
+    removed: bool = False
 
 
 def first_group(recipe: dict[str, Any]) -> dict[str, Any]:
@@ -97,6 +99,8 @@ class Project:
         sources = []
         group_ids = {g["id"] for g in self.groups}
         for s in self.sources:
+            if s.removed:
+                continue
             info = s.info
             key = info.layout_key() if info else ("unreadable", s.id)
             if key not in layouts:
@@ -120,7 +124,8 @@ class Project:
                 **({"outName": s.out_name} if s.out_name else {}),
                 **({"outTitle": s.out_title} if s.out_title else {}),
             })
-        first = self.sources[0].info if self.sources and self.sources[0].info else None
+        shown = [s for s in self.sources if not s.removed]
+        first = shown[0].info if shown and shown[0].info else None
         size = [first.width, first.height] if first else [1920, 1080]
         return {
             "name": self.name,
@@ -132,7 +137,7 @@ class Project:
             "layouts": layout_list,
             "queue": [],
             "log": [],
-            "preview": {"source": self.sources[0].id if self.sources else "", "frame": 0, "position": "0:00",
+            "preview": {"source": shown[0].id if shown else "", "frame": 0, "position": "0:00",
                         "duration": first.duration_text if first else "0:00", "source_size": size,
                         "result_size": [size[0] * 2, size[1] * 2], "trim": [0, 1], "playhead": 0},
             "engine": {"state": "idle", "text": ""},
@@ -214,7 +219,7 @@ def apply_state(project: Project, state: dict[str, Any], normalize: Any) -> None
     their defaults. ``normalize`` turns a saved recipe into a complete one (``recipes.normalize``)."""
     groups = [g for g in state.get("groups", []) if isinstance(g, dict) and isinstance(g.get("recipe"), dict)]
     if groups:
-        project.groups = [{"id": str(g.get("id") or chr(65 + n)), "kind": "video",
+        project.groups = [{"id": str(g.get("id") or chr(65 + n)), "kind": str(g.get("kind") or "video"),
                            "recipe": {**normalize(g["recipe"]),
                                       **({"source": g["source"]} if isinstance(g.get("source"), dict) else {})}}
                           for n, g in enumerate(groups)]
@@ -229,6 +234,7 @@ def apply_state(project: Project, state: dict[str, Any], normalize: Any) -> None
         src.out_name = str(saved.get("name") or "")
         src.out_title = saved.get("title") if isinstance(saved.get("title"), str) else None
         src.drop = [str(d) for d in saved.get("drop", []) if isinstance(d, str)]
+        src.removed = bool(saved.get("removed", False))
 
 
 def state_of(project: Project, compact: Any) -> dict[str, Any]:
@@ -236,11 +242,12 @@ def state_of(project: Project, compact: Any) -> dict[str, Any]:
     return {
         "amberkit_project": PROJECT_FORMAT,
         # "source" remembers which saved recipe a group's recipe was loaded from.
-        "groups": [{"id": g["id"], "recipe": compact(g["recipe"]),
+        "groups": [{"id": g["id"], "kind": g.get("kind", "video"), "recipe": compact(g["recipe"]),
                     **({"source": g["recipe"]["source"]} if isinstance(g["recipe"].get("source"), dict) else {})}
                    for g in project.groups],
         "files": {s.path.name: {"group": s.group, "ticked": s.ticked is not False, "name": s.out_name,
-                                **({"title": s.out_title} if s.out_title is not None else {}), "drop": s.drop}
+                                **({"title": s.out_title} if s.out_title is not None else {}), "drop": s.drop,
+                                **({"removed": True} if s.removed else {})}
                   for s in project.sources},
     }
 
@@ -253,6 +260,10 @@ def write_state(path: Path, state: dict[str, Any]) -> None:
 
 
 def add_files(project: Project, paths: list[Path], ffprobe: Path) -> Project:
+    wanted = {p.resolve() for p in paths}
+    for s in project.sources:
+        if s.removed and s.path.resolve() in wanted:
+            s.removed = False  # added again
     known = {s.path.resolve() for s in project.sources}
     fresh = [p for p in paths if p.is_file() and p.resolve() not in known]
     start = max((int(s.id[1:]) for s in project.sources), default=0) + 1

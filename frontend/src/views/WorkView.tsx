@@ -44,6 +44,9 @@ export function WorkView({
   onSaveProfile,
   filters,
   onSaveFilter,
+  onUnlink,
+  onMoveToGroup,
+  onRemove,
 }: {
   project: Project;
   setProject: (fn: (p: Project) => Project) => void;
@@ -74,6 +77,9 @@ export function WorkView({
   filters: FilterEntry[];
   /** Save a filter layer's script: over the user's saved filter (update), or as a new one. */
   onSaveFilter: (group: string, layerId: string, update: boolean) => void;
+  onUnlink: (ids: string[]) => void;
+  onMoveToGroup: (ids: string[], group: string) => void;
+  onRemove: (ids: string[]) => void;
 }) {
   const centre = useRef<HTMLElement>(null);
   // Start on the first switched-on layer with settings, so the recipe shows an open card.
@@ -199,7 +205,7 @@ export function WorkView({
 
   return (
     <div className="work">
-      <SourcesPanel project={project} selection={selection} onSelection={onSelection} onTick={onTick} onAdd={onAddFiles} onRescan={onRescan} />
+      <SourcesPanel project={project} selection={selection} onSelection={onSelection} onTick={onTick} onAdd={onAddFiles} onRescan={onRescan} onUnlink={onUnlink} onMoveToGroup={onMoveToGroup} onRemove={onRemove} />
       <section
         className="centre"
         ref={centre}

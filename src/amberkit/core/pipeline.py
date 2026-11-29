@@ -369,9 +369,11 @@ def plan_job(
         width, height, sized = int(measured["width"]), int(measured["height"]), True
         return True
 
+    model_tried = False  # a Model layer above, even one with a problem (already reported)
     for n, layer in enumerate(layers, start=1):
         kind = layer.get("type")
         if kind == "model":
+            model_tried = True
             model_id = layer.get("model") or ""
             if not model_id:
                 problems.append(Problem("error", "The Model layer has no model chosen."))
@@ -424,7 +426,8 @@ def plan_job(
         elif kind == "recover":
             amount = next((s.get("value", 0) for s in layer.get("settings", []) if s.get("id") == "amount"), 0)
             if before is None:
-                problems.append(Problem("error", "Recover Detail needs a Model layer above it."))
+                if not model_tried:
+                    problems.append(Problem("error", "Recover Detail needs a Model layer above it."))
                 continue
             lines += ["", f"# Recover Detail: {amount}", f"clip = recover_detail(clip, before, {float(amount)!r})"]
         elif kind == "filter":

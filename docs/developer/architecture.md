@@ -97,8 +97,9 @@ A FastAPI app (`app.py`), run by Uvicorn in a background thread (`runner.py`).
 | `POST /api/models/engine` | Queue an engine build by hand: `{"model": "…", "width": 1920, "height": 1080}` |
 | `GET /api/runtime` | FFmpeg, VapourSynth, TensorRT and GPU, with plain-language problems |
 | `POST /api/queue/check` | What starting jobs involves: problems, warnings, existing outputs, engines to build |
-| `POST /api/queue/start` | Queue jobs: `{"sources": […], "recipe": {…}, "existing": "skip"}` |
+| `POST /api/queue/start` | Queue jobs: `{"sources": […], "recipe": {…}, "existing": "skip"}`, or for several groups `{"batches": [{"sources", "recipe", "names"}, …], "existing": …}` |
 | `POST /api/queue/cancel`, `/remove`, `/clear` | Change the queue |
+| `POST /api/project/remove` | Take files out of the project (remembered in the project file) |
 | `POST /api/project/save` | Keep the window's choices (groups, recipes, ticks, names, unticked tracks) in the project file |
 | `GET /api/recipes`, `POST /api/recipes/load`, `/save`, `/delete`, `/import` | Recipes |
 | `GET /api/profiles`, `POST /api/profiles/save`, `/delete`, `/import` | Encoder profiles |

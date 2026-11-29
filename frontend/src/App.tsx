@@ -8,7 +8,7 @@ import { Checkbox } from "./components/controls";
 import type { SourceSelection } from "./components/SourcesPanel";
 import { TopBar, type Section } from "./components/TopBar";
 import type { CompareMode } from "./components/PreviewStage";
-import { api, ApiError } from "./lib/api";
+import { api, ApiError, type StartBatch } from "./lib/api";
 import { applyAppearance } from "./lib/appearance";
 import { useNotify } from "./lib/notify";
 import { ProgressProvider } from "./lib/progress";
@@ -39,7 +39,7 @@ function namesOf(sources: Source[], layouts: TrackLayout[]): Names {
 function projectState(p: Project) {
   const drops = new Map(p.layouts.map((l) => [l.id, l.tracks.filter((t) => !t.keep).map((t) => t.id)]));
   return {
-    groups: p.groups.map((g) => ({ id: g.id, recipe: g.recipe })),
+    groups: p.groups.map((g) => ({ id: g.id, kind: g.kind, recipe: g.recipe })),
     files: Object.fromEntries(
       p.sources.map((s) => [
         s.id,
@@ -79,7 +79,7 @@ interface NameAsk {
 }
 
 /** Shortcuts that already do something in milestone 0. */
-const WIRED_SHORTCUTS = new Set(["section_work", "section_library", "settings", "open_folder", "start_queue", "toggle_sources", "zoom_in", "zoom_out", "zoom_reset", "rescan", "save_recipe"]);
+const WIRED_SHORTCUTS = new Set(["section_work", "section_library", "settings", "open_folder", "start_queue", "toggle_sources", "zoom_in", "zoom_out", "zoom_reset", "rescan", "save_recipe", "remove_selected"]);
 
 /** Keys a focused button, switch or slider uses itself; other plain keys still reach shortcuts. */
 const CONTROL_KEYS = new Set([" ", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
@@ -91,7 +91,6 @@ const VIEW_SHORTCUTS = new Set(["zoom_in", "zoom_out", "zoom_reset"]);
 const SHORTCUT_MILESTONE: Record<string, string> = {
   undo: "milestone 2",
   redo: "milestone 2",
-  remove_selected: "milestone 2",
   toggle_layer: "milestone 2",
   layer_up: "milestone 2",
   layer_down: "milestone 2",
@@ -119,7 +118,7 @@ export function App() {
   const [log, setLog] = useState<LogLine[]>([]);
   const [models, setModels] = useState<ModelsInfo>({ models: [], problems: [], folder: "" });
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
-  const [startCheck, setStartCheck] = useState<{ check: StartCheck; ids: string[]; recipe: Recipe; names: Names; ask: { lose: boolean; existing: boolean; engines: boolean }; existing: ExistingAnswer } | null>(null);
+  const [startCheck, setStartCheck] = useState<{ check: StartCheck; batches: StartBatch[]; ask: { lose: boolean; existing: boolean; engines: boolean }; existing: ExistingAnswer } | null>(null);
   const everConnected = useRef(false);
   const modelJobsDone = useRef(new Set<string>());
   const [closeAsk, setCloseAsk] = useState(false);
@@ -713,9 +712,9 @@ export function App() {
   const jobs = startable.length;
 
   const runStart = useCallback(
-    (ids: string[], recipe: Recipe, existing: ExistingAnswer, names: Names) =>
+    (batches: StartBatch[], existing: ExistingAnswer) =>
       api
-        .start(ids, recipe, existing, names)
+        .start(batches, existing)
         .then((r) => {
           // The queue itself arrives over the event connection, which is always newest; a reply
           // can be older than an event that overtook it.
@@ -725,17 +724,21 @@ export function App() {
     [notify],
   );
 
+  // Start: every group's ticked files, each group with its own recipe, checked together.
   const start = useCallback(async () => {
     if (!shown) return;
     if (!startable.length) {
       notify.push("info", "Nothing to start", shown.sources.length ? "Tick the files to process. Files already done or in the queue are left as they are." : "Open a folder of videos first.");
       return;
     }
-    const group = shown.groups[0];
-    const ids = startable.filter((s) => s.group === group.id).map((s) => s.id);
+    const batches: StartBatch[] = shown.groups
+      .map((group) => {
+        const files = startable.filter((s) => s.group === group.id);
+        return { sources: files.map((s) => s.id), recipe: group.recipe, names: namesOf(files, shown.layouts) };
+      })
+      .filter((b) => b.sources.length);
     try {
-      const names = namesOf(shown.sources.filter((s) => ids.includes(s.id)), shown.layouts);
-      const check = await api.checkStart(ids, group.recipe, names);
+      const check = await api.checkStart(batches);
       const fatal = check.errors.filter((e) => !e.file);
       // Stop only when no file can go: one file can have several errors.
       const badFiles = new Set(check.errors.map((e) => e.file)).size;
@@ -757,8 +760,8 @@ export function App() {
         (ask.lose && check.warnings.length > 0) ||
         (ask.existing && check.existing.length > 0) ||
         (ask.engines && check.engines.length > 0);
-      if (needed) setStartCheck({ check, ids, recipe: group.recipe, names, ask, existing: existing || "skip" });
-      else await runStart(ids, group.recipe, existing || "overwrite", names);
+      if (needed) setStartCheck({ check, batches, ask, existing: existing || "skip" });
+      else await runStart(batches, existing || "overwrite");
     } catch (e) {
       notify.push("danger", "Could not start", (e as ApiError).message);
     }
@@ -767,7 +770,7 @@ export function App() {
   const confirmStart = useCallback(
     (answer: ExistingAnswer, remember: boolean) => {
       if (!startCheck) return;
-      const { check, ask, ids, recipe, names } = startCheck;
+      const { check, ask, batches } = startCheck;
       const existing = ask.existing ? answer : startCheck.existing;
       setStartCheck(null);
       if (remember) {
@@ -775,9 +778,55 @@ export function App() {
         if (ask.existing && check.existing.length) changeSetting("prompts.output_exists", answer);
         if (ask.engines && check.engines.length) changeSetting("prompts.engine_build", "build");
       }
-      void runStart(ids, recipe, existing, names);
+      void runStart(batches, existing);
     },
     [startCheck, runStart, changeSetting],
+  );
+
+  // ---------------------------------------------------------------- groups
+
+  /** Groups with no files left disappear; one group always stays. */
+  const pruneGroups = (p: Project): Project => {
+    const used = new Set(p.sources.map((s) => s.group));
+    const groups = p.groups.filter((g) => used.has(g.id));
+    return { ...p, groups: groups.length ? groups : p.groups.slice(0, 1) };
+  };
+
+  // Unlink: the files get a new group, starting as a copy of the recipe of the group they left (decision 19).
+  const unlink = useCallback(
+    (ids: string[]) =>
+      setProject((p) => {
+        const from = p.sources.find((s) => s.id === selection.focus && ids.includes(s.id)) ?? p.sources.find((s) => ids.includes(s.id));
+        const source = p.groups.find((g) => g.id === from?.group) ?? p.groups[0];
+        const taken = new Set(p.groups.map((g) => g.id));
+        const id = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").find((c) => !taken.has(c)) ?? `G${p.groups.length + 1}`;
+        const kinds = ["video", "encode", "tracks"] as const;
+        const group = { id, kind: kinds[p.groups.length % kinds.length], recipe: JSON.parse(JSON.stringify(source.recipe)) as Recipe };
+        notify.push("ok", `${ids.length === 1 ? "The file is" : `${ids.length} files are`} now in group ${id}`, "It starts as a copy of the recipe it left. Changes to it affect this group only.");
+        return pruneGroups({ ...p, groups: [...p.groups, group], sources: p.sources.map((s) => (ids.includes(s.id) ? { ...s, group: id } : s)) });
+      }),
+    [setProject, selection.focus, notify],
+  );
+
+  const moveToGroup = useCallback(
+    (ids: string[], groupId: string) =>
+      setProject((p) => pruneGroups({ ...p, sources: p.sources.map((s) => (ids.includes(s.id) ? { ...s, group: groupId } : s)) })),
+    [setProject],
+  );
+
+  const removeSources = useCallback(
+    (ids: string[]) => {
+      if (!ids.length) return;
+      api.removeSources(ids).catch(() => undefined);
+      setProject((p) => pruneGroups({ ...p, sources: p.sources.filter((s) => !ids.includes(s.id)) }));
+      setSelection((sel) => {
+        const left = project?.sources.filter((s) => !ids.includes(s.id)) ?? [];
+        const focus = left[0]?.id ?? "";
+        return sel.ids.some((id) => ids.includes(id)) ? { ids: focus ? [focus] : [], focus, anchor: focus } : sel;
+      });
+      notify.push("info", `Removed ${ids.length === 1 ? "1 file" : `${ids.length} files`} from the project`, "The files themselves are untouched. Add files or a folder brings them back.");
+    },
+    [setProject, project, notify],
   );
 
   // F5: read the open folder again, picking up new, renamed and removed files. The recipe, ticks and
@@ -856,6 +905,7 @@ export function App() {
       else if (sc.id === "start_queue") void start();
       else if (sc.id === "rescan") void rescan();
       else if (sc.id === "save_recipe" && section === "work") saveRecipe(focusGroup, false);
+      else if (sc.id === "remove_selected" && section === "work") removeSources(selection.ids);
       else if (VIEW_SHORTCUTS.has(sc.id)) window.dispatchEvent(new CustomEvent("amberkit:shortcut", { detail: sc.id }));
       else if (sc.id === "toggle_sources" && section === "work" && project) {
         const chosen = project.sources.filter((s) => selection.ids.includes(s.id));
@@ -865,7 +915,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [shortcuts, settingsOpen, openFolder, start, rescan, notify, section, project, selection, tick, saveRecipe, focusGroup]);
+  }, [shortcuts, settingsOpen, openFolder, start, rescan, notify, section, project, selection, tick, saveRecipe, focusGroup, removeSources]);
 
   const defaultCompare = useMemo(() => (values["preview.compare_mode"] as CompareMode) ?? "split", [values]);
 
@@ -920,6 +970,9 @@ export function App() {
             onSaveProfile={saveProfile}
             filters={filters}
             onSaveFilter={saveFilter}
+            onUnlink={unlink}
+            onMoveToGroup={moveToGroup}
+            onRemove={removeSources}
           />
         )}
         {section === "library" && (

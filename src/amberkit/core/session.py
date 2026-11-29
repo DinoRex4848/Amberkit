@@ -456,7 +456,7 @@ class Session:
         """Take the window's choices (groups with their recipes; per file: group, tick, names, unticked tracks)
         and keep them in the project file. Returns where it went, or why it could not be saved."""
         if groups:
-            self.project.groups = [{"id": str(g.get("id") or "A"), "kind": "video",
+            self.project.groups = [{"id": str(g.get("id") or "A"), "kind": str(g.get("kind") or "video"),
                                     "recipe": _with_source(g.get("recipe") or {})}
                                    for g in groups if isinstance(g, dict)]
         by_id = {s.id: s for s in self.project.sources}
@@ -480,6 +480,24 @@ class Session:
                                             "folder instead."}
         return {"saved": str(target), "message": ""}
 
+    def remove_sources(self, source_ids: list[str]) -> dict[str, Any]:
+        """Take files out of the project (the files themselves are not touched). Remembered in the project
+        file; adding a file again brings it back."""
+        ids = set(source_ids)
+        removed = [s for s in self.project.sources if s.id in ids and not s.removed]
+        for s in removed:
+            s.removed = True
+        target = self._project_file()
+        if removed and target is not None:
+            try:
+                project.write_state(target, project.state_of(self.project, recipes.compact))
+            except OSError:
+                pass  # the window already says when the project cannot be saved
+        if removed:
+            self.queue.log(f"Removed {len(removed)} file{'s' if len(removed) != 1 else ''} from the project. "
+                           "The files themselves are untouched.")
+        return {"removed": [s.id for s in removed]}
+
     def add_files(self, files: list[Path]) -> dict[str, Any]:
         before = len(self.project.sources)
         if not self.project.name:
@@ -492,29 +510,38 @@ class Session:
 
     # ------------------------------------------------------------ jobs
 
-    def _plans(self, source_ids: list[str], recipe: dict,
-               names: dict | None = None) -> list[tuple[project.SourceFile, pipeline.Plan]]:
-        """Plan each file. ``names`` maps a source id to {"name": …, "title": …, "drop": [track ids]}
-        the user set for it in Tracks & names."""
+    @staticmethod
+    def _batches(source_ids: list[str] | None, recipe: dict | None, names: dict | None,
+                 batches: list[dict] | None) -> list[dict]:
+        """Files to plan, as groups that each have their own recipe: ``batches`` from the window, or one
+        group made of ``source_ids`` and ``recipe``."""
+        if batches is None:
+            batches = [{"sources": source_ids or [], "recipe": recipe or {}, "names": names or {}}]
+        return [b for b in batches if isinstance(b, dict) and isinstance(b.get("recipe"), dict)]
+
+    def _plans(self, batches: list[dict]) -> list[tuple[project.SourceFile, pipeline.Plan, dict, dict]]:
+        """Plan each file with its group's recipe. A batch's ``names`` maps a source id to
+        {"name": …, "title": …, "drop": [track ids]} the user set for it in Tracks & names."""
         ctx = self.context()
-        names = names or {}
         out = []
-        for sid in source_ids:
-            try:
-                src = self.project.find(sid)
-            except KeyError:
-                raise SessionError("That file is no longer in the project. Open the folder again.") from None
-            if src.info is None:
-                continue
-            given = _given(names, sid)
-            out.append((src, pipeline.plan_job(src.path, src.info, recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
-                                               find_model=ctx.find_model, engine_path=self.engine_path,
-                                               name=given["name"], title=given["title"],
-                                               drop=given["drop"], measure=self.measure,
-                                               plugins=self.plugins())))
-        # Two files must never write the same output.
+        for batch in batches:
+            names = batch.get("names") if isinstance(batch.get("names"), dict) else {}
+            for sid in batch.get("sources", []):
+                try:
+                    src = self.project.find(sid)
+                except KeyError:
+                    raise SessionError("That file is no longer in the project. Open the folder again.") from None
+                if src.info is None:
+                    continue
+                given = _given(names, sid)
+                plan = pipeline.plan_job(src.path, src.info, batch["recipe"], ctx.settings, ffmpeg=ctx.ffmpeg,
+                                         find_model=ctx.find_model, engine_path=self.engine_path,
+                                         name=given["name"], title=given["title"], drop=given["drop"],
+                                         measure=self.measure, plugins=self.plugins())
+                out.append((src, plan, batch["recipe"], given))
+        # Two files must never write the same output, in one group or across groups.
         seen: dict[Path, str] = {}
-        for src, plan in out:
+        for src, plan, _, _ in out:
             other = seen.setdefault(plan.output, src.path.name)
             if other != src.path.name:
                 plan.problems.append(pipeline.Problem(
@@ -530,12 +557,14 @@ class Session:
             return f"A job in the queue already writes {plan.output.name}. Give this file another output name."
         return ""
 
-    def check(self, source_ids: list[str], recipe: dict, names: dict | None = None) -> dict[str, Any]:
-        """What starting these jobs involves, for the window to confirm: problems, existing outputs, engines."""
+    def check(self, source_ids: list[str] | None = None, recipe: dict | None = None, names: dict | None = None,
+              *, batches: list[dict] | None = None) -> dict[str, Any]:
+        """What starting these jobs involves, for the window to confirm: problems, existing outputs, engines.
+        ``batches`` plans several groups at once, each with its own recipe."""
         runtime = self.runtime()
-        plans = self._plans(source_ids, recipe, names)
+        plans = self._plans(self._batches(source_ids, recipe, names, batches))
         errors, warnings, existing, engines_needed = [], [], [], {}
-        for src, plan in plans:
+        for src, plan, _, _ in plans:
             problem = self._busy(src, plan)
             if problem:
                 errors.append({"file": src.path.name, "message": problem})
@@ -549,20 +578,19 @@ class Session:
             for need in plan.engines:
                 engines_needed[(need.model.name, need.width, need.height)] = (
                     f"{need.model.name} at {need.width}×{need.height}")
-        if plans and any(p.route == pipeline.ROUTE_VS for _, p in plans):
+        if plans and any(p.route == pipeline.ROUTE_VS for _, p, _, _ in plans):
             for problem in runtime["problems"]:
                 errors.insert(0, {"file": "", "message": problem})
         return {"jobs": len(plans), "errors": errors, "warnings": warnings, "existing": existing,
                 "engines": list(engines_needed.values())}
 
-    def start(self, source_ids: list[str], recipe: dict, existing: str = "overwrite",
-              names: dict | None = None) -> dict[str, Any]:
+    def start(self, source_ids: list[str] | None = None, recipe: dict | None = None, existing: str = "overwrite",
+              names: dict | None = None, *, batches: list[dict] | None = None) -> dict[str, Any]:
         """Queue jobs. Files with problems, or whose output exists when ``existing`` is "skip", are left out."""
         if existing not in ("skip", "overwrite", "rename"):
             raise SessionError("Choose skip, overwrite or rename for outputs that already exist.")
         queued, skipped = 0, []
-        names = names or {}
-        for src, plan in self._plans(source_ids, recipe, names):
+        for src, plan, recipe, given in self._plans(self._batches(source_ids, recipe, names, batches)):
             problem = self._busy(src, plan)
             if problem:
                 skipped.append(src.path.name)
@@ -577,7 +605,6 @@ class Session:
                 self.queue.log(f"{src.path.name}: skipped, its output already exists.")
                 continue
             depends = [self.queue.add_engine(need) for need in plan.engines]
-            given = _given(names, src.id)
             self.queue.add_video(src.id, src.path, src.info, recipe, plan.route, depends, existing,
                                  out_name=given["name"], out_title=given["title"],
                                  target=plan.output, drop=given["drop"])

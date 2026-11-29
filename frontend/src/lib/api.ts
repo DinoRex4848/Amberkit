@@ -5,6 +5,13 @@ import type {
 
 const TOKEN_KEY = "amberkit-token";
 
+/** One group's part of a Start: its files, its recipe, and what Tracks & names sets for each file. */
+export interface StartBatch {
+  sources: string[];
+  recipe: Recipe;
+  names: Record<string, { name?: string; title?: string; drop?: string[] }>;
+}
+
 /** The session token arrives once in the URL, then lives in sessionStorage. */
 function readToken(): string {
   const url = new URL(window.location.href);
@@ -85,11 +92,12 @@ export const api = {
   buildEngine: (model: string, width: number, height: number) =>
     call<{ queued: boolean; message: string }>("POST", "/api/models/engine", { model, width, height }),
   runtime: (refresh = false) => call<RuntimeStatus>("GET", `/api/runtime${refresh ? "?refresh=true" : ""}`),
-  checkStart: (sources: string[], recipe: Recipe, names: Record<string, { name?: string; title?: string; drop?: string[] }> = {}) =>
-    call<StartCheck>("POST", "/api/queue/check", { sources, recipe, names }),
-  start: (sources: string[], recipe: Recipe, existing: string, names: Record<string, { name?: string; title?: string; drop?: string[] }> = {}) =>
-    call<{ queued: number; skipped: string[]; queue: QueueItem[] }>("POST", "/api/queue/start", { sources, recipe, existing, names }),
-  saveProject: (groups: { id: string; recipe: Recipe }[], files: Record<string, unknown>) =>
+  /** Each batch is one group's files with its recipe, and the names set for them in Tracks & names. */
+  checkStart: (batches: StartBatch[]) => call<StartCheck>("POST", "/api/queue/check", { batches }),
+  start: (batches: StartBatch[], existing: string) =>
+    call<{ queued: number; skipped: string[]; queue: QueueItem[] }>("POST", "/api/queue/start", { batches, existing }),
+  removeSources: (sources: string[]) => call<{ removed: string[] }>("POST", "/api/project/remove", { sources }),
+  saveProject: (groups: { id: string; kind: string; recipe: Recipe }[], files: Record<string, unknown>) =>
     call<{ saved: string; message: string }>("POST", "/api/project/save", { groups, files }),
   recipes: () => call<{ recipes: RecipeEntry[] }>("GET", "/api/recipes"),
   loadRecipe: (id: string) => call<{ recipe: Recipe }>("POST", "/api/recipes/load", { id }),

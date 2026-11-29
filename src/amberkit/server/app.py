@@ -231,6 +231,10 @@ def create_app(
     def add_files(files: list[str] = Body(..., embed=True)) -> dict:
         return {"project": plain(session.add_files, [Path(f) for f in files]), "log": session.queue.log_lines()}
 
+    @app.post("/api/project/remove")
+    def remove_sources(sources: list[str] = Body(..., embed=True)) -> dict:
+        return session.remove_sources(sources)
+
     @app.post("/api/project/save")
     def save_project(groups: list[dict[str, Any]] = Body(..., embed=True),
                      files: dict[str, Any] = Body(..., embed=True)) -> dict:
@@ -324,15 +328,18 @@ def create_app(
     def runtime(refresh: bool = False) -> dict:
         return session.runtime(refresh)
 
+    # One group: sources + recipe (+ names). Several groups, each with its own recipe: batches.
     @app.post("/api/queue/check")
-    def check(sources: list[str] = Body(..., embed=True), recipe: dict[str, Any] = Body(..., embed=True),
-              names: dict[str, Any] = Body({}, embed=True)) -> dict:
-        return plain(session.check, sources, recipe, names)
+    def check(sources: list[str] = Body([], embed=True), recipe: dict[str, Any] = Body({}, embed=True),
+              names: dict[str, Any] = Body({}, embed=True),
+              batches: list[dict[str, Any]] | None = Body(None, embed=True)) -> dict:
+        return plain(lambda: session.check(sources, recipe, names, batches=batches))
 
     @app.post("/api/queue/start")
-    def start(sources: list[str] = Body(..., embed=True), recipe: dict[str, Any] = Body(..., embed=True),
-              existing: str = Body("overwrite", embed=True), names: dict[str, Any] = Body({}, embed=True)) -> dict:
-        return plain(session.start, sources, recipe, existing, names)
+    def start(sources: list[str] = Body([], embed=True), recipe: dict[str, Any] = Body({}, embed=True),
+              existing: str = Body("overwrite", embed=True), names: dict[str, Any] = Body({}, embed=True),
+              batches: list[dict[str, Any]] | None = Body(None, embed=True)) -> dict:
+        return plain(lambda: session.start(sources, recipe, existing, names, batches=batches))
 
     @app.post("/api/queue/cancel")
     def cancel(job: str = Body(..., embed=True)) -> dict:

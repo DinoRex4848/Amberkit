@@ -44,6 +44,9 @@ export const SourcesPanel = memo(function SourcesPanel({
   onTick,
   onAdd,
   onRescan,
+  onUnlink,
+  onMoveToGroup,
+  onRemove,
 }: {
   project: Project;
   selection: SourceSelection;
@@ -52,6 +55,11 @@ export const SourcesPanel = memo(function SourcesPanel({
   onAdd: () => void;
   /** Read the opened folder again (F5). */
   onRescan: () => void;
+  /** Move files into a new group with a copy of their recipe. */
+  onUnlink: (ids: string[]) => void;
+  onMoveToGroup: (ids: string[], group: string) => void;
+  /** Take files out of the project (the files are not touched). */
+  onRemove: (ids: string[]) => void;
 }) {
   const { notWired } = useNotify();
   const { openMenu } = useMenu();
@@ -115,16 +123,10 @@ export const SourcesPanel = memo(function SourcesPanel({
     },
     { label: "Select all", icon: <ListChecks size={14} />, keys: "Ctrl+A", onSelect: () => onSelection({ ids, focus: selection.focus, anchor: ids[0] }) },
     { separator: true },
-    { label: `Unlink into a new group`, icon: <Unlink size={14} />, onSelect: () => notWired(`Unlink ${what} into a new group`, "milestone 2") },
-    ...project.groups.map((g) => ({
-      label: `Move to group ${g.id}`,
-      icon: <Users size={14} />,
-      onSelect: () => notWired(`Move ${what} to group ${g.id}`, "milestone 2"),
-    })),
-    ...(showGroups ? [{ label: "Link back to the main group", icon: <Link2 size={14} />, onSelect: () => notWired("Link back", "milestone 2") }] : []),
+    ...groupItems(selection.ids),
     { separator: true },
-    { label: "Show in file manager", icon: <FolderOpen size={14} />, onSelect: () => notWired("Show in file manager", "milestone 1") },
-    { label: "Remove from project", icon: <Trash2 size={14} />, keys: "Delete", danger: true, onSelect: () => notWired(`Remove ${what}`, "milestone 2") },
+    { label: "Show in file manager", icon: <FolderOpen size={14} />, onSelect: () => notWired("Show in file manager", "a later milestone") },
+    { label: "Remove from project", icon: <Trash2 size={14} />, keys: "Delete", danger: true, onSelect: () => onRemove(selection.ids) },
   ];
 
   return (
@@ -208,10 +210,15 @@ export const SourcesPanel = memo(function SourcesPanel({
         <Plus size={13} /> Add files or a folder
       </button>
       <div className="pane-tools">
-        <button className="btn small" onClick={() => notWired(`Unlink ${what} into a new group`, "milestone 2")}>
+        <button className="btn small" onClick={() => onUnlink(selection.ids)} disabled={!n} title={`Move ${what} into a new group, with a copy of the recipe`}>
           <Unlink size={13} /> Unlink
         </button>
-        <button className="btn small" onClick={() => notWired("Link back to a group", "milestone 2")}>
+        <button
+          className="btn small"
+          onClick={() => onMoveToGroup(selection.ids, project.groups[0].id)}
+          disabled={!showGroups}
+          title={showGroups ? `Link ${what} back to group ${project.groups[0].id}` : "Nothing is unlinked"}
+        >
           <Link2 size={13} /> Link
         </button>
       </div>
@@ -234,22 +241,31 @@ export const SourcesPanel = memo(function SourcesPanel({
     ];
   }
 
+  /** Unlink, move to another group, link back: for the files a menu is about. */
+  function groupItems(ids: string[]): MenuItem[] {
+    const own = new Set(sources.filter((s) => ids.includes(s.id)).map((s) => s.group));
+    const main = project.groups[0];
+    return [
+      { label: "Unlink into a new group", icon: <Unlink size={14} />, onSelect: () => onUnlink(ids) },
+      ...project.groups
+        .filter((g) => !(own.size === 1 && own.has(g.id)))
+        .map((g) => ({ label: `Move to group ${g.id}`, icon: <Users size={14} />, onSelect: () => onMoveToGroup(ids, g.id) })),
+      ...(showGroups && !(own.size === 1 && own.has(main.id))
+        ? [{ label: `Link back to group ${main.id}`, icon: <Link2 size={14} />, onSelect: () => onMoveToGroup(ids, main.id) }]
+        : []),
+    ];
+  }
+
   function menuFor(s: Source): MenuItem[] {
     return [
       { heading: s.name },
       { label: s.ticked ? "Untick" : "Tick", icon: s.ticked ? <Square size={14} /> : <CheckSquare size={14} />, keys: "Space", onSelect: () => onTick([s.id], !s.ticked) },
       { label: "Select all", icon: <ListChecks size={14} />, keys: "Ctrl+A", onSelect: () => onSelection({ ids, focus: s.id, anchor: ids[0] }) },
       { separator: true },
-      { label: "Unlink into a new group", icon: <Unlink size={14} />, onSelect: () => notWired(`Unlink ${s.name} into a new group`, "milestone 2") },
-      ...project.groups.map((g) => ({
-        label: `Move to group ${g.id}`,
-        icon: <Users size={14} />,
-        disabled: g.id === s.group,
-        onSelect: () => notWired(`Move ${s.name} to group ${g.id}`, "milestone 2"),
-      })),
+      ...groupItems([s.id]),
       { separator: true },
-      { label: "Show in file manager", icon: <FolderOpen size={14} />, onSelect: () => notWired("Show in file manager", "milestone 1") },
-      { label: "Remove from project", icon: <Trash2 size={14} />, keys: "Delete", danger: true, onSelect: () => notWired(`Remove ${s.name}`, "milestone 2") },
+      { label: "Show in file manager", icon: <FolderOpen size={14} />, onSelect: () => notWired("Show in file manager", "a later milestone") },
+      { label: "Remove from project", icon: <Trash2 size={14} />, keys: "Delete", danger: true, onSelect: () => onRemove([s.id]) },
     ];
   }
 });

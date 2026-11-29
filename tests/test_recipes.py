@@ -137,3 +137,39 @@ def test_project_file_keeps_choices(tmp_path):
     assert not saved.exists() and list((paths.data_dir() / "projects").glob("Season-*.json"))
     store.update({"storage.project_files": "off"})
     assert session.save_project([], {})["saved"] == ""
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs FFmpeg")
+def test_groups_start_with_their_own_recipes(tmp_path):
+    from amberkit.core.session import Session
+    from amberkit.core.settings import SettingsStore
+
+    videos = tmp_path / "Season"
+    videos.mkdir()
+    for name in ("E01.mkv", "E02.mkv", "NCOP.mkv"):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=4:duration=1",
+                        "-c:v", "ffv1", str(videos / name)], check=True)
+    session = Session(SettingsStore())
+    session.queue._stopping = True  # look at the queue without running it
+    proj = session.open_folder(videos)
+    a, b, c = (s["id"] for s in proj["sources"])
+    shrink, remux = recipes.load("shrink-hevc"), recipes.load("remux-languages")
+    batches = [{"sources": [a, b], "recipe": shrink, "names": {}},
+               {"sources": [c], "recipe": remux, "names": {c: {"name": "E01"}}}]
+    check = session.check(batches=batches)
+    assert check["jobs"] == 3 and any("same as" in e["message"] for e in check["errors"])  # across groups
+    batches[1]["names"] = {}
+    assert session.check(batches=batches)["errors"] == []
+    assert session.start(batches=batches)["queued"] == 3
+    routes = {j["source"]: j["route"] for j in session.queue.snapshot()}
+    assert routes == {a: "Encode → mux", b: "Encode → mux", c: "Remux"}
+
+    # Groups and removed files are kept in the project file.
+    session.save_project([{"id": "A", "kind": "video", "recipe": shrink}, {"id": "B", "kind": "encode",
+                                                                           "recipe": remux}],
+                         {c: {"group": "B", "ticked": True}})
+    session.remove_sources([b])
+    again = Session(SettingsStore()).open_folder(videos)
+    assert [(g["id"], g["kind"], g["recipe"]["name"]) for g in again["groups"]] == [
+        ("A", "video", "Shrink: HEVC"), ("B", "encode", "Remux: keep chosen languages")]
+    assert [(s["name"], s["group"]) for s in again["sources"]] == [("E01.mkv", "A"), ("NCOP.mkv", "B")]
