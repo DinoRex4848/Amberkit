@@ -93,7 +93,46 @@ def run_engine(job: dict) -> int:
             last[0] = now
             emit("stage", text=text, percent=round(percent, 1))
 
-    engines.build(model, job["width"], job["height"], job["precision"], Path(job["cache"]), log=log, stage=stage)
+    engines.build(model, job["width"], job["height"], job["precision"], Path(job["cache"]), log=log, stage=stage,
+                  dynamic=bool(job.get("dynamic")))
+    return 0
+
+
+def run_benchmark(job: dict) -> int:
+    """Time an engine on a test picture of its size: frames per second, copies to and from the GPU included
+    (as a job runs it). The result goes into the engine's .json, where Library > Models shows it."""
+    import numpy as np
+    import tensorrt as trt
+
+    from .trt_runtime import Session
+
+    path = Path(job["engine"])
+    engine = trt.Runtime(trt.Logger(trt.Logger.ERROR)).deserialize_cuda_engine(path.read_bytes())
+    if engine is None:
+        raise RuntimeError("The engine could not be loaded. Build it again (delete its engines first).")
+    session = Session(engine, (3, int(job["height"]), int(job["width"])))
+    picture = np.random.default_rng(1).random(session.input_shape, dtype=np.float32).astype(session.dtype)
+    log("Warming up.")
+    for _ in range(3):
+        session.run(picture)
+    frames, started = 0, time.monotonic()
+    while frames < 200 and (frames < 10 or time.monotonic() - started < 6):
+        session.run(picture)
+        frames += 1
+        emit("stage", text=f"Measuring: {frames} frames", percent=min(99, 100 * (time.monotonic() - started) / 6))
+    fps = frames / (time.monotonic() - started)
+    about = path.with_suffix(".json")
+    try:
+        data = json.loads(about.read_text(encoding="utf-8"))
+        data["benchmark_fps"] = round(fps, 2)
+        # A dynamic engine runs many sizes, each at its own speed: kept by size.
+        data.setdefault("benchmarks", {})[f"{session.input_shape[2]}x{session.input_shape[1]}"] = round(fps, 2)
+        data["benchmarked"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        about.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except (OSError, ValueError):
+        pass
+    emit("benchmark", fps=round(fps, 2))
+    log(f"{fps:.1f} frames per second at {session.input_shape[2]}×{session.input_shape[1]}.", "ok")
     return 0
 
 
@@ -430,7 +469,7 @@ def main(argv: list[str]) -> int:
         _end_with_parent()
     argv = [a for a in argv if a != "--watch-parent"]
     job = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
-    runner = {"engine": run_engine, "convert": run_convert, "vapoursynth": run_vapoursynth,
+    runner = {"engine": run_engine, "convert": run_convert, "benchmark": run_benchmark, "vapoursynth": run_vapoursynth,
               "ffmpeg": run_ffmpeg, "measure": run_measure, "test": run_test,
               "runtime": run_runtime, "index": run_index}[job["kind"]]
     try:

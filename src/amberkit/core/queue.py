@@ -36,7 +36,7 @@ LOG_LIMIT = 2000
 @dataclass
 class Job:
     id: str
-    kind: str  # "engine", "convert", "download" or "video"
+    kind: str  # "engine", "benchmark", "convert", "download" or "video"
     name: str
     source: str = ""
     path: Path | None = None
@@ -79,6 +79,7 @@ class Job:
             "id": self.id, "source": self.source, "name": self.name,
             # A download adds a model, as a conversion does: the window reads the model list again after either.
             "kind": "video", "engine": self.kind == "engine", "convert": self.kind in ("convert", "download"),
+            "benchmark": self.kind == "benchmark",
             "route": self.route, "state": self.state, "progress": round(self.progress, 2), "detail": self.detail,
             "fps": self.fps, "output": self.output,
             # Which model an engine build is for, so the window can show it beside the model.
@@ -278,6 +279,16 @@ class Queue:
         self.log(f"Queued an engine build for {need.model.name} at {need.width}×{need.height}.")
         return job.id
 
+    def add_benchmark(self, need: EngineNeed, depends: list[str]) -> str:
+        """Queue timing a model at a size (after its engine is built, if it must be)."""
+        with self._lock:
+            job = Job(id=f"j{next(self._ids)}", kind="benchmark", need=need, depends=list(depends),
+                      name=f"Benchmark: {need.model.name} · {need.width}×{need.height}", route="Benchmark")
+            self._jobs.append(job)
+            self._wake.notify_all()
+        self.log(f"Queued a benchmark of {need.model.name} at {need.width}×{need.height}.")
+        return job.id
+
     def add_download(self, entry: dict) -> str:
         """Queue downloading a catalog model (then converting it, if it is weights), unless it is waiting."""
         with self._lock:
@@ -365,7 +376,7 @@ class Queue:
     def _uses_gpu(job: Job) -> bool:
         """Engine builds and VapourSynth jobs may need all of the GPU's memory; a remux or a plain FFmpeg
         encode does not."""
-        return job.kind == "engine" or (job.kind == "video" and job.route == pipeline.ROUTE_VS)
+        return job.kind in ("engine", "benchmark") or (job.kind == "video" and job.route == pipeline.ROUTE_VS)
 
     def running_gpu(self) -> bool:
         """Whether a job that may need all of the GPU's memory is running (see ``_uses_gpu``)."""
@@ -462,6 +473,8 @@ class Queue:
             self._run_convert(job, ctx)
         elif job.kind == "download":
             self._run_download(job, ctx)
+        elif job.kind == "benchmark":
+            self._run_benchmark(job, ctx)
         else:
             self._run_video(job, ctx)
 
@@ -473,7 +486,7 @@ class Queue:
             return
         m = need.model
         spec = {"kind": "engine", "width": need.width, "height": need.height, "precision": need.precision,
-                "cache": str(ctx.engine_cache),
+                "cache": str(ctx.engine_cache), "dynamic": ctx.settings.get("models.engine_shape") == "dynamic",
                 "model": {"id": m.id, "name": m.name, "path": str(m.path), "scale": m.scale,
                           "graph_precision": m.graph_precision, "fp32_islands": m.fp32_islands,
                           "multiple_of": m.multiple_of}}
@@ -482,6 +495,18 @@ class Queue:
         if self._spawn(job, spec):
             job.state, job.progress, job.detail = "done", 100, f"Built in {_duration(time.time() - job.started)}"
             self.log(f"Engine ready for {m.name} at {need.width}×{need.height}.", "ok")
+
+    def _run_benchmark(self, job: Job, ctx: Context) -> None:
+        need = job.need
+        assert need is not None
+        engine = ctx.engine_path(need.model, need.width, need.height, need.precision)
+        if engine is None:
+            raise RuntimeError("Its engine is not built. Build it first (or benchmark again: the build comes first).")
+        job.detail = "Measuring"
+        self.changed()
+        if self._spawn(job, {"kind": "benchmark", "engine": str(engine), "width": need.width, "height": need.height}):
+            job.state, job.progress = "done", 100
+            job.detail = job.detail if "fps" in job.detail else "Measured"
 
     def _run_convert(self, job: Job, ctx: Context) -> None:
         assert job.weights
@@ -823,6 +848,8 @@ class Queue:
                 job.detail = msg.get("text", "")
                 self._emit({"type": "progress", "job": job.id, "source": job.source, "progress": job.progress,
                             "detail": job.detail})
+            elif msg.get("type") == "benchmark":
+                job.detail = f"{msg.get('fps', 0)} fps"
             elif msg.get("type") == "log":
                 job.log.append(msg["text"])
                 log_file.write(msg["text"] + "\n")

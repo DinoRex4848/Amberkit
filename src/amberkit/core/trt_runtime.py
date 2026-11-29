@@ -48,20 +48,38 @@ def load_engine(path: str) -> Any:
     return engine
 
 
-class Session:
-    """One engine context with its own stream and buffers. Not thread-safe; use one per thread."""
+def is_dynamic(engine: Any) -> bool:
+    """Whether the engine takes a range of picture sizes (its input's height and width are open)."""
+    name = next(engine.get_tensor_name(i) for i in range(engine.num_io_tensors)
+                if engine.get_tensor_mode(engine.get_tensor_name(i)) == trt.TensorIOMode.INPUT)
+    return any(int(v) < 0 for v in engine.get_tensor_shape(name))
 
-    def __init__(self, engine: Any):
+
+class Session:
+    """One engine context with its own stream and buffers. Not thread-safe; use one per thread.
+
+    ``shape`` (channels, height, width) is the picture size: required for a dynamic engine, which takes a
+    range of sizes and is set to this one; a static engine takes only its own and ignores it."""
+
+    def __init__(self, engine: Any, shape: tuple[int, int, int] | None = None):
         names = [engine.get_tensor_name(i) for i in range(engine.num_io_tensors)]
         inputs = [n for n in names if engine.get_tensor_mode(n) == trt.TensorIOMode.INPUT]
         outputs = [n for n in names if engine.get_tensor_mode(n) == trt.TensorIOMode.OUTPUT]
         if len(inputs) != 1 or len(outputs) != 1:
             raise RuntimeError("The engine must have one input and one output.")
-        self.input_shape = tuple(int(v) for v in engine.get_tensor_shape(inputs[0]))[1:]
-        self.output_shape = tuple(int(v) for v in engine.get_tensor_shape(outputs[0]))[1:]
         self.dtype = np.dtype(trt.nptype(engine.get_tensor_dtype(inputs[0])))
         self.out_dtype = np.dtype(trt.nptype(engine.get_tensor_dtype(outputs[0])))
         self.context = engine.create_execution_context()
+        if is_dynamic(engine):
+            if shape is None:
+                raise RuntimeError("A dynamic engine needs the picture size it is to run.")
+            low, _, high = engine.get_tensor_profile_shape(inputs[0], 0)
+            if not (low[2] <= shape[1] <= high[2] and low[3] <= shape[2] <= high[3]):
+                raise RuntimeError(f"The engine takes pictures from {low[3]}×{low[2]} to {high[3]}×{high[2]}, "
+                                   f"not {shape[2]}×{shape[1]}.")
+            self.context.set_input_shape(inputs[0], (1, *shape))
+        self.input_shape = tuple(int(v) for v in self.context.get_tensor_shape(inputs[0]))[1:]
+        self.output_shape = tuple(int(v) for v in self.context.get_tensor_shape(outputs[0]))[1:]
         self.stream = _check(cr.cudaStreamCreate())
         self.host_in_ptr, self.host_in = _pinned(self.input_shape, self.dtype)
         self.host_out_ptr, self.host_out = _pinned(self.output_shape, self.out_dtype)

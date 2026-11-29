@@ -215,11 +215,12 @@ export function App() {
     (q: QueueItem[], paused: boolean) => {
       setQueue(q);
       setQueuePaused(paused);
-      const finished = q.filter((j) => (j.convert || j.engine) && j.state === "done" && !modelJobsDone.current.has(j.id));
+      const finished = q.filter((j) => (j.convert || j.engine || j.benchmark) && j.state === "done" && !modelJobsDone.current.has(j.id));
       if (!finished.length) return;
       finished.forEach((j) => modelJobsDone.current.add(j.id));
       const fresh = finished.filter((j) => j.convert);
       for (const j of finished.filter((j) => j.engine)) notify.push("ok", "Engine ready", j.name.replace(/^Engine: /, ""));
+      for (const j of finished.filter((j) => j.benchmark)) notify.push("ok", j.name.replace(/^Benchmark: /, ""), `${j.detail} (frames per second through the model alone).`);
       api
         .models()
         .then((m) => {
@@ -1266,6 +1267,7 @@ export function App() {
             onImport={(kind) => void importFile(kind)}
             onOpenFolder={reveal}
             models={models}
+            onModels={setModels}
             onAddModel={addModel}
             onBuildEngine={buildEngine}
             queue={queue}

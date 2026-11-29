@@ -41,7 +41,7 @@ def model(clip: vs.VideoNode, engine_path: str, sessions: int = 2) -> vs.VideoNo
     from .trt_runtime import Session
 
     engine = _engine(engine_path)
-    pool = [Session(engine) for _ in range(max(1, sessions))]
+    pool = [Session(engine, (3, clip.height, clip.width)) for _ in range(max(1, sessions))]
     first = pool[0]
     want = vs.RGBH if first.dtype == np.float16 else vs.RGBS
     if clip.format.id != want:

@@ -150,7 +150,10 @@ export interface Model {
   description?: string;
   arch?: string;
   /** Engines already built for this model on this computer. */
-  engines?: { width: number; height: number; precision: string; gpu: string; usable?: boolean }[];
+  engines?: { width: number; height: number; precision: string; gpu: string; usable?: boolean; fps?: number | null; dynamic?: boolean; benchmarks?: Record<string, number> }[];
+  /** Who made it and its licence, when its model.toml says (catalog downloads). */
+  author?: string;
+  licence?: string;
 }
 
 export interface ModelsInfo {
@@ -330,8 +333,10 @@ export interface QueueItem {
   detail: string;
   /** An engine build, queued ahead of the jobs that need it. */
   engine?: boolean;
-  /** Converting model weights to ONNX. */
+  /** Converting model weights to ONNX, or downloading a catalog model. */
   convert?: boolean;
+  /** Timing a model at a size (Library > Models > Benchmark). */
+  benchmark?: boolean;
   /** Engine builds: the model id and picture size. */
   model?: string;
   size?: number[];

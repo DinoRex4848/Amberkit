@@ -41,3 +41,71 @@ def test_engines_are_listed_with_their_model(tmp_path):
     # Only engines whose file exists count; the leftover .json without an engine is ignored.
     assert [(e["width"], e["height"]) for e in built] == [(1920, 1080)]
     assert model.scale == 2
+
+
+def _session_with_model(tmp_path):
+    from amberkit.core.session import Session
+    from amberkit.core.settings import SettingsStore
+
+    session = Session(SettingsStore())
+    session.queue._stopping = True
+    folder = session.models_folder()
+    package = folder / "tiny"
+    package.mkdir(parents=True)
+    tiny_model(package / "model.onnx")
+    (package / "model.toml").write_text('[model]\nname = "Tiny"\nscale = 2\nauthor = "Me"\nlicence = "MIT"\n',
+                                        encoding="utf-8")
+    model = models.list_models(folder)[0][0]
+    cache = session.engine_cache()
+    cache.mkdir(parents=True, exist_ok=True)
+    digest = models.file_hash(model.path)
+    for name, other in (("mine", False), ("other", True)):
+        (cache / f"{name}.engine").write_bytes(b"x" * 1000)
+        (cache / f"{name}.json").write_text(json.dumps({"model_sha256": "zz" if other else digest, "width": 64,
+                                                        "height": 64, "precision": "fp16", "gpu": "G",
+                                                        "benchmark_fps": 12.5}), encoding="utf-8")
+    return session, model, cache
+
+
+def test_a_models_engines_can_be_deleted_and_the_cache_cleared(tmp_path):
+    session, model, cache = _session_with_model(tmp_path)
+    try:
+        listed = session.list_models()["models"][0]
+        assert listed["author"] == "Me" and listed["licence"] == "MIT" and listed["engines"][0]["fps"] == 12.5
+        assert session.engine_cache_size()["engines"] == 2
+        assert session.delete_engines(model.id)["removed"] == 1
+        assert not (cache / "mine.engine").exists() and (cache / "other.engine").exists()
+        (cache / "timing_x.cache").write_bytes(b"t")
+        assert session.clear_engines()["removed"] == 1
+        assert not list(cache.glob("*"))
+    finally:
+        session.close()
+
+
+def test_a_model_is_deleted_with_its_engines_unless_a_job_needs_it(tmp_path):
+    from amberkit.core import pipeline
+    from amberkit.core.session import SessionError
+
+    session, model, cache = _session_with_model(tmp_path)
+    try:
+        session.queue.add_engine(pipeline.EngineNeed(model, 64, 64, "fp16"))
+        with pytest.raises(SessionError, match="in the queue"):
+            session.delete_model(model.id)
+        session.queue._jobs.clear()
+        out = session.delete_model(model.id)
+        assert out["deleted"] == "Tiny" and out["models"] == []
+        assert not (session.models_folder() / "tiny").exists()
+        assert not (cache / "mine.engine").exists() and (cache / "other.engine").exists()
+    finally:
+        session.close()
+
+
+def test_a_benchmark_builds_its_engine_first(tmp_path):
+    session, model, cache = _session_with_model(tmp_path)
+    try:
+        session.engine_path = lambda *a: None  # not built
+        session.benchmark(model.id, 640, 360)
+        jobs = session.queue.jobs()
+        assert [j.kind for j in jobs] == ["engine", "benchmark"] and jobs[1].depends == [jobs[0].id]
+    finally:
+        session.close()

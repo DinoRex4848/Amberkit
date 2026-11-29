@@ -99,16 +99,3 @@ page = "https://github.com/Kim2091/Kim2091-Models/releases/tag/2x-AnimeSharpV4"
 url = "https://github.com/Kim2091/Kim2091-Models/releases/download/2x-AnimeSharpV4/2x-AnimeSharpV4_Fast_RCAN_PU.safetensors"
 size = 31359158
 sha256 = "b641c9eb10b43f26538177aa8f0fef8b9fc2a153afd1431d0a062a84c49ce6d0"
-
-[[model]]
-id = "2x-animeup"
-name = "2x-AnimeUp"
-author = "Kim2091"
-scale = 2
-description = "A light, fast 2× model for anime (TSPAN). Downloads as a ready ONNX model: no conversion needed."
-licence = "CC BY-NC-SA 4.0"
-licence_url = "https://github.com/Kim2091/Kim2091-Models/blob/main/LICENSE.md"
-page = "https://github.com/Kim2091/Kim2091-Models/releases/tag/2x-AnimeUp"
-url = "https://github.com/Kim2091/Kim2091-Models/releases/download/2x-AnimeUp/2x-AnimeUp_fp32.onnx"
-size = 1951250
-sha256 = "c145e0365d51778e9018da7a3b8185d35d11fe538f828b960a84432b37b5c292"

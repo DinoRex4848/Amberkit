@@ -39,11 +39,14 @@ class Model:
     description: str = ""
     #: The architecture, when known (converted models record it).
     arch: str = ""
+    #: Who made it and under what licence, when its model.toml says (catalog downloads record both).
+    author: str = ""
+    licence: str = ""
 
     def to_dict(self) -> dict:
         return {"id": self.id, "name": self.name, "file": self.path.name, "scale": self.scale,
                 "precision": self.graph_precision, "islands": self.fp32_islands, "description": self.description,
-                "arch": self.arch}
+                "arch": self.arch, "author": self.author, "licence": self.licence}
 
 
 def models_dir(setting: str = "") -> Path:
@@ -82,6 +85,11 @@ def inspect(onnx_path: Path, manifest: dict | None = None) -> Model:
                          "Save the model as one .onnx file.")
     if len(graph.input) != 1 or len(graph.output) != 1:
         raise ModelError(f"{onnx_path.name} must have one input and one output (an image in, an image out).")
+    shape_in = [d.dim_value for d in graph.input[0].type.tensor_type.shape.dim]
+    if len(shape_in) == 4 and shape_in[1] and shape_in[1] != 3:
+        frames = f" ({shape_in[1] // 3} frames at once)" if shape_in[1] % 3 == 0 else ""
+        raise ModelError(f"{onnx_path.name} takes {shape_in[1]} channels{frames}. Amberkit runs models on one RGB "
+                         "frame at a time (3 channels); multi-frame models are not supported yet.")
     elem = graph.input[0].type.tensor_type.elem_type
     precision = {onnx.TensorProto.FLOAT: "fp32", onnx.TensorProto.FLOAT16: "fp16"}.get(elem)
     if precision is None:
@@ -116,6 +124,8 @@ def inspect(onnx_path: Path, manifest: dict | None = None) -> Model:
         multiple_of=int(io.get("multiple_of", 1) or 1),
         description=str(meta.get("description") or ""),
         arch=str(meta.get("arch") or ""),
+        author=str(meta.get("author") or ""),
+        licence=str(meta.get("licence") or meta.get("license") or ""),
     )
     _cache[key] = model
     return model

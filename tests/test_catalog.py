@@ -12,7 +12,7 @@ from amberkit.core import catalog, paths
 
 def test_amberkits_catalog_is_valid():
     found, problems = catalog.entries([])
-    assert problems == [] and len(found) >= 8
+    assert problems == [] and len(found) >= 7
     for e in found:
         assert e["url"].startswith("https://") and len(e["sha256"]) == 64 and e["licence"] and e["size"] > 0
         assert e["kind"] in ("weights", "onnx") and e["scale"] in (1, 2, 4)
@@ -140,3 +140,19 @@ def test_a_downloaded_onnx_becomes_a_model_package_with_its_licence(tmp_path, mo
     assert [m.id for m in found] == ["tiny-test"] and found[0].scale == 2
     assert catalog.installed(folder) == ({"tiny-test"}, {entry["sha256"]})
     assert not list((paths.cache_dir() / "downloads").glob("*"))  # the download is not kept twice
+
+
+def test_a_multi_frame_model_is_refused_in_plain_words(tmp_path):
+    onnx = pytest.importorskip("onnx")
+    from onnx import TensorProto, helper
+
+    from amberkit.core import models
+
+    inp = helper.make_tensor_value_info("input", TensorProto.FLOAT, ["n", 15, "h", "w"])
+    out = helper.make_tensor_value_info("output", TensorProto.FLOAT, ["n", 3, "h", "w"])
+    w = helper.make_tensor("w", TensorProto.FLOAT, [3, 15, 1, 1], [0.0] * 45)
+    graph = helper.make_graph([helper.make_node("Conv", ["input", "w"], ["output"])], "g", [inp], [out], [w])
+    path = tmp_path / "temporal.onnx"
+    onnx.save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)]), str(path))
+    with pytest.raises(models.ModelError, match="5 frames at once"):
+        models.inspect(path)

@@ -392,6 +392,27 @@ def create_app(
                      height: int = Body(..., embed=True)) -> dict:
         return plain(session.build_engine, model, width, height)
 
+    @app.post("/api/models/benchmark")
+    def benchmark_model(model: str = Body(..., embed=True), width: int = Body(..., embed=True),
+                        height: int = Body(..., embed=True)) -> dict:
+        return plain(session.benchmark, model, width, height)
+
+    @app.post("/api/models/delete")
+    def delete_model(model: str = Body(..., embed=True)) -> dict:
+        return plain(session.delete_model, model)
+
+    @app.post("/api/models/delete-engines")
+    def delete_engines(model: str = Body(..., embed=True)) -> dict:
+        return plain(session.delete_engines, model)
+
+    @app.get("/api/engines")
+    def engine_cache() -> dict:
+        return session.engine_cache_size()
+
+    @app.post("/api/engines/clear")
+    def clear_engines() -> dict:
+        return plain(session.clear_engines)
+
     @app.get("/api/runtime")
     def runtime(refresh: bool = False) -> dict:
         return session.runtime(refresh)

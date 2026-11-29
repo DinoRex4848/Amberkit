@@ -7,10 +7,19 @@ export function activeBuild(queue: QueueItem[], model: string, size?: [number, n
   );
 }
 
-/** Whether a job would use an engine already built: same size, and built for this GPU, TensorRT and precision. */
+/** Whether a job would use an engine already built for this GPU, TensorRT and precision: one of this size, or a
+ *  dynamic one that takes it (its width and height are the largest it takes). */
 export function hasEngine(model: Model | undefined, size: [number, number]): boolean {
-  return !!model?.engines?.some((e) => e.width === size[0] && e.height === size[1] && e.usable !== false);
+  return !!model?.engines?.some(
+    (e) =>
+      e.usable !== false &&
+      (e.dynamic ? e.width >= size[0] && e.height >= size[1] && Math.min(size[0], size[1]) >= 64 : e.width === size[0] && e.height === size[1]),
+  );
 }
+
+/** How an engine is described: "1920×1080", or "any size up to 1920×1088" for a dynamic one. */
+export const engineText = (e: { width: number; height: number; dynamic?: boolean }) =>
+  e.dynamic ? `any size up to ${e.width}×${e.height}` : `${e.width}×${e.height}`;
 
 export const sizeText = (w: number, h: number) => `${w}×${h}`;
 

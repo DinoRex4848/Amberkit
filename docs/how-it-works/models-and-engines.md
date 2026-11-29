@@ -44,7 +44,6 @@ Amberkit's own catalog (`src/amberkit/data/catalog.toml`) starts with models who
 | realesr-animevideov3 | 4× | anime video, very fast | BSD-3-Clause |
 | realesr-general-x4v3 | 4× | general, fast | BSD-3-Clause |
 | 2x-AnimeSharpV4, and its Fast version | 2× | anime | CC BY-NC-SA 4.0 |
-| 2x-AnimeUp | 2× | anime, fast (a ready ONNX model) | CC BY-NC-SA 4.0 |
 
 **More catalogs.** Settings > Models & engines > **Catalog addresses** takes the addresses (https) of more catalog files, separated by spaces or commas, such as a models repository's. They are read when the catalog opens; one that cannot be read is named at the top, and the rest still show. A model id already listed is not listed again.
 
@@ -97,18 +96,38 @@ The GPU does not run the ONNX file directly. TensorRT turns it into an **engine*
 - Engines are built at TensorRT's highest optimisation level, 5. For PLKSR Mini at 1080p this gives an engine twice as fast as the default level (16 fps against 8 on an RTX 4080 Super). The first build takes about a minute; later builds reuse a timing cache and take seconds.
 - The engine's file name records the model's checksum, the size, the precision, the GPU and the TensorRT version. A new GPU, a new TensorRT or an edited model simply builds a new engine; nothing has to be cleared by hand. A driver update alone does not need one.
 - The `.json` beside each engine also records the fp32 islands it was built with and the builder level. If either no longer matches (say `fp32_islands` was changed in a model's `model.toml`), the engine is built again.
-- Every new engine is checked on a test picture before it is used. One that gives invalid numbers (NaN or infinity) is refused, with advice on keeping more blocks in 32-bit.
+- Every new engine is **checked before it is used**. A test picture (gradients, edges and fine detail) goes through it, and a crop of the same picture goes through the model itself, run on the CPU by ONNX Runtime in the model's own precision. The inside of the crop is compared (a model sees past a crop's edges, so its border is left out); the crop keeps the CPU's part to a second or two even for heavy models, and is placed on a 64-pixel grid so models that work in windows (transformers) see the same windows. A working 16-bit engine differs by about 0.001 on average (on a 0 to 1 scale); more than 0.03 means the engine is wrong. The log says how close it came. An engine that gives invalid numbers (NaN or infinity) is refused.
+- **Automatic precision fallback.** When a 16-bit engine of a 32-bit model does not match (blocks that overflow in 16-bit, which Amberkit does not know of for that model), it is built again in 32-bit, slower but right, and the log says so. Its `.json` records `built_as = "fp32"`. A model that takes only one fixed picture size, or one ONNX Runtime cannot run, is checked for invalid numbers only, and the log says why.
 - Engines are kept apart from models, in Amberkit's data folder under `engines` (on Linux `~/.local/share/Amberkit/engines`, on Windows `%APPDATA%\Amberkit\engines`), or in Settings > Models & engines > Engine cache folder. **Library > Models > Engines folder** opens it. Each engine has a `.json` beside it saying which model, size, GPU and TensorRT it was built for. Deleting them is safe: they are built again when needed.
 
 ### Seeing what is built
 
 Converting gives a model; it does not build an engine, because an engine is for one picture size and the size comes from your videos. To see where a model stands:
 
-- **Library > Models**: each model's card lists the sizes it has engines for, or says it has none yet. While a conversion or an engine build runs, a strip at the top shows it with its current step, the time so far and a progress bar.
+- **Library > Models**: each model's card lists the engines built for it (a size, or *any size up to* one for a dynamic engine), with their benchmark speeds, and its author and licence when its `model.toml` says. While a conversion, download or engine build runs, a strip at the top shows it with its current step, the time so far and a progress bar.
 - **The Model layer** in the recipe: under the model picker, a line says whether the engine for the selected file's size is ready, being built, or not built yet, with a **Build now** button.
 - **The queue** shows engine builds like any job, with their phase and time so far. A toast says when an engine is ready.
 
 TensorRT reports its build in phases. The longest is timing each layer of the model, shown as "step N of M"; the progress bar is a rough guide.
+
+### Dynamic engines
+
+Settings > Models & engines > **Engine shapes**:
+
+- **Static** (the default) builds an engine for each picture size. It is the fastest way, and a folder of one size needs one build.
+- **Dynamic** builds one engine per model that takes any size from 64×64 up to 1920×1088, or up to the largest size it is built for if that is bigger (sizes are rounded up to a multiple of 8). A folder of mixed sizes (DVD, 720p and 1080p episodes) then needs one build. It is tuned for the size it was first built for and runs other sizes a little slower. The file name says `dyn1920x1088` instead of one size.
+
+A job uses an engine built for exactly its size when there is one, and otherwise, with Dynamic chosen, a dynamic engine that takes the size (the smallest one that does). A size larger than every dynamic engine builds a new one that covers it.
+
+### Benchmark, deleting, and clearing engines
+
+Right-click a model in **Library > Models**:
+
+- **Benchmark at** a size (the open folder's sizes, and 1920×1080) queues timing the model at that size, building its engine first if needed. It runs a test picture through the engine for a few seconds and reports frames per second, copies to and from the GPU included, through the model alone (decoding, filters and encoding are not counted). The speed shows on the model's card; a dynamic engine keeps one per size.
+- **Delete its engines** removes the engines built for that model; they are built again when a job needs them.
+- **Delete** removes the model from your models folder (its package folder, or its `.onnx` file) with its engines, after asking. A model a waiting or running job uses cannot be deleted: cancel the job first.
+
+The **Engines** button in Library > Models shows the engine cache's size and clears every engine (and the timing caches), after asking. Clearing waits while an engine build, a benchmark or a job using a model is in the queue.
 
 ### Precision
 
@@ -117,7 +136,11 @@ Settings > Models & engines > Default precision chooses the engine precision for
 - **FP16** (the default): faster, and what most upscaling models are made for. The model is converted to 16-bit float, keeping its overflow-prone blocks in 32-bit.
 - **FP32**: slower, for models that misbehave in 16-bit.
 
-A model stored in FP16 always gets an FP16 engine.
+A model stored in FP16 always gets an FP16 engine. A 32-bit model whose 16-bit engine does not match it is built in FP32 by itself (see the check above).
+
+### Models Amberkit cannot run
+
+A model must take one RGB picture (3 channels) and give one back. **Multi-frame** models, which take several frames at once (15 channels for 5 frames, as some video models do), are refused when added, saying so; they are not supported yet.
 
 ## How the model runs
 

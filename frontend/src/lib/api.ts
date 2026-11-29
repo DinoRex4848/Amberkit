@@ -102,6 +102,11 @@ export const api = {
     call<{ episodes: TitleEpisode[] }>("POST", "/api/titles/episodes", { show, seasons }),
   titleKey: (key?: string) =>
     key === undefined ? call<{ set: boolean; file: string }>("GET", "/api/titles/key") : call<{ set: boolean; file: string }>("POST", "/api/titles/key", { key }),
+  benchmarkModel: (model: string, width: number, height: number) => call<{ queued: boolean }>("POST", "/api/models/benchmark", { model, width, height }),
+  deleteModel: (model: string) => call<ModelsInfo & { deleted: string }>("POST", "/api/models/delete", { model }),
+  deleteEngines: (model: string) => call<ModelsInfo & { removed: number }>("POST", "/api/models/delete-engines", { model }),
+  engineCache: () => call<{ bytes: number; engines: number; folder: string }>("GET", "/api/engines"),
+  clearEngines: () => call<ModelsInfo & { removed: number; bytes: number }>("POST", "/api/engines/clear"),
   catalog: () => call<{ models: CatalogModel[]; problems: string[]; convert: boolean }>("GET", "/api/catalog"),
   catalogDownload: (model: string) => call<{ queued: string }>("POST", "/api/catalog/download", { model }),
   trackStarts: () => call<{ sources: Record<string, TrackChoice[]> }>("GET", "/api/project/starts"),

@@ -13,6 +13,7 @@ from typing import Any, Callable
 import hashlib
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -267,9 +268,14 @@ class Session:
         return self._gpu
 
     def engine_path(self, model: Model, width: int, height: int, precision: str) -> Path | None:
+        """The engine a job at this size would use: one built for exactly this size (the fastest), or else, with
+        Settings > Models & engines > Engine shapes on Dynamic, a dynamic engine that takes it."""
         gpu, trt = self._gpu_and_trt()
-        return engines.find(self.engine_cache(), engines.EngineKey(self.model_hash(model), width, height, precision,
-                                                                   gpu, trt), model)
+        key = engines.EngineKey(self.model_hash(model), width, height, precision, gpu, trt)
+        found = engines.find(self.engine_cache(), key, model)
+        if found is None and self.settings().get("models.engine_shape") == "dynamic":
+            found = engines.find_dynamic(self.engine_cache(), key, model)
+        return found
 
     # ------------------------------------------------------------ models
 
@@ -295,8 +301,11 @@ class Session:
             want = "fp16" if m.graph_precision == "fp16" or setting != "fp32" else "fp32"
             out.append({**m.to_dict(), "engines": [
                 {"width": e["width"], "height": e["height"], "precision": e["precision"], "gpu": e["gpu"],
+                 "fps": e.get("benchmark_fps"), "dynamic": bool(e.get("dynamic")),
+                 "benchmarks": e.get("benchmarks") if isinstance(e.get("benchmarks"), dict) else {},
                  # What a job would use now: this GPU, this TensorRT, the precision Settings ask for.
                  "usable": (e.get("gpu") == gpu and e.get("tensorrt") == trt and e["precision"] == want
+                            and (not e.get("dynamic") or self.settings().get("models.engine_shape") == "dynamic")
                             and e.get("fp32_islands", engines.islands_for(m, want)) == engines.islands_for(m, want))}
                 for e in built if e.get("model_sha256") == digest
             ]})
@@ -315,6 +324,98 @@ class Session:
             return {"converting": job, **self.list_models()}
         model = models.add(self.models_folder(), path)
         return {"added": model.to_dict(), **self.list_models()}
+
+    def benchmark(self, model_id: str, width: int, height: int) -> dict[str, Any]:
+        """Queue timing a model at a picture size, building its engine first if it is not built."""
+        if not (16 <= width <= 8192 and 16 <= height <= 8192):
+            raise SessionError("Choose a picture size between 16 and 8192 pixels.")
+        model = models.find(self.models_folder(), model_id)
+        precision = "fp16" if model.graph_precision == "fp16" or self.settings().get("models.precision") != "fp32" \
+            else "fp32"
+        need = pipeline.EngineNeed(model, width, height, precision)
+        depends = [] if self.engine_path(model, width, height, precision) else [self.queue.add_engine(need)]
+        self.queue.add_benchmark(need, depends)
+        self.queue.changed()
+        return {"queued": True}
+
+    def _model_busy(self, model_id: str) -> str:
+        """Why a model cannot be deleted (or its engines removed) now: a waiting or running job needs it."""
+        for j in self.queue.jobs():
+            if j.state not in ("queued", "running"):
+                continue
+            if j.need is not None and j.need.model.id == model_id:
+                return f"{j.name} is in the queue. Cancel it first."
+            layers = (j.recipe or {}).get("video", {}).get("layers", []) if j.kind == "video" else []
+            if any(l.get("type") == "model" and l.get("model") == model_id and l.get("enabled", True) for l in layers):
+                return f"{j.name} in the queue uses this model. Cancel it first, or wait for it."
+        return ""
+
+    def _engines_of(self, model: Model) -> list[Path]:
+        digest = self.model_hash(model)
+        out = []
+        for about in self.engine_cache().glob("*.json"):
+            try:
+                if json.loads(about.read_text(encoding="utf-8")).get("model_sha256") == digest:
+                    out.append(about.with_suffix(".engine"))
+            except (OSError, ValueError):
+                continue
+        return out
+
+    @staticmethod
+    def _remove_engine(engine: Path) -> None:
+        for path in (engine, engine.with_suffix(".json")):
+            path.unlink(missing_ok=True)
+
+    def delete_engines(self, model_id: str) -> dict[str, Any]:
+        """Remove the engines built for one model (they are built again when needed)."""
+        why = self._model_busy(model_id)
+        if why:
+            raise SessionError(why)
+        model = models.find(self.models_folder(), model_id)
+        found = self._engines_of(model)
+        for engine in found:
+            self._remove_engine(engine)
+        self.queue.log(f"Removed {len(found)} engine{'s' if len(found) != 1 else ''} of {model.name}.")
+        return {"removed": len(found), **self.list_models()}
+
+    def delete_model(self, model_id: str) -> dict[str, Any]:
+        """Delete a model (its package folder, or its .onnx file) and the engines built for it."""
+        why = self._model_busy(model_id)
+        if why:
+            raise SessionError(why)
+        folder = self.models_folder()
+        model = models.find(folder, model_id)
+        for engine in self._engines_of(model):
+            self._remove_engine(engine)
+        package = model.path.parent
+        if package.resolve() != folder.resolve() and package.parent.resolve() == folder.resolve():
+            shutil.rmtree(package)  # a package: the folder holds only this model
+        else:
+            model.path.unlink()
+        self.queue.log(f"Deleted the model {model.name}.")
+        return {"deleted": model.name, **self.list_models()}
+
+    def engine_cache_size(self) -> dict[str, Any]:
+        cache = self.engine_cache()
+        files = [p for p in cache.glob("*") if p.is_file()] if cache.is_dir() else []
+        return {"bytes": sum(p.stat().st_size for p in files), "engines": sum(1 for p in files if p.suffix == ".engine"),
+                "folder": str(cache)}
+
+    def clear_engines(self) -> dict[str, Any]:
+        """Remove every built engine (they are built again when a job needs them)."""
+        if self.queue.running_gpu() or any(j.kind in ("engine", "benchmark") and j.state == "queued"
+                                           for j in self.queue.jobs()):
+            raise SessionError("An engine build, a benchmark or a job using a model is in the queue. Wait for it, "
+                               "or cancel it, then clear the engines.")
+        cache = self.engine_cache()
+        removed = 0
+        for engine in cache.glob("*.engine") if cache.is_dir() else []:
+            self._remove_engine(engine)
+            removed += 1
+        for timing in cache.glob("timing_*.cache") if cache.is_dir() else []:
+            timing.unlink(missing_ok=True)
+        self.queue.log(f"Cleared the engine cache: {removed} engine{'s' if removed != 1 else ''} removed.")
+        return {"removed": removed, **self.engine_cache_size(), **self.list_models()}
 
     def catalog(self) -> dict[str, Any]:
         """The models that can be downloaded (Amberkit's catalog and any added in Settings), each saying
