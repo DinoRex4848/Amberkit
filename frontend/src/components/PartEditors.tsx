@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FakeCaret } from "./FakeCaret";
 import { FolderOpen, Info, Link2, Unlink2 } from "lucide-react";
 import { cleanName, mirrorEdit, stem } from "../lib/names";
@@ -48,6 +48,13 @@ export function TracksEditor({
   // ``tick`` counts cursor changes: the drawn cursors restart their blink together on each one.
   const [cursor, setCursor] = useState<{ field: "name" | "title"; focus: string; at: Record<string, number>; tick: number } | null>(null);
   const boxes = useRef<Record<string, HTMLInputElement | null>>({});
+  // Click and drag down the file names to select a run of episodes, as in Sources.
+  const drag = useRef<{ start: string; moved: boolean } | null>(null);
+  useEffect(() => {
+    const end = () => window.setTimeout(() => (drag.current = null), 0);
+    window.addEventListener("pointerup", end);
+    return () => window.removeEventListener("pointerup", end);
+  }, []);
   const mirroring = cursor?.field ?? null;
   useLayoutEffect(() => {
     // The box with focus shows its real cursor where Amberkit put it.
@@ -328,7 +335,21 @@ export function TracksEditor({
                         <td
                           className="muted file-cell"
                           title="Click to select; Ctrl or Shift to select several. Then typing in one of their boxes types in all of them (F2 jumps to the name)"
-                          onClick={(e) => pick(layout.files, src.id, e)}
+                          onPointerDown={(e) => {
+                            if (e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey) drag.current = { start: src.id, moved: false };
+                          }}
+                          onPointerEnter={(e) => {
+                            if (!drag.current || !(e.buttons & 1)) return;
+                            const ids = layout.files.map((f) => f.id);
+                            if (!ids.includes(drag.current.start)) return;
+                            drag.current.moved = true;
+                            const [a, b] = [ids.indexOf(drag.current.start), ids.indexOf(src.id)].sort((x, y) => x - y);
+                            setSelected({ ids: ids.slice(a, b + 1), anchor: drag.current.start });
+                          }}
+                          onClick={(e) => {
+                            if (drag.current?.moved) return;
+                            pick(layout.files, src.id, e);
+                          }}
                         >
                           {src.name}
                         </td>
