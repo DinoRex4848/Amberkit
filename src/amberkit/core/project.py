@@ -116,8 +116,9 @@ class Project:
                 return s
         raise KeyError(source_id)
 
-    def to_dict(self, recipes: list[dict] | None = None) -> dict[str, Any]:
-        """The shape the interface draws (see frontend/src/lib/types.ts)."""
+    def to_dict(self, recipes: list[dict] | None = None, rules: tracks.Rules | None = None) -> dict[str, Any]:
+        """The shape the interface draws (see frontend/src/lib/types.ts). ``rules`` (Settings > Tracks &
+        names) say where files without an arrangement of their own start."""
         layouts: dict[tuple, str] = {}
         layout_list = []
         sources = []
@@ -131,7 +132,7 @@ class Project:
                 layouts[key] = f"L{len(layouts) + 1}"
                 # "start": the arrangement a file of this layout starts with, and Reset goes back to.
                 layout_list.append({"id": layouts[key], "tracks": _layout_tracks(info),
-                                    "start": tracks.default_arrangement(info) if info else []})
+                                    "start": tracks.default_arrangement(info, rules) if info else []})
             badges = []
             if info and info.hdr:
                 badges.append(info.hdr)
@@ -142,7 +143,7 @@ class Project:
                 "progress": 0, "badges": badges, "group": s.group if s.group in group_ids else self.groups[0]["id"],
                 "layout": layouts[key],
                 # Its track arrangement: the one set in Tracks & names, or else the source's.
-                "tracks": tracks.arrangement_of(info, s.tracks, s.drop) if info else [],
+                "tracks": tracks.arrangement_of(info, s.tracks, s.drop, rules) if info else [],
                 "info": info.info if info else s.problem,
                 "size": [info.width, info.height] if info else [0, 0],
                 "title": info.title if info else "",

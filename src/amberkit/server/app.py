@@ -239,6 +239,12 @@ def create_app(
     def remove_sources(sources: list[str] = Body(..., embed=True)) -> dict:
         return session.remove_sources(sources)
 
+    @app.get("/api/project/starts")
+    def track_starts() -> dict:
+        """Where each layout's files start in Tracks & names under the current settings (after a change to
+        Settings > Tracks & names)."""
+        return {"layouts": [{"id": l["id"], "start": l["start"]} for l in session.project_dict()["layouts"]]}
+
     @app.post("/api/project/save")
     def save_project(groups: list[dict[str, Any]] = Body(..., embed=True),
                      files: dict[str, Any] = Body(..., embed=True)) -> dict:

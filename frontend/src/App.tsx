@@ -269,6 +269,26 @@ export function App() {
   valuesRef.current = values;
   const saveChain = useRef<Promise<unknown>>(Promise.resolve());
   const saveSeq = useRef(0);
+  // Settings > Tracks & names changed: files still where their layout started move to the new start; files
+  // whose tracks were arranged by hand keep their arrangement.
+  const refreshStarts = useCallback(() => {
+    api
+      .trackStarts()
+      .then((r) => {
+        const fresh = new Map(r.layouts.map((l) => [l.id, l.start]));
+        setProjectState((p) => {
+          if (!p) return p;
+          const same = (a: TrackChoice[] | undefined, b: TrackChoice[] | undefined) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+          const old = new Map(p.layouts.map((l) => [l.id, l.start]));
+          return {
+            ...p,
+            layouts: p.layouts.map((l) => ({ ...l, start: fresh.get(l.id) ?? l.start })),
+            sources: p.sources.map((s) => (fresh.has(s.layout) && same(s.tracks, old.get(s.layout)) ? { ...s, tracks: fresh.get(s.layout)! } : s)),
+          };
+        });
+      })
+      .catch(() => undefined);
+  }, []);
   const changeSetting = useCallback(
     (key: string, value: unknown) => {
       const previous = valuesRef.current[key];
@@ -278,6 +298,7 @@ export function App() {
         .then(() => api.putSettings({ [key]: value }))
         .then((r) => {
           if (seq === saveSeq.current) setValues(r.values);
+          if (key.startsWith("tracks.")) refreshStarts();
         })
         .catch((e: ApiError) => {
           // Undo just this change, unless something newer already replaced it.
@@ -285,7 +306,7 @@ export function App() {
           notify.push("danger", "Could not save that setting", e.message);
         });
     },
-    [notify],
+    [notify, refreshStarts],
   );
 
   const resetCategory = useCallback(
@@ -294,10 +315,11 @@ export function App() {
         .resetSettings(category)
         .then((r) => {
           setValues(r.values);
+          if (category === "tracks") refreshStarts();
           notify.push("ok", "Settings reset to their defaults");
         })
         .catch((e: ApiError) => notify.push("danger", "Could not reset", e.message)),
-    [notify],
+    [notify, refreshStarts],
   );
 
   const pickFolder = useCallback(

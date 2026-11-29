@@ -14,7 +14,7 @@ import hashlib
 import subprocess
 import sys
 
-from . import convert, engines, filters, models, paths, pipeline, probe, profiles, project, recipes, tools
+from . import convert, engines, filters, models, paths, pipeline, probe, profiles, project, recipes, tools, tracks
 from .models import Model
 from .indexer import Indexer
 from .preview import FrameCache, PreviewBusy, PreviewError, PreviewWorker, script_key
@@ -461,7 +461,7 @@ class Session:
         return {"imported": item.name, "profiles": self.profile_list()}
 
     def project_dict(self) -> dict[str, Any]:
-        out = self.project.to_dict(self.recipe_list())
+        out = self.project.to_dict(self.recipe_list(), tracks.rules_from(self.settings()))
         out["groups"] = [{**g, "recipe": self._mark_scripts(g["recipe"])} for g in out["groups"]]
         out["filterUpdates"] = self.filter_updates()
         for s in out["sources"]:

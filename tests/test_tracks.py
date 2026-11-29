@@ -40,7 +40,8 @@ def test_the_source_arrangement_is_the_file_as_it_is():
 def test_a_file_starts_with_the_first_audio_and_subtitle_default_and_nothing_forced():
     start = tracks.default_arrangement(media())
     flags = [(c["id"], c.get("default"), c.get("forced")) for c in start]
-    assert flags == [("a1", True, False), ("a2", False, False), ("s1", True, False), ("s2", False, False),
+    # s1 is named "Signs": the first full subtitle track is the default one.
+    assert flags == [("a1", True, False), ("a2", False, False), ("s1", False, False), ("s2", True, False),
                      ("f", None, None), ("c", None, None)]
     assert not tracks.is_changed(media(), start) and tracks.is_changed(media(), tracks.source_arrangement(media()))
     # Tracks a saved arrangement does not mention start the same way.
@@ -151,3 +152,62 @@ def test_an_arranged_remux_for_real(tmp_path):
     got = [(s["tags"].get("title"), s["tags"].get("language", "und"), s["disposition"]["default"])
            for s in out["streams"]]
     assert got == [("English dub", "eng", 1), ("Japanese", "und", 0)]
+
+
+def season_media():
+    """A typical release: two Japanese copies, an English dub, commentary, full and signs subtitles."""
+    return media(tracks=[
+        Track(1, "Audio", 1, "Japanese", "AAC 2.0", "", True, codec="aac", code="jpn", channels=2),
+        Track(2, "Audio", 2, "Japanese", "FLAC 2.0", "", True, codec="flac", code="jpn", channels=2),
+        Track(3, "Audio", 3, "English", "AC-3 5.1", "", True, codec="ac3", code="eng", channels=6),
+        Track(4, "Audio", 4, "English", "AAC 2.0", "Director's Commentary", False, codec="aac", code="eng",
+              channels=2),
+        Track(5, "Audio", 5, "German", "AAC 2.0", "", False, codec="aac", code="ger", channels=2),
+        Track(6, "Subtitles", 1, "English", "ASS", "", True, codec="ass", code="eng", events=40),
+        Track(7, "Subtitles", 2, "English", "ASS", "", False, codec="ass", code="eng", events=400),
+        Track(8, "Subtitles", 3, "German", "ASS", "", True, codec="ass", code="ger", events=380),
+    ])
+
+
+def test_the_default_rules_keep_everything_in_its_order():
+    start = tracks.default_arrangement(season_media(), tracks.rules_from({}))
+    assert [c["id"] for c in start] == ["a1", "a2", "a3", "a4", "a5", "s1", "s2", "s3", "f", "c"]
+    assert all(c["keep"] for c in start)
+    # s1 has a tenth of s2's lines: signs and songs, so the full track s2 is the default one.
+    assert [c["id"] for c in start if c.get("default")] == ["a1", "s2"]
+
+
+def test_preferred_languages_order_and_leave_out_tracks():
+    rules = tracks.rules_from({"tracks.audio_languages": "eng, jpn", "tracks.subtitle_languages": "eng",
+                               "tracks.drop_commentary": True, "tracks.signs_forced": True,
+                               "tracks.audio_per_language": "best-layout", "tracks.track_naming": "language-channels"})
+    start = tracks.default_arrangement(season_media(), rules)
+    kept = [(c["id"], c["name"]) for c in start if c["keep"] and c["id"][0] in "as"]
+    # English first; of the two Japanese stereo copies the lossless one; commentary and German left out;
+    # full English subtitles before the signs.
+    assert kept == [("a3", "English 5.1"), ("a2", "Japanese 2.0"), ("s2", "English"), ("s1", "English (Signs & Songs)")]
+    left = [c["id"] for c in start if not c["keep"]]
+    assert left == ["a1", "a4", "a5", "s3"]
+    assert [c["id"] for c in start if c.get("default")] == ["a3", "s2"]
+    assert [c["id"] for c in start if c.get("forced")] == ["s1"]
+
+
+def test_best_one_per_language_and_no_default_subtitle():
+    rules = tracks.rules_from({"tracks.audio_per_language": "best-language", "tracks.default_subtitle": "none"})
+    start = tracks.default_arrangement(season_media(), rules)
+    assert [c["id"] for c in start if c["id"].startswith("a") and c["keep"]] == ["a2", "a3", "a5"]
+    assert not any(c.get("default") for c in start if c["id"].startswith("s"))
+
+
+def test_rules_from_settings_ignore_nonsense():
+    rules = tracks.rules_from({"tracks.audio_languages": "JPN; fra, nope, 12, jpn", "tracks.track_naming": "x",
+                               "tracks.audio_per_language": "most"})
+    assert rules.audio_languages == ["jpn", "fre"] and rules.naming == "keep" and rules.audio_choice == "all"
+
+
+def test_a_plan_starts_files_with_the_rules():
+    p = pipeline.plan_job(Path("/v/E01.mkv"), season_media(), recipes.load("remux-languages"),
+                          {"tracks.audio_languages": "jpn"}, ffmpeg=Path("/bin/ffmpeg"), find_model=lambda i: None,
+                          engine_path=lambda *a: None)
+    maps = [p.ffmpeg[i + 1] for i, x in enumerate(p.ffmpeg) if x == "-map"]
+    assert maps[1:3] == ["1:a:0", "1:a:1"] and "1:a:2" not in maps

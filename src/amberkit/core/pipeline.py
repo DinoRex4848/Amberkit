@@ -421,7 +421,7 @@ def _carry_streams(audio: int, other: int, info: MediaInfo | None = None, drop: 
         args += ["-map", f"{audio}:a?", "-map", f"{other}:s?"]
         kept_subs: list = []
     else:
-        arrangement = tracks.arrangement_of(info, arrangement)
+        arrangement = arrangement if arrangement is not None else tracks.source_arrangement(info)
         by_id = {track_id(t.kind, t.n): t for t in info.tracks}
         chosen = [(c, by_id[c["id"]]) for c in arrangement
                   if c["id"] in by_id and c["keep"] and c["id"] not in drop]
@@ -502,9 +502,10 @@ def plan_job(
     tracks_on = tracks_part.get("enabled", True)
     # Choices made in a part that is off are not used, and the check before Start says so (rule 8).
     ignored = []
-    arrangement = tracks.arrangement_of(info, arrangement, drop)
+    rules = tracks.rules_from(settings)
+    arrangement = tracks.arrangement_of(info, arrangement, drop, rules)
     if not (tracks_on and items.get("t1", True)):
-        if tracks.is_changed(info, arrangement):
+        if tracks.is_changed(info, arrangement, rules):
             ignored.append(("the source's tracks are kept as they are, whatever was changed there",
                             "Audio & subtitles"))
         arrangement = tracks.source_arrangement(info)

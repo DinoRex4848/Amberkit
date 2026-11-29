@@ -26,7 +26,25 @@ The list shows the tracks in the order the outputs will have them, in three sect
 
 Default and Forced are greyed out on a track that is not kept, since it will not be in the output.
 
-**Where files start.** Every track is kept, in the source's order, with its own names and languages. The **first audio** and the **first subtitle** track are Default and the others are not, and nothing is Forced, whatever the source says (sources often mark several tracks default). **Reset** goes back to this.
+**Where files start.** Until you arrange a layout yourself, its files start from the rules in Settings > Tracks & names (below). With the rules as they come, that is every track kept, in the source's order, with its own names and languages; the **first audio** track and the **first full subtitle** track are Default and the others are not, and nothing is Forced, whatever the source says (sources often mark several tracks default). **Reset** goes back to where the rules start the files.
+
+## Settings > Tracks & names: where files start
+
+These rules arrange a file's tracks before you touch them. They change nothing you have arranged by hand: changing a rule moves the files still where their layout started, and leaves layouts you edited alone (Reset brings one back to the rules). As they come, the rules keep everything (rule 12: the app is general-purpose); set your own preferences here.
+
+| Setting | What it does |
+| --- | --- |
+| Preferred audio languages | Language codes in order of preference, separated by commas, such as `jpn, eng`. Audio in other languages starts unticked, and the rest comes in this order. Empty keeps every language. Tracks whose language is unknown (`und`) are always kept, since the file does not say. |
+| Preferred subtitle languages | The same for subtitles, such as `eng`. Within a language, full subtitles come before signs and songs. |
+| Audio tracks to keep per language | **All of them**; **the best one of each channel layout** (a stereo and a 5.1 track of one language are both kept); or **the best one**. The best copy is the lossless one (TrueHD, FLAC, PCM), else the better format (DTS, E-AC-3, AC-3, Opus, AAC, MP3, in that order); for *the best one*, more channels win a tie. |
+| Leave out commentary tracks | Audio marked as commentary in the file, or with "commentary" in its name, starts unticked. |
+| Default subtitle track | **The first one kept** (full dialogue before signs and songs), or **none**, so players start with subtitles off. The first audio track kept is always the default one. |
+| Mark signs and songs subtitles as forced | Subtitles that look like signs and songs only are marked Forced, so they show even with subtitles off. |
+| Track naming style | **Keep the source's names**, or name each track by its language (*Japanese*, *English (Signs & Songs)*), language and channels (*Japanese 2.0*), or language and format (*Japanese · FLAC 2.0*). |
+
+**Signs and songs** subtitles are told apart by name (signs, songs or forced in the track's name) or by size: a track with a quarter of the lines of the largest track in its language, or fewer, is taken to be signs and songs only. The line counts come from the statistics most Matroska files carry; without them, only the name counts.
+
+Tracks the rules leave out are unticked in the editor, so you can see them and tick them back.
 
 The recipe's **Audio & subtitles** row says how many tracks are left out, or *Arranged* when tracks are only moved, renamed or flagged. The output is checked after the job: it must have exactly the tracks kept.
 
