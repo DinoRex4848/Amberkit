@@ -849,7 +849,9 @@ export function App() {
   }, [project, queue, log]);
 
   const startable = useMemo(
-    () => (shown ? shown.sources.filter((s) => s.ticked && !["done", "running", "queued"].includes(s.status) && s.size?.[0]) : []),
+    // Files done before are started again too: the core skips an output that is up to date, and otherwise takes
+    // the lightest way to the changed one (core/outputs.py). Only files waiting or running are left alone.
+    () => (shown ? shown.sources.filter((s) => s.ticked && !["running", "queued"].includes(s.status) && s.size?.[0]) : []),
     [shown],
   );
   const jobs = startable.length;
@@ -871,7 +873,7 @@ export function App() {
   const start = useCallback(async () => {
     if (!shown) return;
     if (!startable.length) {
-      notify.push("info", "Nothing to start", shown.sources.length ? "Tick the files to process. Files already done or in the queue are left as they are." : "Open a folder of videos first.");
+      notify.push("info", "Nothing to start", shown.sources.length ? "Tick the files to process. Files already in the queue are left as they are." : "Open a folder of videos first.");
       return;
     }
     const batches: StartBatch[] = shown.groups
