@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .. import __version__
-from ..core import encode, filters, paths, profiles, recipes, themes, tools
+from ..core import encode, filters, paths, probe, profiles, recipes, themes, tools
 from ..core.models import ModelError
 from ..core.session import ScriptError, Session, SessionError
 from ..core.settings import SettingsError, SettingsStore
@@ -126,6 +126,7 @@ def create_app(
             "log": session.queue.log_lines(),
             "models": session.list_models(),
             "encoders": list(encode.encoders()),
+            "languages": probe.language_list(),
             "shell": {"native": shell is not None},
             "paths": {"themes": str(paths.user_themes_dir()), "settings": str(store.path)},
         }
@@ -237,6 +238,31 @@ def create_app(
     @app.post("/api/project/remove")
     def remove_sources(sources: list[str] = Body(..., embed=True)) -> dict:
         return session.remove_sources(sources)
+
+    @app.post("/api/titles/search")
+    def title_search(query: str = Body(..., embed=True)) -> dict:
+        return plain(session.title_search, query)
+
+    @app.post("/api/titles/episodes")
+    def title_episodes(show: str = Body(..., embed=True), seasons: list[int] = Body([], embed=True)) -> dict:
+        return plain(session.title_episodes, show, seasons)
+
+    @app.get("/api/titles/key")
+    def title_key_state() -> dict:
+        return session.title_key()
+
+    @app.post("/api/titles/key")
+    def title_key_set(key: str = Body(..., embed=True)) -> dict:
+        return plain(session.title_key, key)
+
+    @app.get("/api/project/starts")
+    def track_starts() -> dict:
+        """Where each layout's files start in Tracks & names under the current settings (after a change to
+        Settings > Tracks & names)."""
+        shown = session.project_dict()
+        start = {l["id"]: l["start"] for l in shown["layouts"]}
+        # By file: layout ids are numbered afresh each time, so they may not match the window's.
+        return {"sources": {s["id"]: start.get(s["layout"], []) for s in shown["sources"]}}
 
     @app.post("/api/project/save")
     def save_project(groups: list[dict[str, Any]] = Body(..., embed=True),

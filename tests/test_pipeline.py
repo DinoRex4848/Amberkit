@@ -131,7 +131,8 @@ def test_mp4_output():
     p = plan(recipe, info(tracks=tracks, attachments=5, chapters=3))
     assert p.output.suffix == ".mp4" and p.partial.name == "E01.partial.mp4"
     cmd = p.ffmpeg
-    assert cmd[cmd.index("-f", cmd.index("-max_interleave_delta")) + 1] == "mp4" and "+faststart" in cmd
+    assert cmd[cmd.index("-f", cmd.index("-max_interleave_delta")) + 1] == "mp4"
+    assert "+faststart+use_metadata_tags" in cmd  # MP4 keeps the fingerprint tags too
     maps = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-map"]
     assert maps == ["0:v:0", "1:a:0", "2:s:0"] and cmd[cmd.index("-c:s") + 1] == "mov_text"
     warnings = " ".join(w.message for w in p.problems)
@@ -185,7 +186,7 @@ def test_audio_and_subtitles_come_from_their_own_inputs():
         cmd = plan(recipe, media).ffmpeg
         assert cmd.count("/videos/E01.mkv") == 2 + (cmd.count("-progress") == 1)
         assert cmd[cmd.index("-max_interleave_delta") + 1] == "1000000"
-        assert "1:a?" in cmd and "2:s?" in cmd and "2:t?" in cmd
+        assert "1:a:0" in cmd and "2:s:0" in cmd and "2:t?" in cmd
         assert cmd[cmd.index("-fflags") + 1] == "+genpts"
 
 
@@ -196,7 +197,7 @@ def test_own_output_name_and_title():
     assert p.output == Path("/videos/Amberkit/Show S01E01  Pilot.mkv")
     assert p.ffmpeg[p.ffmpeg.index("-metadata") + 1] == "title=Show - S01E01 - Pilot"
     # No title given: the source's is kept (no -metadata title).
-    assert "-metadata" not in plan(project.new_recipe(model="m")).ffmpeg
+    assert not any(a.startswith("title=") for a in plan(project.new_recipe(model="m")).ffmpeg)
 
 
 # ---------------------------------------------------------------- found in the milestone 1 review
@@ -262,7 +263,8 @@ def test_unticked_tracks_are_left_out():
               Track(4, "Subtitles", 2, "English", "Text", "", False, codec="mov_text")]
     media = info(tracks=tracks, attachments=3, chapters=6)
     p = plan(project.new_recipe(model="m"), media)
-    assert "1:a?" in p.ffmpeg and "2:s?" in p.ffmpeg and "2:t?" in p.ffmpeg
+    maps = [p.ffmpeg[i + 1] for i, a in enumerate(p.ffmpeg) if a == "-map"]
+    assert maps == ["0:v:0", "1:a:0", "1:a:1", "2:s:0", "2:s:1", "2:t?"]
     p = pipeline.plan_job(Path("/videos/E01.mkv"), media, project.new_recipe(model="m"), {}, ffmpeg=Path("/bin/ffmpeg"),
                           find_model=lambda i: MODEL, engine_path=lambda *a: Path("/e"), drop=["a2", "s1", "f", "c"])
     cmd = p.ffmpeg
@@ -293,4 +295,4 @@ def test_tracks_and_names_switched_off_are_not_used():
     assert p.keeps["Subtitles"] == 1 and p.output.name == "Pilot.mkv"
     recipe["tracks"]["enabled"] = False  # the whole part off: names too
     p = run(recipe)
-    assert p.output.name == "E01.mkv" and "-metadata" not in p.ffmpeg
+    assert p.output.name == "E01.mkv" and not any(a.startswith("title=") for a in p.ffmpeg)

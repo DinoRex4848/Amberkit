@@ -33,7 +33,7 @@ Every colour in the app is a named token, and a theme is one file giving a value
 | `kind-video` / `kind-encode` / `kind-tracks` | Dots marking recipe parts and job kinds | `#8fb8de` / `#b9a0e0` / `#7fcfc0` | `#90b9dc` / `#bb9bde` / `#7ad7bd` |
 | `shade` | Shadows and the dim layer behind dialogs (optional token) | `#000000` | `#000000` |
 
-**Derived shades** are mixed in CSS from the tokens, so themes do not have to supply them: `--accent-soft` (selection background), `--accent-line` (selected borders), and the tinted message backgrounds `--ok-soft`, `--warn-soft`, `--danger-soft`, `--info-soft`.
+**Derived shades** are mixed in CSS from the tokens, so themes do not have to supply them: `--accent-soft` (selected rows and cards), `--accent-line` (selected borders), and the tinted message backgrounds `--ok-soft`, `--warn-soft`, `--danger-soft`, `--info-soft`. Selected text is solid `accent` with `on-accent` text, so it stands out in a box.
 
 **Amber surfaces are neutral grey.** In the Amber theme only the accent and, slightly, the text carry warmth. Warm-tinted backgrounds read as maroon.
 

@@ -14,15 +14,14 @@ import { useNotify } from "./lib/notify";
 import { ProgressProvider } from "./lib/progress";
 import { findShortcut, isControl, isTextEntry, isTyping } from "./lib/shortcuts";
 import { isChanged, savedOf } from "./lib/recipes";
-import { namesOf } from "./lib/names";
-import type { Bootstrap, FilterEntry, FilterUpdate, Layer, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus, StartCheck, Theme, Values } from "./lib/types";
+import { namesOf, tracksChanged } from "./lib/names";
+import type { Bootstrap, FilterEntry, FilterUpdate, Layer, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus, Skipped, Source, StartCheck, Theme, TrackChoice, Values } from "./lib/types";
 import { LibraryView } from "./views/LibraryView";
 import { WorkView } from "./views/WorkView";
 
 /** What the project file keeps (see core/project.py: state_of): groups with their recipes, and per file its
- *  group, tick, typed names and unticked tracks. */
+ *  group, tick, typed names, track arrangement and trim. */
 function projectState(p: Project) {
-  const drops = new Map(p.layouts.map((l) => [l.id, l.tracks.filter((t) => !t.keep).map((t) => t.id)]));
   return {
     groups: p.groups.map((g) => ({ id: g.id, kind: g.kind, recipe: g.recipe })),
     files: Object.fromEntries(
@@ -33,7 +32,7 @@ function projectState(p: Project) {
           ticked: s.ticked,
           name: s.outName?.trim() ?? "",
           ...(s.outTitle?.trim() ? { title: s.outTitle.trim() } : {}),
-          drop: drops.get(s.layout) ?? [],
+          ...(tracksChanged(s, p.layouts) ? { tracks: s.tracks } : {}),
           ...(s.trim ? { trim: s.trim } : {}),
         },
       ]),
@@ -87,13 +86,28 @@ const VIEW_SHORTCUTS = new Set([
 const showPart = (sel: { part: string; id?: string }) =>
   window.setTimeout(() => window.dispatchEvent(new CustomEvent("amberkit:show", { detail: sel })), 0);
 
-/** What Undo and Redo cover: every group's recipe, and which group each file is in. */
+/** What Undo and Redo cover: every group's recipe, which group each file is in, and each file's trim, track
+ *  arrangement, output name and title. */
 const undoState = (p: Project) =>
   JSON.stringify({
     groups: p.groups,
     membership: Object.fromEntries(p.sources.map((s) => [s.id, s.group])),
     trims: Object.fromEntries(p.sources.map((s) => [s.id, s.trim ?? null])),
+    files: Object.fromEntries(p.sources.map((s) => [s.id, { tracks: s.tracks, name: s.outName ?? null, title: s.outTitle ?? null }])),
   });
+
+/** New files (added, or found by a refresh) join their layout's arrangement in their group: a layout in a
+ *  group always means one arrangement, so a 13th episode gets the tracks the other 12 were given. */
+function adoptArrangements(p: Project, isNew: (s: Source) => boolean): Project {
+  return {
+    ...p,
+    sources: p.sources.map((s) => {
+      if (!isNew(s)) return s;
+      const like = p.sources.find((x) => !isNew(x) && x.group === s.group && x.layout === s.layout);
+      return like ? { ...s, tracks: like.tracks } : s;
+    }),
+  };
+}
 
 /** When each unwired shortcut's feature arrives, for the "not wired" message. */
 const SHORTCUT_MILESTONE: Record<string, string> = {};
@@ -116,7 +130,7 @@ export function App() {
   const [log, setLog] = useState<LogLine[]>([]);
   const [models, setModels] = useState<ModelsInfo>({ models: [], problems: [], folder: "" });
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
-  const [startCheck, setStartCheck] = useState<{ check: StartCheck; batches: StartBatch[]; ask: { lose: boolean; existing: boolean; engines: boolean }; existing: ExistingAnswer } | null>(null);
+  const [startCheck, setStartCheck] = useState<{ check: StartCheck; batches: StartBatch[]; ask: { lose: boolean; existing: boolean; engines: boolean; inPlace: boolean }; existing: ExistingAnswer } | null>(null);
   const everConnected = useRef(false);
   const modelJobsDone = useRef(new Set<string>());
   const [closeAsk, setCloseAsk] = useState(false);
@@ -270,6 +284,43 @@ export function App() {
   valuesRef.current = values;
   const saveChain = useRef<Promise<unknown>>(Promise.resolve());
   const saveSeq = useRef(0);
+  // Settings > Tracks & names changed: files still where their layout started move to the new start; files
+  // whose tracks were arranged by hand keep their arrangement.
+  const refreshStarts = useCallback(() => {
+    api
+      .trackStarts()
+      .then((r) => {
+        setProjectState((p) => {
+          if (!p) return p;
+          const same = (a: TrackChoice[] | undefined, b: TrackChoice[] | undefined) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+          const old = new Map(p.layouts.map((l) => [l.id, l.start]));
+          const layoutOf = new Map(p.sources.map((s) => [s.id, s.layout]));
+          const fresh = new Map<string, TrackChoice[]>();
+          const sources = p.sources.map((s) => {
+            const start = r.sources[s.id];
+            if (!start) return s;
+            if (!fresh.has(s.layout)) fresh.set(s.layout, start);
+            return same(s.tracks, old.get(s.layout)) ? { ...s, tracks: start } : s;
+          });
+          // Not an edit of yours, so not a step to undo: the change is taken into the undo history too, so
+          // undoing something else later never brings the old starting arrangement back.
+          const h = history.current;
+          const remap = (snap: string) => {
+            const state = JSON.parse(snap) as { files?: Record<string, { tracks: TrackChoice[] }> };
+            for (const [sid, f] of Object.entries(state.files ?? {})) {
+              const layout = layoutOf.get(sid);
+              if (layout && r.sources[sid] && same(f.tracks, old.get(layout))) f.tracks = r.sources[sid];
+            }
+            return JSON.stringify(state);
+          };
+          h.past = h.past.map(remap);
+          h.future = h.future.map(remap);
+          h.applying = true;
+          return { ...p, sources, layouts: p.layouts.map((l) => ({ ...l, start: fresh.get(l.id) ?? l.start })) };
+        });
+      })
+      .catch(() => undefined);
+  }, []);
   const changeSetting = useCallback(
     (key: string, value: unknown) => {
       const previous = valuesRef.current[key];
@@ -279,6 +330,7 @@ export function App() {
         .then(() => api.putSettings({ [key]: value }))
         .then((r) => {
           if (seq === saveSeq.current) setValues(r.values);
+          if (key.startsWith("tracks.")) refreshStarts();
         })
         .catch((e: ApiError) => {
           // Undo just this change, unless something newer already replaced it.
@@ -286,7 +338,7 @@ export function App() {
           notify.push("danger", "Could not save that setting", e.message);
         });
     },
-    [notify],
+    [notify, refreshStarts],
   );
 
   const resetCategory = useCallback(
@@ -295,10 +347,11 @@ export function App() {
         .resetSettings(category)
         .then((r) => {
           setValues(r.values);
+          if (category === "tracks") refreshStarts();
           notify.push("ok", "Settings reset to their defaults");
         })
         .catch((e: ApiError) => notify.push("danger", "Could not reset", e.message)),
-    [notify],
+    [notify, refreshStarts],
   );
 
   const pickFolder = useCallback(
@@ -394,8 +447,10 @@ export function App() {
         await api.saveProject(state.groups, state.files);
       }
       const r = await api.addFiles(paths);
+      const known = new Set(project?.sources.map((s) => s.id) ?? []);
+      const next = adoptArrangements(r.project, (s) => !known.has(s.id));
       savedState.current = JSON.stringify(projectState(r.project));
-      setProjectState(r.project);
+      setProjectState(next);
       setLog(r.log);
     } catch (e) {
       notify.push("danger", "Could not add those files", (e as ApiError).message);
@@ -489,17 +544,18 @@ export function App() {
       const from = back ? h.past : h.future;
       const target = from.pop();
       if (!target) {
-        notify.push("info", back ? "Nothing to undo" : "Nothing to redo", "Undo covers changes to recipes, groups and trims.");
+        notify.push("info", back ? "Nothing to undo" : "Nothing to redo", "Undo covers changes to recipes, groups, trims, tracks and names.");
         return;
       }
       (back ? h.future : h.past).push(h.last);
       if (h.burst !== undefined) window.clearTimeout(h.burst);
       h.burst = undefined;
       h.applying = true;
-      const { groups, membership, trims } = JSON.parse(target) as {
+      const { groups, membership, trims, files } = JSON.parse(target) as {
         groups: Project["groups"];
         membership: Record<string, string>;
         trims?: Record<string, [number, number] | null>;
+        files?: Record<string, { tracks: TrackChoice[]; name: string | null; title: string | null }>;
       };
       // A file never points at a group that no longer exists, or Start would leave it out.
       const ids = new Set(groups.map((g) => g.id));
@@ -509,7 +565,9 @@ export function App() {
         sources: p.sources.map((s) => {
           const group = membership[s.id] ?? s.group;
           const trim = trims && s.id in trims ? (trims[s.id] ?? undefined) : s.trim;
-          return { ...s, group: ids.has(group) ? group : groups[0].id, trim };
+          const f = files?.[s.id];
+          const named = f ? { tracks: f.tracks, outName: f.name ?? undefined, outTitle: f.title ?? undefined } : {};
+          return { ...s, group: ids.has(group) ? group : groups[0].id, trim, ...named };
         }),
       }));
     },
@@ -828,10 +886,28 @@ export function App() {
   }, [project, queue, log]);
 
   const startable = useMemo(
-    () => (shown ? shown.sources.filter((s) => s.ticked && !["done", "running", "queued"].includes(s.status) && s.size?.[0]) : []),
+    // Files done before are started again too: the core skips an output that is up to date, and otherwise takes
+    // the lightest way to the changed one (core/outputs.py). Only files waiting or running are left alone.
+    () => (shown ? shown.sources.filter((s) => s.ticked && !["running", "queued"].includes(s.status) && s.size?.[0]) : []),
     [shown],
   );
   const jobs = startable.length;
+
+  // Files Start left out, with the reason: one file says it outright; several are grouped by reason.
+  const tellSkipped = useCallback(
+    (skipped: Skipped[]) => {
+      if (!skipped.length) return;
+      if (skipped.length === 1) {
+        notify.push("info", `${skipped[0].file}: not started`, skipped[0].why);
+        return;
+      }
+      const byWhy = new Map<string, string[]>();
+      for (const s of skipped) byWhy.set(s.why, [...(byWhy.get(s.why) ?? []), s.file]);
+      const lines = [...byWhy].map(([why, files]) => `${files.length > 3 ? `${files.slice(0, 3).join(", ")} and ${files.length - 3} more` : files.join(", ")}: ${why}`);
+      notify.push("info", `${skipped.length} files not started`, lines.join("\n"));
+    },
+    [notify],
+  );
 
   const runStart = useCallback(
     (batches: StartBatch[], existing: ExistingAnswer) =>
@@ -840,17 +916,17 @@ export function App() {
         .then((r) => {
           // The queue itself arrives over the event connection, which is always newest; a reply
           // can be older than an event that overtook it.
-          if (r.skipped.length) notify.push("info", `${r.skipped.length} file${r.skipped.length === 1 ? "" : "s"} left out`, "The log says why.");
+          tellSkipped(r.skipped);
         })
         .catch((e: ApiError) => notify.push("danger", "Could not start", e.message)),
-    [notify],
+    [notify, tellSkipped],
   );
 
   // Start: every group's ticked files, each group with its own recipe, checked together.
   const start = useCallback(async () => {
     if (!shown) return;
     if (!startable.length) {
-      notify.push("info", "Nothing to start", shown.sources.length ? "Tick the files to process. Files already done or in the queue are left as they are." : "Open a folder of videos first.");
+      notify.push("info", "Nothing to start", shown.sources.length ? "Tick the files to process. Files already in the queue are left as they are." : "Open a folder of videos first.");
       return;
     }
     const batches: StartBatch[] = shown.groups
@@ -876,12 +952,14 @@ export function App() {
         lose: values["prompts.would_lose"] !== "continue",
         existing: !existing,
         engines: values["prompts.engine_build"] !== "build",
+        inPlace: values["prompts.edit_in_place"] !== "continue",
       };
       const needed =
         check.errors.length > 0 ||
         (ask.lose && check.warnings.length > 0) ||
         (ask.existing && check.existing.length > 0) ||
-        (ask.engines && check.engines.length > 0);
+        (ask.engines && check.engines.length > 0) ||
+        (ask.inPlace && (check.inPlace?.length ?? 0) > 0);
       if (needed) setStartCheck({ check, batches, ask, existing: existing || "skip" });
       else await runStart(batches, existing || "overwrite");
     } catch (e) {
@@ -899,6 +977,7 @@ export function App() {
         if (ask.lose && check.warnings.length) changeSetting("prompts.would_lose", "continue");
         if (ask.existing && check.existing.length) changeSetting("prompts.output_exists", answer);
         if (ask.engines && check.engines.length) changeSetting("prompts.engine_build", "build");
+        if (ask.inPlace && check.inPlace?.length) changeSetting("prompts.edit_in_place", "continue");
       }
       void runStart(batches, existing);
     },
@@ -930,9 +1009,20 @@ export function App() {
     [setProject, selection.focus, notify],
   );
 
+  // Moved into a group that already has files with the same tracks, a file takes their arrangement, so a
+  // layout in a group always means one arrangement.
   const moveToGroup = useCallback(
     (ids: string[], groupId: string) =>
-      setProject((p) => pruneGroups({ ...p, sources: p.sources.map((s) => (ids.includes(s.id) ? { ...s, group: groupId } : s)) })),
+      setProject((p) =>
+        pruneGroups({
+          ...p,
+          sources: p.sources.map((s) => {
+            if (!ids.includes(s.id)) return s;
+            const like = p.sources.find((x) => x.group === groupId && x.layout === s.layout && !ids.includes(x.id));
+            return { ...s, group: groupId, tracks: like ? like.tracks : s.tracks };
+          }),
+        }),
+      ),
     [setProject],
   );
 
@@ -972,23 +1062,25 @@ export function App() {
       // that is still there stays in its group.
       const groups = old.groups;
       const groupIds = new Set(groups.map((g) => g.id));
+      // A file's track arrangement carries over while its tracks are the same ones.
+      const sameTracks = (a: TrackChoice[], b: TrackChoice[]) => a.map((c) => c.id).sort().join() === b.map((c) => c.id).sort().join();
       const sources = r.project.sources.map((s) => {
         const was = before.get(s.path ?? s.name);
         return was
-          ? { ...s, ticked: s.ticked && was.ticked, outName: was.outName, outTitle: was.outTitle, group: groupIds.has(was.group) ? was.group : groups[0].id }
+          ? {
+              ...s,
+              ticked: s.ticked && was.ticked,
+              outName: was.outName,
+              outTitle: was.outTitle,
+              group: groupIds.has(was.group) ? was.group : groups[0].id,
+              tracks: sameTracks(was.tracks ?? [], s.tracks ?? []) ? was.tracks : s.tracks,
+            }
           : { ...s, group: groupIds.has(s.group) ? s.group : groups[0].id };
       });
-      // Unticked tracks carry over to the layout the same files are in now.
-      const layouts = r.project.layouts.map((l) => {
-        const file = sources.find((s) => s.layout === l.id);
-        const was = file && before.get(file.path ?? file.name);
-        const oldLayout = was && old.layouts.find((x) => x.id === was.layout);
-        if (!oldLayout) return l;
-        return { ...l, tracks: l.tracks.map((t) => ({ ...t, keep: oldLayout.tracks.find((x) => x.id === t.id)?.keep ?? t.keep })) };
-      });
+      const layouts = r.project.layouts;
       // Files have new ids now, so earlier undo steps would point at nothing.
       history.current = { past: [], future: [], last: "", applying: false };
-      setProjectState({ ...r.project, sources, groups, layouts });
+      setProjectState(adoptArrangements({ ...r.project, sources, groups, layouts }, (s) => !before.has(s.path ?? s.name)));
       setLog(r.log);
       // Keep the selection on the same files, under their new ids.
       const idOf = new Map(sources.map((s) => [s.path ?? s.name, s.id]));
@@ -1012,7 +1104,7 @@ export function App() {
       else if (action === "rerun" && job)
         api
           .rerunJob(job.id)
-          .then((r) => (r.queued ? undefined : notify.push("info", "Not queued again", "The log says why.")))
+          .then((r) => tellSkipped(r.skipped))
           .catch(fail);
       else if (action === "show" && job?.output)
         api
@@ -1020,7 +1112,7 @@ export function App() {
           .then((r) => !r.opened && notify.push("info", "The output is in", r.path))
           .catch(fail);
     },
-    [notify],
+    [notify, tellSkipped],
   );
 
   // Keyboard shortcuts, read from shortcuts.toml.
@@ -1102,10 +1194,12 @@ export function App() {
             runtime={runtime}
             onJob={jobAction}
             showCommands={values["advanced.show_commands"] === true}
+            titleService={String(values["tracks.title_service"] ?? "none")}
             selection={selection}
             onSelection={setSelection}
             onTick={tick}
             encoders={boot.encoders}
+            languages={boot.languages ?? []}
             showEncodeRules={values["advanced.encode_rules"] !== false}
             onEncodeRulesSeen={() => changeSetting("advanced.encode_rules", false)}
             recipes={recipes}

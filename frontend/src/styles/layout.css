@@ -1010,7 +1010,8 @@
   resize: none;
 }
 .code-input::selection {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: inherit;
 }
 .code-editor.read-only .code-input {
   cursor: default;
@@ -1136,6 +1137,138 @@
 .fake-selection {
   position: absolute;
   /* Stronger than the page's selection colour: these rows are already shaded as selected. */
-  background: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
   pointer-events: none;
+}
+
+/* Tracks & names: a layout's tracks, in output order. */
+.track-table .move-cell {
+  width: 1%;
+  padding-right: 0;
+}
+.track-table .move {
+  gap: 0;
+  align-items: center;
+}
+.track-table .grip {
+  display: inline-grid;
+  place-items: center;
+  color: var(--dim);
+  cursor: grab;
+  padding: 2px;
+}
+.track-table .grip:hover {
+  color: var(--text);
+}
+.icon-btn.tiny {
+  padding: 1px;
+}
+.icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.track-table .track-cell {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.track-table .name-col .cell-input.wide {
+  min-width: 170px;
+}
+.track-table tr.dragging td {
+  opacity: 0.45;
+}
+/* Where a dragged track will land. */
+.track-table tr.drop-target td {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+/* Renaming several episodes with a pattern or a list. */
+.rename-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--raised);
+}
+.rename-row {
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.rename-row .input.grow {
+  flex: 1 1 220px;
+  min-width: 160px;
+}
+.rename-start {
+  gap: 6px;
+  color: var(--label);
+  font-size: var(--fs-11);
+}
+.rename-start .input {
+  width: 64px;
+}
+.rename-list {
+  width: 100%;
+  resize: vertical;
+  font-family: inherit;
+}
+.rename-help {
+  margin: 0;
+}
+.rename-help code {
+  font-size: var(--fs-11);
+  color: var(--text);
+}
+/* A box showing what a rename would give it, before it is applied. */
+.cell-input.previewing {
+  color: var(--accent);
+  font-style: italic;
+}
+/* Audio, subtitles, and fonts and chapters each start with a heading row: tracks move within their own. */
+.track-table td {
+  vertical-align: middle;
+}
+.track-table tr.track-section td {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  line-height: 1;
+  background: color-mix(in srgb, var(--raised) 60%, transparent);
+  border-top: 1px solid var(--line);
+}
+.track-table tbody tr.track-section:first-child td {
+  border-top: none;
+}
+.track-table tr.track-section .eyebrow {
+  display: block;
+}
+
+/* A service key in Settings: a hidden box, Save and Forget. */
+.key-field {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.key-field .input {
+  width: 220px;
+}
+.help.danger {
+  color: var(--danger);
+}
+
+/* Start: outputs whose picture is kept, and what happens to each. */
+.kept-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.kept-list li {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
 }

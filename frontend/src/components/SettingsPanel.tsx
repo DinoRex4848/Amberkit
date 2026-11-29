@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { api } from "../lib/api";
 import {
   Box,
   Eye,
@@ -263,6 +264,48 @@ function CategoryPage(props: Props & { page: Category }) {
   );
 }
 
+/** A service key (TMDB): typed once, kept in a file of its own (keys.toml), never shown again. */
+function KeyField({ label }: { label: string }) {
+  const [state, setState] = useState<{ set: boolean; file: string } | null>(null);
+  const [text, setText] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api.titleKey().then(setState).catch(() => undefined);
+  }, []);
+  const save = (key: string) =>
+    api
+      .titleKey(key)
+      .then((r) => {
+        setState(r);
+        setText("");
+        setError("");
+      })
+      .catch((e: Error) => setError(e.message));
+  return (
+    <span className="key-field">
+      <input
+        className="input"
+        type="password"
+        value={text}
+        placeholder={state?.set ? "A key is saved" : "Paste the key"}
+        aria-label={label}
+        autoComplete="off"
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && text.trim() && save(text)}
+      />
+      <button className="btn small" disabled={!text.trim()} onClick={() => save(text)}>
+        Save
+      </button>
+      {state?.set && (
+        <button className="btn small" onClick={() => save("")}>
+          Forget
+        </button>
+      )}
+      {error && <span className="help danger">{error}</span>}
+    </span>
+  );
+}
+
 function SettingRow(props: Props & { setting: Setting; badge?: boolean }) {
   const { setting: s, values, onChange, badge = true } = props;
   const value = values[s.id];
@@ -330,7 +373,7 @@ function SettingRow(props: Props & { setting: Setting; badge?: boolean }) {
       );
       break;
     case "secret":
-      control = <input className="input" disabled placeholder="Arrives with title lookup in milestone 4" aria-label={s.label} />;
+      control = <KeyField label={s.label} />;
       break;
     default:
       control = null;

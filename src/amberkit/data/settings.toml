@@ -187,53 +187,71 @@ icon = "languages"
   key = "audio_languages"
   label = "Preferred audio languages"
   kind = "text"
-  default = "jpn, eng"
-  help = "In order of preference, as language codes separated by commas."
+  default = ""
+  help = "Language codes in order of preference, separated by commas (jpn, eng). Audio in other languages starts unticked, and the rest in this order. Empty keeps every language. Tracks of an unknown language are always kept."
+  wired = true
 
   [[category.setting]]
   key = "subtitle_languages"
   label = "Preferred subtitle languages"
   kind = "text"
-  default = "eng"
+  default = ""
+  help = "As for audio (eng, ger). Within a language, full subtitles come before signs and songs."
+  wired = true
 
   [[category.setting]]
   key = "audio_per_language"
   label = "Audio tracks to keep per language"
   kind = "choice"
-  default = "best"
+  default = "all"
+  help = "Of several copies of one language's audio, which to keep. The best is the lossless one, else the better format."
   options = [
-    { value = "best", label = "The best one" },
     { value = "all", label = "All of them" },
+    { value = "best-layout", label = "The best one of each channel layout (a stereo and a 5.1)" },
+    { value = "best-language", label = "The best one" },
   ]
+  wired = true
 
   [[category.setting]]
-  key = "audio_conversion"
-  label = "Default audio conversion"
+  key = "drop_commentary"
+  label = "Leave out commentary tracks"
+  kind = "toggle"
+  default = false
+  help = "Audio marked as commentary, or named so, starts unticked."
+  wired = true
+
+  [[category.setting]]
+  key = "default_subtitle"
+  label = "Default subtitle track"
   kind = "choice"
-  default = "copy"
+  default = "first"
+  help = "The track players show first. The first audio track kept is always the default one."
   options = [
-    { value = "copy", label = "Keep as it is" },
-    { value = "opus", label = "Opus" },
-    { value = "flac", label = "FLAC" },
-    { value = "aac", label = "AAC" },
+    { value = "first", label = "The first one kept (full dialogue before signs and songs)" },
+    { value = "none", label = "None: players start with subtitles off" },
   ]
+  wired = true
+
+  [[category.setting]]
+  key = "signs_forced"
+  label = "Mark signs and songs subtitles as forced"
+  kind = "toggle"
+  default = false
+  help = "Subtitles named signs, songs or forced, or with far fewer lines than another track of their language, are shown even with subtitles off."
+  wired = true
 
   [[category.setting]]
   key = "track_naming"
   label = "Track naming style"
   kind = "choice"
-  default = "language-format"
+  default = "keep"
   options = [
-    { value = "language-format", label = "Language and format (Japanese · FLAC 2.0)" },
-    { value = "language", label = "Language only" },
     { value = "keep", label = "Keep the source's names" },
+    { value = "language", label = "Language (Japanese, English (Signs & Songs))" },
+    { value = "language-channels", label = "Language and channels (Japanese 2.0)" },
+    { value = "language-format", label = "Language and format (Japanese · FLAC 2.0)" },
   ]
-
-  [[category.setting]]
-  key = "episode_pattern"
-  label = "Episode naming pattern"
-  kind = "text"
-  default = "{show} S{season:02}E{episode:02}"
+  wired = true
 
   [[category.setting]]
   key = "title_service"
@@ -241,17 +259,20 @@ icon = "languages"
   kind = "choice"
   default = "none"
   options = [
-    { value = "none", label = "None" },
+    { value = "none", label = "Off" },
+    { value = "tvmaze", label = "TVMaze" },
     { value = "tmdb", label = "TMDB" },
-    { value = "tvdb", label = "TheTVDB" },
   ]
+  help = "Look up titles in Tracks & names fetches episode titles from this service. Off until you choose one: only the show's name you type there is sent. TVMaze needs nothing more; TMDB needs a free key of your own."
+  wired = true
 
   [[category.setting]]
   key = "title_service_key"
-  label = "Title lookup key"
+  label = "TMDB key"
   kind = "secret"
   default = ""
-  help = "Stored in your system's credential store, never in the settings file."
+  help = "For TMDB only: a free API key (or read access token) from themoviedb.org, under Settings > API. Kept in a file of its own beside the settings (keys.toml), readable only by you, never in the settings file."
+  wired = true
 
 [[category]]
 id = "preview"
@@ -437,12 +458,16 @@ icon = "wrench"
     { value = "managed", label = "Managed by Amberkit" },
     { value = "system", label = "Use my own" },
   ]
+  help = "MKVToolNix edits an output's names, languages and flags in place, in seconds, when nothing else about it changes. Managed MKVToolNix arrives with the installer; until then the one installed on your system is used (on Windows, also the usual Program Files folder). Without it, Amberkit remuxes instead, still keeping the picture."
+  wired = true
 
   [[category.setting]]
   key = "mkvtoolnix_path"
   label = "MKVToolNix folder"
   kind = "folder"
   default = ""
+  help = "Only used with Use my own: the folder holding mkvpropedit."
+  wired = true
 
   [[category.setting]]
   key = "portable"

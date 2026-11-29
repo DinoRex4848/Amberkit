@@ -7,7 +7,7 @@ import { PREVIEW, RecipePanel, type RecipeSel } from "../components/RecipePanel"
 import { ScriptEditor } from "../components/ScriptEditor";
 import { api, type ApiError } from "../lib/api";
 import { useNotify } from "../lib/notify";
-import { namesOf, stem } from "../lib/names";
+import { namesOf, stem, tracksChanged } from "../lib/names";
 import { SourcesPanel, type SourceSelection } from "../components/SourcesPanel";
 import { uiZoom } from "../lib/appearance";
 import { trackPointer } from "../lib/pointer";
@@ -34,6 +34,8 @@ export function WorkView({
   onSelection,
   onTick,
   encoders,
+  languages,
+  titleService = "none",
   showEncodeRules,
   onEncodeRulesSeen,
   recipes,
@@ -69,6 +71,10 @@ export function WorkView({
   onSelection: (s: SourceSelection) => void;
   onTick: (ids: string[], on: boolean) => void;
   encoders: Encoder[];
+  /** Track languages for Tracks & names. */
+  languages: { code: string; name: string }[];
+  /** Settings > Tracks & names > Title lookup service: "none", "tvmaze" or "tmdb". */
+  titleService?: string;
   showEncodeRules: boolean;
   onEncodeRulesSeen: () => void;
   recipes: RecipeEntry[];
@@ -107,15 +113,17 @@ export function WorkView({
   const group = project.groups.find((g) => g.id === source?.group) ?? project.groups[0];
   const fileCount = project.sources.filter((s) => s.group === group.id).length;
   const groupFiles = project.sources.filter((s) => s.group === group.id);
+  // Tracks left out, counted once per layout (its files share an arrangement in this group).
   const leftOut = project.layouts
-    .filter((l) => groupFiles.some((s) => s.layout === l.id))
-    .reduce((n, l) => n + l.tracks.filter((t) => !t.keep).length, 0);
+    .map((l) => groupFiles.find((s) => s.layout === l.id))
+    .reduce((n, s) => n + (s?.tracks ?? []).filter((c) => !c.keep).length, 0);
+  const arranged = groupFiles.some((s) => tracksChanged(s, project.layouts));
   // Renamed: a name or title that differs from the source's (typing into several boxes fills them in first).
   const renamed = groupFiles.filter(
     (s) => (s.outName?.trim() && s.outName.trim() !== stem(s.name)) || (s.outTitle?.trim() && s.outTitle.trim() !== (s.title ?? "")),
   ).length;
   const trackSummaries = {
-    t1: leftOut ? `${leftOut} left out` : "All kept",
+    t1: leftOut ? `${leftOut} left out` : arranged ? "Arranged" : "All kept",
     t2: renamed ? `${renamed} renamed` : "Unchanged",
   };
 
@@ -242,14 +250,15 @@ export function WorkView({
           tracks: !group.recipe.tracks.enabled || group.recipe.tracks.items.find((i) => i.id === "t1")?.enabled === false,
           names: !group.recipe.tracks.enabled || group.recipe.tracks.items.find((i) => i.id === "t2")?.enabled === false,
         }}
-        onToggleKeep={(layout, track, keep) =>
+        onTracks={(layout, tracks) =>
+          // Every file of that layout in this group gets the arrangement; other groups keep theirs.
           setProject((p) => ({
             ...p,
-            layouts: p.layouts.map((l) =>
-              l.id === layout ? { ...l, tracks: l.tracks.map((t) => (t.id === track ? { ...t, keep } : t)) } : l,
-            ),
+            sources: p.sources.map((s) => (s.group === group.id && s.layout === layout ? { ...s, tracks } : s)),
           }))
         }
+        languages={languages}
+        titleService={titleService}
       />
     );
   else if (sel.part === "output")

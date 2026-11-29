@@ -11,10 +11,12 @@ from pathlib import Path
 from typing import Any, Callable
 
 import hashlib
+import os
+import shlex
 import subprocess
 import sys
 
-from . import convert, engines, filters, models, paths, pipeline, probe, profiles, project, recipes, tools
+from . import convert, engines, filters, models, outputs, paths, pipeline, probe, profiles, project, recipes, titles, tools, tracks
 from .models import Model
 from .indexer import Indexer
 from .preview import FrameCache, PreviewBusy, PreviewError, PreviewWorker, script_key
@@ -71,11 +73,13 @@ def _given(names: dict, source_id: str) -> dict:
     """The output name and title set for one file, ignoring anything malformed."""
     given = names.get(source_id)
     if not isinstance(given, dict):
-        return {"name": "", "title": None, "drop": [], "trim": None}
+        return {"name": "", "title": None, "drop": [], "trim": None, "tracks": None}
     title = given.get("title")
     drop = given.get("drop")
+    arranged = given.get("tracks")
     return {"name": str(given.get("name") or ""), "title": title if isinstance(title, str) else None,
-            "drop": [str(d) for d in drop] if isinstance(drop, list) else [], "trim": project.trim_of(given.get("trim"))}
+            "drop": [str(d) for d in drop] if isinstance(drop, list) else [], "trim": project.trim_of(given.get("trim")),
+            "tracks": [t for t in arranged if isinstance(t, dict)] if isinstance(arranged, list) else None}
 
 
 class Session:
@@ -102,6 +106,7 @@ class Session:
         # A model's engine needs a lot of GPU memory, and the preview worker keeps its own loaded: it is
         # stopped when a job starts, and the preview shows models as plain enlargements until the job ends.
         self.queue.before_gpu = self.preview_worker.stop
+        self.queue.after_output = self._note_output
         # A model is not loaded while a job has the GPU, even by a frame planned just before it started.
         self.preview_worker.gate = lambda script: not ("= model(" in script and self.queue.running_gpu())
         self._frames = FrameCache(int(self.settings().get("preview.cache_mb") or 1024) * 1024 * 1024)
@@ -133,12 +138,29 @@ class Session:
         folder = str(values.get("runtime.ffmpeg_path") or "") if values.get("runtime.ffmpeg") == "system" else ""
         return tools.find(name, folder or None)
 
+    def mkvpropedit(self) -> Path | None:
+        """MKVToolNix's mkvpropedit, for editing an output's names in place; None when it cannot be found
+        (Amberkit then remuxes instead, keeping the picture)."""
+        values = self.settings()
+        folder = str(values.get("runtime.mkvtoolnix_path") or "") if values.get("runtime.mkvtoolnix") == "system" else ""
+        try:
+            return tools.find("mkvpropedit", folder or None)
+        except tools.ToolError:
+            pass
+        if sys.platform == "win32" and not folder:
+            for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
+                candidate = Path(base or "") / "MKVToolNix" / "mkvpropedit.exe"
+                if base and candidate.is_file():
+                    return candidate
+        return None
+
     def context(self) -> Context:
         return Context(
             settings=self.settings(), ffmpeg=self.tool("ffmpeg"), ffprobe=self.tool("ffprobe"),
             find_model=lambda model_id: models.find(self.models_folder(), model_id),
             engine_path=self.engine_path, engine_cache=self.engine_cache(), jobs_dir=self.jobs_dir(),
             models_folder=self.models_folder(), measure=self.measure, plugins=self.plugins(),
+            mkvpropedit=self.mkvpropedit(),
         )
 
     # ------------------------------------------------------------ running VapourSynth scripts for answers
@@ -458,8 +480,36 @@ class Session:
         item = profiles.import_file(path)
         return {"imported": item.name, "profiles": self.profile_list()}
 
+    # ------------------------------------------------------------ episode titles (opt-in)
+
+    def _title_service(self) -> str:
+        service = str(self.settings().get("tracks.title_service") or "none")
+        if service not in titles.SERVICES:
+            raise SessionError("Title lookup is off. Turn it on in Settings > Tracks & names (TVMaze or TMDB).")
+        return service
+
+    def title_search(self, query: str) -> dict[str, Any]:
+        service = self._title_service()
+        try:
+            return {"service": service, "shows": titles.search(service, query, titles.read_key(service))[:20]}
+        except titles.TitleError as exc:
+            raise SessionError(str(exc)) from None
+
+    def title_episodes(self, show: str, seasons: list[int]) -> dict[str, Any]:
+        service = self._title_service()
+        try:
+            return {"episodes": titles.episodes(service, show, seasons, titles.read_key(service))}
+        except titles.TitleError as exc:
+            raise SessionError(str(exc)) from None
+
+    def title_key(self, key: str | None = None) -> dict[str, Any]:
+        """Whether a TMDB key is kept; with ``key``, keep that one ("" forgets it)."""
+        if key is not None:
+            titles.write_key("tmdb", key)
+        return {"set": bool(titles.read_key("tmdb")), "file": str(titles.keys_file())}
+
     def project_dict(self) -> dict[str, Any]:
-        out = self.project.to_dict(self.recipe_list())
+        out = self.project.to_dict(self.recipe_list(), tracks.rules_from(self.settings()))
         out["groups"] = [{**g, "recipe": self._mark_scripts(g["recipe"])} for g in out["groups"]]
         out["filterUpdates"] = self.filter_updates()
         for s in out["sources"]:
@@ -748,6 +798,13 @@ class Session:
                            f"the default recipe and the file is left as it is. Changes are not saved until you "
                            f"move it away.")
                 self.queue.log(blocked, "warn")
+        # Where each file's last output went is kept when the same folder is read again (F5), even when
+        # project files are off and so cannot carry it.
+        if self.project.folder is not None and self.project.folder == opened.folder:
+            before = {s.path: s.last_output for s in self.project.sources if s.last_output}
+            for s in opened.sources:
+                if not s.last_output and s.path in before:
+                    s.last_output = before[s.path]
         self.project = opened
         self._save_blocked = blocked
         for g in self.project.groups:
@@ -786,6 +843,7 @@ class Session:
             src.out_name = str(choice.get("name") or "")
             src.out_title = choice.get("title") if isinstance(choice.get("title"), str) else None
             src.drop = [str(d) for d in choice.get("drop", []) if isinstance(d, str)]
+            src.tracks = project.tracks_of(choice.get("tracks"))
             src.trim = project.trim_of(choice.get("trim"))
         target = self._project_file()
         if target is None:
@@ -862,6 +920,7 @@ class Session:
                 plan = pipeline.plan_job(src.path, src.info, batch["recipe"], ctx.settings, ffmpeg=ctx.ffmpeg,
                                          find_model=ctx.find_model, engine_path=self.engine_path,
                                          name=given["name"], title=given["title"], drop=given["drop"],
+                                         arrangement=given["tracks"],
                                          trim=given["trim"],
                                          measure=self.measure, plugins=self.plugins(),
                                          index_dir=str(paths.index_dir()),
@@ -899,10 +958,41 @@ class Session:
         plans = self._plans([{"sources": [source_id], "recipe": recipe, "names": names or {}}])
         if not plans:
             raise SessionError("That file could not be read, so there is no command to show.")
-        src, plan, _, _ = plans[0]
-        return {"file": src.path.name, "route": plan.route, "script": plan.script,
-                "commands": plan.commands_text("job.vpy"), "output": str(plan.output),
-                "problems": [p.to_dict() for p in plan.problems]}
+        src, plan, recipe, given = plans[0]
+        quote = subprocess.list2cmdline if sys.platform == "win32" else shlex.join
+        route, script, commands = plan.route, plan.script, plan.commands_text("job.vpy")
+        if plan.route == pipeline.ROUTE_IN_PLACE and src.info is not None:
+            args = outputs.propedit_args(src.path, plan.expected, src.info)
+            commands = quote(["mkvpropedit", *args]) if len(args) > 1 else \
+                f"# {src.path.name} already has these names and flags: nothing to run."
+        else:
+            # An output made before whose picture is kept: what the job will do with it instead.
+            earlier = self._earlier(src, plan)
+            if earlier and earlier[0] != outputs.FULL:
+                kind, why, old, final = earlier
+                script = ""
+                if kind == outputs.DONE:
+                    route, commands = "Up to date", f"# {old.name} is up to date: nothing to run."
+                elif kind == outputs.RENAME:
+                    route, commands = "Rename", f"# Rename {old} to {final}: nothing else changes."
+                elif kind == outputs.NAMES:
+                    existing = probe.probe(old, self.tool("ffprobe"))
+                    route = "Names updated in place"
+                    commands = quote(["mkvpropedit", *outputs.propedit_args(old, plan.expected, existing)])
+                    if not outputs.same_place(old, final):
+                        commands += f"\n# then rename it to {final.name}"
+                elif plan.route == pipeline.ROUTE_REMUX:
+                    route, commands = plan.route, plan.commands_text()
+                else:
+                    ctx = self.context()
+                    kept = pipeline.plan_job(src.path, src.info, recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
+                                             find_model=ctx.find_model, engine_path=self.engine_path,
+                                             name=given["name"], title=given["title"], drop=given["drop"],
+                                             arrangement=given["tracks"], trim=given["trim"], reuse_from=old)
+                    route, commands = kept.route, kept.commands_text()
+                commands = f"# The output made before is kept ({why}).\n{commands}"
+        return {"file": src.path.name, "route": route, "script": script, "commands": commands,
+                "output": str(plan.output), "problems": [p.to_dict() for p in plan.problems]}
 
     def rename(self, kind: str, item_id: str, name: str, description: str | None = None) -> dict[str, Any]:
         """Rename one of the user's own recipes, VS filters, encoder profiles or models."""
@@ -930,10 +1020,65 @@ class Session:
         src = next((s for s in self.project.sources if s.path == job.path and not s.removed), None)
         if src is None:
             raise SessionError(f"{job.path.name} is not in the open project any more. Open its folder again.")
-        names = {src.id: {"name": job.out_name, "title": job.out_title, "drop": job.drop, "trim": job.trim}}
-        # It was asked for by name, so an output it wrote last time is replaced.
+        names = {src.id: {"name": job.out_name, "title": job.out_title, "drop": job.drop, "trim": job.trim,
+                          "tracks": job.tracks}}
+        # It was asked for by name, so it runs again in full, and an output it wrote last time is replaced:
+        # the way to remake an output that is up to date (new model weights, a changed filter file...).
         return self.start(batches=[{"sources": [src.id], "recipe": job.recipe, "names": names}],
-                          existing="overwrite" if job.state == "done" else job.existing)
+                          existing="overwrite" if job.state == "done" else job.existing, force=True)
+
+    def _earlier(self, src: project.SourceFile, plan: pipeline.Plan) -> tuple[str, str, Path, Path] | None:
+        """An output made before for this file, and what can be kept of it (see core/outputs.py): (route,
+        why, its path, where the result goes). Both the file's own last output and whatever is where this
+        job writes are looked at, and the one needing less work is kept: the last output may be stale (the
+        picture changed since), and the place this job writes may hold another file's output."""
+        last = self._last_output(src)
+        here = plan.output if plan.output.is_file() else None
+        candidates = [p for p in (last, here) if p is not None]
+        if last is not None and here is not None and outputs.same_place(last, here):
+            candidates = [last]
+        edit = self.mkvpropedit() is not None
+        best = None
+        for old in candidates:
+            try:
+                existing = probe.probe(old, self.tool("ffprobe"))
+            except (probe.ProbeError, tools.ToolError, subprocess.TimeoutExpired):
+                continue
+            route, why, final = outputs.decide(plan.fingerprint, plan.expected, existing, old, plan.output,
+                                               remux=plan.route == pipeline.ROUTE_REMUX,
+                                               can_edit=edit and old.suffix.lower() == ".mkv")
+            if best is None or outputs.RANK[route] < outputs.RANK[best[0]]:
+                best = (route, why, old, final)
+        return best
+
+    def _last_output(self, src: project.SourceFile) -> Path | None:
+        if not src.last_output:
+            return None
+        path = Path(src.last_output)
+        if not path.is_absolute() and self.project.folder is not None:
+            path = self.project.folder / path
+        return path if path.is_file() and path.suffix.lower() in (".mkv", ".mp4") else None
+
+    def _note_output(self, job: Any) -> None:
+        """A file job wrote its output: remember it for the file, so renaming it later can keep its picture."""
+        if not job.output or job.path is None:
+            return
+        src = next((s for s in self.project.sources if s.path == job.path), None)
+        if src is None:
+            return
+        out = Path(job.output)
+        if self.project.folder is not None:
+            try:
+                out = Path(os.path.relpath(out, self.project.folder))
+            except ValueError:
+                return  # another drive (Windows): not kept, since saved paths are never absolute (rule 10)
+        src.last_output = out.as_posix()
+        target = self._project_file()
+        if target is not None and not self._save_blocked and self.project.folder is not None:
+            try:
+                project.write_state(target, project.state_of(self.project, recipes.compact))
+            except OSError:
+                pass
 
     def check(self, source_ids: list[str] | None = None, recipe: dict | None = None, names: dict | None = None,
               *, batches: list[dict] | None = None) -> dict[str, Any]:
@@ -942,6 +1087,8 @@ class Session:
         runtime = self.runtime()
         plans = self._plans(self._batches(source_ids, recipe, names, batches))
         errors, warnings, existing, engines_needed = [], [], [], {}
+        kept: list[dict[str, str]] = []
+        in_place: list[str] = []
         for src, plan, _, _ in plans:
             problem = self._busy(src, plan)
             if problem:
@@ -951,6 +1098,14 @@ class Session:
             for p in plan.problems:
                 if p.level == "warn" and p.message not in warnings:
                     warnings.append(p.message)
+            if plan.route == pipeline.ROUTE_IN_PLACE:
+                if not plan.errors:
+                    in_place.append(src.path.name)
+                continue
+            earlier = self._earlier(src, plan)
+            if earlier and earlier[0] != outputs.FULL:
+                kept.append({"file": src.path.name, "output": earlier[2].name, "route": earlier[0], "why": earlier[1]})
+                continue  # nothing to build or ask: the picture is kept
             if plan.output.exists():
                 existing.append(plan.output.name)
             for need in plan.engines:
@@ -960,32 +1115,44 @@ class Session:
             for problem in runtime["problems"]:
                 errors.insert(0, {"file": "", "message": problem})
         return {"jobs": len(plans), "errors": errors, "warnings": warnings, "existing": existing,
-                "engines": list(engines_needed.values())}
+                "engines": list(engines_needed.values()), "kept": kept, "inPlace": in_place}
 
     def start(self, source_ids: list[str] | None = None, recipe: dict | None = None, existing: str = "overwrite",
-              names: dict | None = None, *, batches: list[dict] | None = None) -> dict[str, Any]:
-        """Queue jobs. Files with problems, or whose output exists when ``existing`` is "skip", are left out."""
+              names: dict | None = None, *, batches: list[dict] | None = None, force: bool = False) -> dict[str, Any]:
+        """Queue jobs. Files with problems, or whose output exists when ``existing`` is "skip", are left out.
+        ``force`` runs each job in full, keeping nothing of an output made before (Run again)."""
         if existing not in ("skip", "overwrite", "rename"):
             raise SessionError("Choose skip, overwrite or rename for outputs that already exist.")
         queued, skipped = 0, []
+
+        def skip(why: str, level: str = "info") -> None:
+            # Said in the window as it is, and in the log.
+            skipped.append({"file": src.path.name, "why": why})
+            self.queue.log(f"{src.path.name}: not started. {why}", level)
+
         for src, plan, recipe, given in self._plans(self._batches(source_ids, recipe, names, batches)):
             problem = self._busy(src, plan)
             if problem:
-                skipped.append(src.path.name)
-                self.queue.log(f"{src.path.name}: not queued. {problem}", "warn")
+                skip(problem, "warn")
                 continue
             if plan.errors:
-                skipped.append(src.path.name)
-                self.queue.log(f"{src.path.name}: not queued. {plan.errors[0].message}", "warn")
+                skip(plan.errors[0].message, "warn")
                 continue
-            if plan.output.exists() and existing == "skip":
-                skipped.append(src.path.name)
-                self.queue.log(f"{src.path.name}: skipped, its output already exists.")
+            earlier = None if plan.route == pipeline.ROUTE_IN_PLACE or force else self._earlier(src, plan)
+            if earlier and earlier[0] == outputs.DONE:
+                skip(f"Nothing changed: its output {earlier[2].name} is already up to date.")
                 continue
-            depends = [self.queue.add_engine(need) for need in plan.engines]
+            reuse = ({"from": str(earlier[2]), "route": earlier[0], "to": str(earlier[3])}
+                     if earlier and earlier[0] != outputs.FULL else None)
+            if reuse is None and plan.route != pipeline.ROUTE_IN_PLACE and plan.output.exists() and existing == "skip":
+                skip(f"Its output {plan.output.name} already exists, and existing outputs are skipped.")
+                continue
+            depends = [] if reuse else [self.queue.add_engine(need) for need in plan.engines]
+            # A kept output is replaced by its update; ``existing`` still holds if it must be made again.
             self.queue.add_video(src.id, src.path, src.info, recipe, plan.route, depends, existing,
                                  out_name=given["name"], out_title=given["title"], trim=given["trim"],
-                                 target=plan.output, drop=given["drop"])
+                                 target=plan.output, drop=given["drop"], tracks=plan.arrangement or given["tracks"],
+                                 reuse=reuse)
             queued += 1
         self.queue.changed()
         return {"queued": queued, "skipped": skipped, "queue": self.queue.snapshot()}

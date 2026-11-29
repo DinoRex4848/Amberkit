@@ -66,6 +66,19 @@ The script editor takes the preview's place while it is open. Showing the frame 
 
 The global shortcut handler now ignores keys a component already handled (`event.defaultPrevented`). Any new component that uses Space, Enter or arrow keys on a focusable element that is not a native control must call `preventDefault()`, or the shortcut will run too.
 
+### Episode naming needs a major revision (asked for during milestone 4)
+
+DinoRex found renaming episodes too complicated after milestone 4, and wants it reworked later, as one design rather than more pieces. Today there are many ways in, each added on its own:
+
+- typing into the Output name and Title boxes, several at once with multi-cursor editing (F2);
+- **Link**, which ties names and titles together per layout;
+- **Names from titles**, **Titles from names** and **Reset** buttons;
+- the **Rename…** bar with three tabs: Pattern (`##`, `{name}`, `{title}`, `{season}`, `{episode}`, Start at), List, and Look up titles;
+- a separate **Look up titles…** button opening that same bar;
+- Settings > Defaults > Output naming pattern, which only knows `{name}`.
+
+Before changing it, ask what the workflow should be (likely: one place that builds names and titles from parts, with lookup feeding it), then replace these rather than add to them. The pattern logic (`frontend/src/lib/rename.ts`, with tests) and title lookup (`core/titles.py`) are the parts worth keeping.
+
 ## From the milestone 1 review
 
 Found by the review and left for later, with the reason.
@@ -81,5 +94,4 @@ Found by the review and left for later, with the reason.
 
 Found by the review and left for later, with the reason.
 
-- **Track ticks are per layout, not per group.** A layout's ticks are shared by every file with those tracks, so unticking a track while editing group A also drops it from the same-layout files in group B, whose editor is not open. Fixing it means keeping layouts per group in the project, in the window and in the project file; until then, files that need different tracks belong in different layouts or the same group. Worth doing with track reordering (milestone 4), which changes the same code.
 - **A closing window sends its last change with `keepalive`,** which browsers cap at 64 KB per request. A project of a few hundred files with long names can be larger; then a change made in the last 700 ms before closing is lost. The shell could ask the page to save before it closes instead.

@@ -1,6 +1,6 @@
 import type {
   ArgProblem, Bootstrap, EncodePart, EncodeSimple, JobDetails, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe,
-  RecipeEntry, RuntimeStatus, StartCheck, Theme, Values, FilterEntry, FilterTest, Layer, CommandPreview, PreviewFrame, PreviewPicture,
+  RecipeEntry, RuntimeStatus, StartCheck, Theme, Values, FilterEntry, FilterTest, Layer, CommandPreview, PreviewFrame, PreviewPicture, TrackChoice, TitleShow, TitleEpisode, Skipped,
 } from "./types";
 
 const TOKEN_KEY = "amberkit-token";
@@ -96,7 +96,13 @@ export const api = {
   /** Each batch is one group's files with its recipe, and the names set for them in Tracks & names. */
   checkStart: (batches: StartBatch[]) => call<StartCheck>("POST", "/api/queue/check", { batches }),
   start: (batches: StartBatch[], existing: string) =>
-    call<{ queued: number; skipped: string[]; queue: QueueItem[] }>("POST", "/api/queue/start", { batches, existing }),
+    call<{ queued: number; skipped: Skipped[]; queue: QueueItem[] }>("POST", "/api/queue/start", { batches, existing }),
+  titleSearch: (query: string) => call<{ service: string; shows: TitleShow[] }>("POST", "/api/titles/search", { query }),
+  titleEpisodes: (show: string, seasons: number[]) =>
+    call<{ episodes: TitleEpisode[] }>("POST", "/api/titles/episodes", { show, seasons }),
+  titleKey: (key?: string) =>
+    key === undefined ? call<{ set: boolean; file: string }>("GET", "/api/titles/key") : call<{ set: boolean; file: string }>("POST", "/api/titles/key", { key }),
+  trackStarts: () => call<{ sources: Record<string, TrackChoice[]> }>("GET", "/api/project/starts"),
   removeSources: (sources: string[]) => call<{ removed: string[] }>("POST", "/api/project/remove", { sources }),
   saveProject: (groups: { id: string; kind: string; recipe: Recipe }[], files: Record<string, unknown>, closing = false) =>
     call<{ saved: string; message: string }>("POST", "/api/project/save", { groups, files }, closing),
@@ -153,7 +159,7 @@ export const api = {
   rename: (kind: "recipe" | "filter" | "profile" | "model", id: string, name: string, description: string) =>
     call<Record<string, unknown>>("POST", "/api/library/rename", { kind, id, name, description }),
   pauseQueue: (paused: boolean) => call<{ paused: boolean }>("POST", "/api/queue/pause", { paused }),
-  rerunJob: (job: string) => call<{ queued: number; skipped: string[] }>("POST", "/api/queue/rerun", { job }),
+  rerunJob: (job: string) => call<{ queued: number; skipped: Skipped[] }>("POST", "/api/queue/rerun", { job }),
   cancelJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/cancel", { job }),
   removeJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/remove", { job }),
   clearFinished: () => call<{ queue: QueueItem[] }>("POST", "/api/queue/clear", {}),

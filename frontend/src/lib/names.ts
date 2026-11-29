@@ -1,17 +1,24 @@
-import type { Source, TrackLayout } from "./types";
+import type { Source, TrackChoice, TrackLayout } from "./types";
 
-export type Names = Record<string, { name?: string; title?: string; drop?: string[]; trim?: [number, number] }>;
+export type Names = Record<string, { name?: string; title?: string; tracks?: TrackChoice[]; trim?: [number, number] }>;
 
-/** What Tracks & names sets for each file: typed output names and titles (empty boxes keep the source's),
- *  and the tracks unticked in its layout, which are left out. */
-export function namesOf(sources: Source[], layouts: TrackLayout[]): Names {
+/** Whether a file's arrangement differs from where its layout starts (``start``). */
+export function tracksChanged(s: Source, layouts: TrackLayout[]): boolean {
+  const start = layouts.find((l) => l.id === s.layout)?.start ?? [];
+  return JSON.stringify(s.tracks ?? []) !== JSON.stringify(start);
+}
+
+/** What Tracks & names sets for each file, for Start, the check and Show command: typed output names and
+ *  titles (empty boxes keep the source's) and its track arrangement, always, so a job does exactly what the
+ *  editor shows. */
+export function namesOf(sources: Source[], _layouts?: TrackLayout[]): Names {
   const out: Names = {};
   for (const s of sources) {
     const name = s.outName?.trim();
     const title = s.outTitle?.trim();
-    const drop = layouts.find((l) => l.id === s.layout)?.tracks.filter((t) => !t.keep).map((t) => t.id) ?? [];
-    if (name || title || drop.length || s.trim)
-      out[s.id] = { ...(name ? { name } : {}), ...(title ? { title } : {}), ...(drop.length ? { drop } : {}), ...(s.trim ? { trim: s.trim } : {}) };
+    const tracks = s.tracks?.length ? s.tracks : undefined;
+    if (name || title || tracks || s.trim)
+      out[s.id] = { ...(name ? { name } : {}), ...(title ? { title } : {}), ...(tracks ? { tracks } : {}), ...(s.trim ? { trim: s.trim } : {}) };
   }
   return out;
 }

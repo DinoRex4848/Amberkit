@@ -119,8 +119,10 @@ p {
   border-radius: var(--r-btn);
 }
 
+/* Selected text is solid accent with dark text, so it is plain to see in boxes and lists alike. */
 ::selection {
-  background: var(--accent-soft);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 ::-webkit-scrollbar {
@@ -459,6 +461,11 @@ kbd {
 .checkbox.on {
   background: var(--accent);
   border-color: var(--accent);
+}
+/* Not used while something else is off (a track left out cannot be the default). */
+.checkbox:disabled {
+  opacity: 0.3;
+  cursor: default;
 }
 
 .slider-field {

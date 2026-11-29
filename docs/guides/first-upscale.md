@@ -45,7 +45,7 @@ The queue below the preview shows each job with its speed and time left. The fir
 - The **Report** tab shows where each output went, and the exact VapourSynth script and FFmpeg command it ran. Double-click a job to open its report.
 - Right-click a job to cancel it, open its output folder, or see its script and commands.
 
-When a job finishes, its output has been checked and renamed into place, and the file shows **Done**. Files already done are left alone the next time you press Start.
+When a job finishes, its output has been checked and renamed into place, and the file shows **Done**. Pressing Start again is safe: a file whose output is up to date is skipped, and a file you changed since (its name, title or tracks) is updated the lightest way, without making its picture again unless the picture's settings changed. See [Existing outputs](../how-it-works/existing-outputs.md). (**Run again** in the queue repeats a job exactly as it was queued, with its old recipe and names.)
 
 ## What is carried across
 

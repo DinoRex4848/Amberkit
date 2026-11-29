@@ -33,7 +33,7 @@ Start with [docs/developer/architecture.md](docs/developer/architecture.md) and 
 - **Unwired controls say so.** A control whose feature does not exist yet shows a "not wired" message when used (`notWired()` in the frontend), so a missing feature is never mistaken for a bug.
 - **No raw colours in components.** Every colour is a theme token (`docs/design-language.md`). Overlays drawn on the video picture (captions, preview messages) are the only exception.
 - **Review before a milestone is called done.** A milestone needs a review by a different model than the one that wrote most of it. Windows testing is batched: whenever a change touches something that behaves differently on Windows (paths, processes, file locking, the window, drivers), add what to try to [docs/developer/windows-checks.md](docs/developer/windows-checks.md) in the same change. The whole list is run on Windows before the first release.
-- **Tests:** `pytest` for the core and server (run against the core directly, not through the UI). `npm run build` type-checks the frontend.
+- **Tests:** `pytest` for the core and server (run against the core directly, not through the UI). `npm run build` type-checks the frontend, and `npm test` runs `frontend/tests` for logic that lives only in the window.
 - **Python environment:** always this repo's `.venv`. If `UV_PROJECT_ENVIRONMENT` is set in your shell for another project, override it (`UV_PROJECT_ENVIRONMENT=.venv uv ...`) or use the scripts in `scripts/`, which do. Running `uv sync` against another project's environment will wipe it.
 - **Licence:** GPL-3.0. Do not copy code from sources with incompatible licences. Describe features in Amberkit's own terms; nothing from commercial products' binaries or models is referenced or shipped.
 

@@ -9,6 +9,7 @@ Outputs are written as ``.partial``, checked, then renamed into place
 """
 from __future__ import annotations
 
+import errno
 import itertools
 import json
 import os
@@ -22,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from . import paths, pipeline, tools
+from . import outputs, paths, pipeline, tools
 from .pipeline import EngineNeed, Plan
 from .probe import MediaInfo, ProbeError, audio_lead, keyframe_before, probe
 
@@ -46,8 +47,13 @@ class Job:
     #: Output name (no extension) and title for this file, when the user set them.
     out_name: str = ""
     out_title: str | None = None
-    #: Track ids unticked in Tracks & names, left out of the output.
+    #: Track ids unticked in Tracks & names, left out of the output (the older way of saying it).
     drop: list[str] = field(default_factory=list)
+    #: The track arrangement from Tracks & names (see core/tracks.py); None keeps the source's.
+    tracks: list[dict] | None = None
+    #: An output made before that this job may keep from (see core/outputs.py): {"from": its path,
+    #: "route": what the check before Start found}. Looked at again when the job runs.
+    reuse: dict | None = None
     #: First and last frame kept, set in the preview; None keeps the whole file.
     trim: list[int] | None = None
     #: Where the job will write, as planned when it was queued (so two jobs never share an output).
@@ -94,6 +100,8 @@ class Context:
     models_folder: Path
     measure: Callable | None = None
     plugins: set[str] | None = None
+    #: MKVToolNix's mkvpropedit, for editing an output's names in place; None when it is not installed.
+    mkvpropedit: Path | None = None
 
 
 def _clock() -> str:
@@ -121,6 +129,38 @@ def remove_file(path: Path, tries: int = 20) -> bool:
     return False
 
 
+def move_file(old: Path, new: Path) -> None:
+    """Move an output to its new name or folder: creating the folder, and copying across disks. Errors are
+    said in plain words."""
+    try:
+        new.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.replace(old, new)
+        except OSError as exc:
+            if exc.errno != errno.EXDEV:
+                raise
+            # Another disk: copied beside the new name as .moving, renamed into place once complete, and
+            # only then is the old one removed, so a full disk or unplugged drive never leaves half a file.
+            moving = new.with_name(new.name + ".moving")
+            try:
+                shutil.copy2(old, moving)
+                os.replace(moving, new)
+            except OSError:
+                moving.unlink(missing_ok=True)
+                raise
+            old.unlink()
+    except OSError as exc:
+        raise RuntimeError(f"{old.name} could not be moved to {new.parent}: {exc.strerror or exc}. Is the "
+                           "file open in another program, or the folder read-only?") from None
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
 def free_name(path: Path) -> Path:
     """``name (2).mkv``, ``name (3).mkv``: the first name not taken."""
     for n in itertools.count(2):
@@ -146,6 +186,8 @@ class Queue:
         self.paused = False
         #: Called just before a job that uses the GPU starts: the preview gives its GPU memory back.
         self.before_gpu: Callable[[], None] = lambda: None
+        #: Called when a file job has written its output, so the project can remember where.
+        self.after_output: Callable[[Job], None] = lambda job: None
         self._session = time.strftime("%Y%m%d-%H%M%S")
         self._thread = threading.Thread(target=self._run, name="amberkit-queue", daemon=True)
         self._thread.start()
@@ -244,14 +286,16 @@ class Queue:
     def add_video(self, source_id: str, path: Path, info: MediaInfo, recipe: dict, route: str,
                   depends: list[str], existing: str, out_name: str = "", out_title: str | None = None,
                   target: Path | None = None, drop: list[str] | None = None,
-                  trim: list[int] | None = None) -> str:
+                  trim: list[int] | None = None, tracks: list[dict] | None = None,
+                  reuse: dict | None = None) -> str:
         with self._lock:
             # A file given its own output name is listed by that name, so it is easy to tell apart.
             shown = target.name if out_name and target is not None else path.name
             job = Job(id=f"j{next(self._ids)}", kind="video", name=shown, source=source_id, path=path, info=info,
                       recipe=json.loads(json.dumps(recipe)), depends=depends, existing=existing, route=route,
                       out_name=out_name, out_title=out_title, target=target, drop=list(drop or []),
-                      trim=list(trim) if trim else None)
+                      trim=list(trim) if trim else None, tracks=json.loads(json.dumps(tracks)) if tracks else None,
+                      reuse=dict(reuse) if reuse else None)
             self._jobs.append(job)
             self._wake.notify_all()
         return job.id
@@ -436,7 +480,8 @@ class Queue:
         info = job.info or probe(job.path, ctx.ffprobe)
         plan = pipeline.plan_job(job.path, info, job.recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
                                  find_model=ctx.find_model, engine_path=ctx.engine_path, name=job.out_name,
-                                 title=job.out_title, drop=job.drop, measure=ctx.measure, trim=job.trim,
+                                 title=job.out_title, drop=job.drop, arrangement=job.tracks, measure=ctx.measure,
+                                 trim=job.trim,
                                  plugins=ctx.plugins, index_dir=str(paths.index_dir()),
                                  keyframe=lambda path, stream, at: keyframe_before(path, ctx.ffprobe, stream, at))
         job.plan, job.route = plan, plan.route
@@ -447,6 +492,12 @@ class Queue:
         if job.target is not None and plan.output.resolve() != job.target.resolve():
             raise RuntimeError(f"Its output would now be {plan.output}, not {job.target.name} as when it was "
                                "queued: the output settings changed. Start it again to check the new place.")
+        if plan.route == pipeline.ROUTE_IN_PLACE:
+            self._edit_in_place(job, ctx, plan)
+            return
+        # An output made before may already have the picture (rule 4): keep what can be kept.
+        if job.reuse and self._keep_from(job, ctx, info, plan):
+            return
         if plan.engines:
             raise RuntimeError("The engine for this job is missing. Start the job again to build it.")
         plan.output.parent.mkdir(parents=True, exist_ok=True)
@@ -476,7 +527,40 @@ class Queue:
         if final.exists() and job.existing == "rename":
             final = free_name(final)
         os.replace(plan.partial, final)
+        self._finished(job, ctx, final, f"finished. Output checked and saved as {final.name}.")
+
+    def _edit_in_place(self, job: Job, ctx: Context, plan: Plan) -> None:
+        """Give the file itself new names, languages and flags (the one change to a source, asked for in
+        Output, rule 9), then check it has them."""
+        assert job.path
+        if ctx.mkvpropedit is None:
+            raise RuntimeError("Editing files in place needs MKVToolNix, which was not found. Install it, or set "
+                               "its folder in Settings > Tools & runtime.")
+        before = probe(job.path, ctx.ffprobe)
+        was = job.path.stat()
+        args = outputs.propedit_args(job.path, plan.expected, before)
+        if len(args) == 1:
+            self._finished(job, ctx, job.path, "nothing to change: its names and flags are already the ones asked for.",
+                           remember=False)
+            return
+        job.detail = "Editing in place"
+        self.changed()
+        self.log(f"{job.name}: editing in place: mkvpropedit {' '.join(args[1:])}")
+        done = tools.run([ctx.mkvpropedit, *args], timeout=300)
+        if done.returncode not in (0, 1):  # 1: done, with warnings
+            lines = (done.stdout + done.stderr).strip().splitlines()
+            raise RuntimeError(f"mkvpropedit could not edit {job.path.name}: {lines[-1] if lines else 'no reason given'}")
+        if not outputs.same_meta(outputs.actual(probe(job.path, ctx.ffprobe)), plan.expected):
+            raise RuntimeError(f"{job.path.name} was edited, but its names are still not the ones asked for.")
         if ctx.settings.get("defaults.keep_modified_time"):
+            try:
+                os.utime(job.path, (was.st_atime, was.st_mtime))  # the file keeps its own time
+            except OSError:
+                pass
+        self._finished(job, ctx, job.path, "edited in place: names and flags changed.", remember=False)
+
+    def _finished(self, job: Job, ctx: Context, final: Path, said: str, remember: bool = True) -> None:
+        if ctx.settings.get("defaults.keep_modified_time") and job.path:
             try:
                 source_time = job.path.stat().st_mtime
                 os.utime(final, (final.stat().st_atime, source_time))
@@ -485,7 +569,99 @@ class Queue:
         job.output = str(final)
         job.state, job.progress = "done", 100
         job.detail = f"Finished in {_duration(time.time() - job.started)}"
-        self.log(f"{job.name}: finished. Output checked and saved as {final.name}.", "ok")
+        self.log(f"{job.name}: {said}", "ok")
+        if not remember:
+            return
+        try:
+            self.after_output(job)
+        except Exception:  # noqa: BLE001 - remembering the output is a convenience
+            pass
+
+    def _keep_from(self, job: Job, ctx: Context, info: MediaInfo, plan: Plan) -> bool:
+        """Finish the job from an output made before, if its fingerprint allows (see core/outputs.py). True
+        when done that way; False to run the whole job (the earlier output changed, or is gone)."""
+        old = Path(str(job.reuse.get("from") or "")) if job.reuse else None
+        if old is None or not old.is_file():
+            return False
+        try:
+            existing = probe(old, ctx.ffprobe)
+        except ProbeError:
+            return False
+        route, why, final = outputs.decide(plan.fingerprint, plan.expected, existing, old, plan.output,
+                                           remux=plan.route == pipeline.ROUTE_REMUX,
+                                           can_edit=ctx.mkvpropedit is not None and old.suffix.lower() == ".mkv")
+        same = outputs.same_place(old, final)
+        if route == outputs.FULL:
+            if outputs.same_place(old, plan.output) and job.existing == "skip":
+                raise RuntimeError(f"{old.name} changed since Start was pressed and can no longer be kept, and "
+                                   "outputs that exist are being skipped. Start the file again to choose.")
+            self.log(f"{job.name}: the earlier output cannot be kept ({why}); making it again.")
+            return False
+        if route == outputs.DONE:
+            job.route = "Up to date"
+            self._finished(job, ctx, old, f"nothing to do: {why}.")
+            return True
+        if route == outputs.RENAME:
+            job.route = "Rename"
+            move_file(old, final)
+            self._finished(job, ctx, final, f"renamed {old.name} to {final.name}; nothing else changed.")
+            return True
+        if route == outputs.NAMES:
+            job.route = "Names updated in place"
+            job.detail = "Updating names"
+            self.changed()
+            args = outputs.propedit_args(old, plan.expected, existing)
+            if len(args) == 1:
+                raise RuntimeError(f"{old.name} could not be matched track for track with what is asked for. Use "
+                                   "Run again to make it afresh.")
+            self.log(f"{job.name}: updating names in place: mkvpropedit {' '.join(args[1:])}")
+            done = tools.run([ctx.mkvpropedit, *args], timeout=300)
+            if done.returncode not in (0, 1):  # 1: done, with warnings
+                lines = (done.stdout + done.stderr).strip().splitlines()
+                raise RuntimeError(f"mkvpropedit could not edit {old.name}: {lines[-1] if lines else 'no reason given'}")
+            after = probe(old, ctx.ffprobe)
+            if outputs.classify(plan.fingerprint, plan.expected, after, True)[0] != outputs.DONE:
+                raise RuntimeError(f"{old.name} was edited, but its names are still not the ones asked for.")
+            if not same:
+                move_file(old, final)
+            self._finished(job, ctx, final, f"names updated in place in {final.name}; the picture was kept.")
+            return True
+        # Reuse: a remux takes the video from the earlier output and the tracks from the source. When the job
+        # is a remux anyway (Encode off), it remuxes the source itself, which is as quick, and a copied video's
+        # trim (from the keyframe before it) stays as the first run made it.
+        if plan.route == pipeline.ROUTE_REMUX:
+            kept = plan
+        else:
+            kept = pipeline.plan_job(job.path, info, job.recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
+                                     find_model=ctx.find_model, engine_path=ctx.engine_path, name=job.out_name,
+                                     title=job.out_title, drop=job.drop, arrangement=job.tracks, trim=job.trim,
+                                     measure=ctx.measure, plugins=ctx.plugins, reuse_from=old)
+        job.plan, job.route = kept, kept.route
+        kept.partial.unlink(missing_ok=True)
+        self.log(f"{job.name}: started ({kept.route}" +
+                 (")." if kept is plan else f": the picture comes from {old.name})."))
+        job.detail = "Running"
+        self.changed()
+        if not self._spawn(job, {"kind": "ffmpeg", "ffmpeg": kept.ffmpeg, "frames": kept.frames}):
+            remove_file(kept.partial)
+            return True
+        job.detail = "Checking the output"
+        self.changed()
+        problem = self._verify(kept.partial, info, ctx.ffprobe, None, kept.keeps, kept.duration)
+        if job.id in self._cancelled:
+            self._was_cancelled(job)
+            return True
+        if problem:
+            raise RuntimeError(f"The output did not pass its check: {problem}. It was kept as {kept.partial.name}.")
+        # The old name may be the new one in another case (Windows): then it is this file, not one to remove.
+        alias = _same_file(old, final)
+        move_file(kept.partial, final)
+        if not same and not alias:
+            remove_file(old)
+        said = (f"finished. The source was remuxed again and replaces {old.name}; saved as {final.name}."
+                if kept is plan else f"finished. The picture was kept from the earlier output; saved as {final.name}.")
+        self._finished(job, ctx, final, said)
+        return True
 
     def _verify(self, path: Path, source: MediaInfo, ffprobe: Path, size: tuple[int, int] | None = None,
                 keeps: dict[str, int] | None = None, duration: float | None = None) -> str:

@@ -73,3 +73,15 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] **G-Sync** drops the monitor to about 50 Hz while Amberkit is open. Try the two fixes in [follow-ups](follow-ups.md#windows-g-sync-drops-the-monitor-to-about-50-hz-milestone-1), one at a time, and note which keeps the full refresh rate.
 - [ ] **Refresh files** (right-click the empty space in Sources, or F5) picks up a file added in Explorer, and keeps ticks and typed names.
 - [ ] **Models folder** and **Engines folder** buttons in Library open Explorer at the right place.
+- [ ] Tracks & names: rename a track with non-English characters (Japanese, accents) and give it another language, then remux: the output's track menu in a player shows the name and language, and the default and forced flags hold.
+- [ ] Rename episodes with a pattern containing characters Windows does not allow in file names (`:`, `?`): they are left out of the output names.
+- [ ] Title lookup with TVMaze and with a TMDB key: titles arrive, with Japanese or accented titles intact. Saving the TMDB key writes `keys.toml` beside `settings.toml` (Windows gets no owner-only mode here; check the key is not in the settings file), and Forget removes it.
+- [ ] Existing outputs: with MKVToolNix installed in Program Files (not on PATH), change only an episode's title and Start: the output is edited in place (the log shows the mkvpropedit command). Try it while the output is open in a player (a locked file): the job fails with a plain message, and the output is unharmed.
+- [ ] Rename an output (new name only) and Start: the file is renamed, also when the output folder is on another drive than the project (then only outputs at the new name's place are found, which is expected).
+- [ ] Edit the files in place (Fix names and metadata) on a file that is shown in the preview (BestSource or the preview worker may hold it open): the edit works, or fails with a plain message, and the file stays playable.
+- [ ] Existing outputs: untick a track of a finished episode while its output is open in a player, and Start (a remux that replaces the output): a plain message if the output cannot be replaced, and the old output stays whole.
+- [ ] Change the recipe's output folder to one on another drive (and to one that does not exist yet), then Start on a finished episode: the kept output is moved (copied across drives), not made again.
+- [ ] Change only the case of an output name (`episode 1` to `Episode 1`) and Start: the file ends up with the new case (NTFS treats both names as the same file).
+- [ ] Settings > Tools & runtime > MKVToolNix > Use my own, with a folder holding `mkvpropedit.exe`: in-place edits use it.
+- [ ] Show command for a file with Japanese or accented characters in its name, on the in-place and kept-output routes: the command is quoted so it runs when pasted into a terminal.
+- [ ] An mkvpropedit failure (a read-only file, for one) shows its message readably, also with a non-UTF-8 console code page.

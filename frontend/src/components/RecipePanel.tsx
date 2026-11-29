@@ -553,36 +553,6 @@ export const RecipePanel = memo(function RecipePanel({
           </button>
         </section>
 
-        <section className={recipe.encode.enabled ? "part" : "part part-off"}>
-          <PartHeader
-            kind="kind-encode"
-            label="ENCODE"
-            onOpen={() => onSelect(selection.part === "encode" ? PREVIEW : { part: "encode" })}
-            active={selection.part === "encode"}
-            openTitle="Open the encode settings"
-            on={recipe.encode.enabled}
-            onToggle={(on) => onChange((r) => ({ ...r, encode: { ...r.encode, enabled: on } }))}
-          />
-          <Card
-            selected={selection.part === "encode"}
-            title={recipe.encode.enabled ? recipe.encode.title : "Copy video as it is"}
-            summary={recipe.encode.enabled ? recipe.encode.summary : undefined}
-            onClick={() => onSelect(selection.part === "encode" ? PREVIEW : { part: "encode" })}
-          />
-          {recipe.encode.enabled && onEncodePreview && (
-            <div className="encode-preview" title="Show frames in the preview after the encoder, with its bitrate. Each frame is encoded with these settings, which takes a moment.">
-              <span>Preview Encode</span>
-              <Switch on={encodePreview} onChange={onEncodePreview} label="Preview Encode" />
-            </div>
-          )}
-          {copyBlocked && (
-            <div className="msg msg-warn">
-              <CircleAlert size={14} />
-              <span>Video can only be copied as it is when no video layers are on. Turn the layers off, or turn encoding back on.</span>
-            </div>
-          )}
-        </section>
-
         <section className={recipe.tracks.enabled ? "part" : "part part-off"}>
           <PartHeader
             kind="kind-tracks"
@@ -632,6 +602,36 @@ export const RecipePanel = memo(function RecipePanel({
           </div>
         </section>
 
+        <section className={recipe.encode.enabled ? "part" : "part part-off"}>
+          <PartHeader
+            kind="kind-encode"
+            label="ENCODE"
+            onOpen={() => onSelect(selection.part === "encode" ? PREVIEW : { part: "encode" })}
+            active={selection.part === "encode"}
+            openTitle="Open the encode settings"
+            on={recipe.encode.enabled}
+            onToggle={(on) => onChange((r) => ({ ...r, encode: { ...r.encode, enabled: on } }))}
+          />
+          <Card
+            selected={selection.part === "encode"}
+            title={recipe.encode.enabled ? recipe.encode.title : "Copy video as it is"}
+            summary={recipe.encode.enabled ? recipe.encode.summary : undefined}
+            onClick={() => onSelect(selection.part === "encode" ? PREVIEW : { part: "encode" })}
+          />
+          {recipe.encode.enabled && onEncodePreview && (
+            <div className="encode-preview" title="Show frames in the preview after the encoder, with its bitrate. Each frame is encoded with these settings, which takes a moment.">
+              <span>Preview Encode</span>
+              <Switch on={encodePreview} onChange={onEncodePreview} label="Preview Encode" />
+            </div>
+          )}
+          {copyBlocked && (
+            <div className="msg msg-warn">
+              <CircleAlert size={14} />
+              <span>Video can only be copied as it is when no video layers are on. Turn the layers off, or turn encoding back on.</span>
+            </div>
+          )}
+        </section>
+
         <section className="part">
           <PartHeader
             kind="muted"
@@ -642,7 +642,7 @@ export const RecipePanel = memo(function RecipePanel({
           />
           <Card
             selected={selection.part === "output"}
-            title={recipe.output.video_only ? `${recipe.output.container} · video only` : recipe.output.container}
+            title={recipe.output.in_place ? "Edit the files in place" : recipe.output.video_only ? `${recipe.output.container} · video only` : recipe.output.container}
             summary={recipe.output.folder ? recipe.output.folder.split(/[\\/]/).slice(-2).join("/") : "Beside the source"}
             onClick={() => onSelect(selection.part === "output" ? PREVIEW : { part: "output" })}
           />

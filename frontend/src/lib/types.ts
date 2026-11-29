@@ -212,7 +212,8 @@ export interface Recipe {
   video: { enabled: boolean; layers: Layer[] };
   encode: EncodePart;
   tracks: { enabled: boolean; items: { id: string; title: string; summary: string; enabled: boolean }[] };
-  output: { container: string; folder: string; video_only: boolean };
+  /** ``in_place``: change the files themselves (names and flags only) instead of writing new ones. */
+  output: { container: string; folder: string; video_only: boolean; in_place?: boolean };
 }
 
 export interface Group {
@@ -233,6 +234,8 @@ export interface Source {
   group: string;
   /** Track layout: files whose audio and subtitle tracks match share one. */
   layout: string;
+  /** Its track arrangement (set in Tracks & names, else the source's), in output order. */
+  tracks: TrackChoice[];
   info: string;
   /** Width and height in pixels; 0 when the file could not be read. */
   size?: [number, number];
@@ -281,20 +284,39 @@ export interface PreviewFrame {
   pictures: PreviewPicture[];
 }
 
+/** A track as the source file has it (a layout's tracks). How each file arranges them is its ``tracks``. */
 export interface Track {
   id: string;
   kind: "Audio" | "Subtitles" | "Fonts" | "Chapters";
+  /** Its number among the source's tracks of its kind (Audio 2); 0 for fonts and chapters. */
   n: number;
+  /** The language's name, and the code the file carries ("jpn"). */
   lang: string;
+  code: string;
   fmt: string;
+  /** The source's own name for it ("" when it has none). */
   name: string;
-  keep: boolean;
   default: boolean;
+  forced: boolean;
+}
+
+/** One track in a file's arrangement (core/tracks.py), in output order: kept or not, and for audio and
+ *  subtitles its name, language code and flags. */
+export interface TrackChoice {
+  id: string;
+  keep: boolean;
+  name?: string;
+  lang?: string;
+  default?: boolean;
+  forced?: boolean;
 }
 
 export interface TrackLayout {
   id: string;
   tracks: Track[];
+  /** The arrangement a file of this layout starts with (first audio and subtitle default, none forced), and
+   *  what Reset goes back to. */
+  start: TrackChoice[];
 }
 
 export interface QueueItem {
@@ -328,6 +350,11 @@ export interface StartCheck {
   warnings: string[];
   existing: string[];
   engines: string[];
+  /** Outputs made before whose picture is kept (core/outputs.py): "done" (skipped), "rename", "names"
+   *  (edited in place) or "reuse" (a remux taking the video from it). */
+  kept?: { file: string; output: string; route: "done" | "rename" | "names" | "reuse"; why: string }[];
+  /** Files to be edited in place (Output > Edit the files in place). */
+  inPlace?: string[];
 }
 
 export interface JobDetails {
@@ -387,6 +414,8 @@ export interface Bootstrap {
   log: LogLine[];
   models: ModelsInfo;
   encoders: Encoder[];
+  /** Track languages offered in Tracks & names (data/languages.toml), Unknown first. */
+  languages: { code: string; name: string }[];
   profiles: Profile[];
   filters: { filters: FilterEntry[]; problems: string[] };
   shell: { native: boolean };
@@ -420,4 +449,24 @@ export interface CommandPreview {
   commands: string;
   output: string;
   problems: { level: "error" | "warn"; message: string }[];
+}
+
+/** A show found by title lookup (TVMaze or TMDB). */
+export interface TitleShow {
+  id: string;
+  name: string;
+  year: string;
+}
+
+/** One episode's title from title lookup. */
+export interface TitleEpisode {
+  season: number;
+  episode: number;
+  title: string;
+}
+
+/** A file Start left out, and why, in words for the window. */
+export interface Skipped {
+  file: string;
+  why: string;
 }

@@ -49,13 +49,14 @@ export function Switch({
   );
 }
 
-export function Checkbox({ on, onChange, label }: { on: boolean; onChange: (on: boolean) => void; label: string }) {
+export function Checkbox({ on, onChange, label, disabled }: { on: boolean; onChange: (on: boolean) => void; label: string; disabled?: boolean }) {
   return (
     <button
       type="button"
       role="checkbox"
       aria-checked={on}
       aria-label={label}
+      disabled={disabled}
       className={on ? "checkbox on" : "checkbox"}
       onClick={(e) => {
         e.stopPropagation();
@@ -174,8 +175,43 @@ export function Select({
     const below = window.innerHeight - r.bottom;
     const up = below < Math.min(260, opts.length * 30 + 12) && r.top > below;
     setPos({ left: r.left / z, top: (up ? r.top : r.bottom) / z, width: r.width / z, up });
-    setActive(Math.max(0, opts.findIndex((o) => o.value === v)));
+    // Opened by typing: the option typed for, else the chosen one.
+    setActive(typedTo.current ?? Math.max(0, opts.findIndex((o) => o.value === v)));
+    typedTo.current = null;
   }, [open]);
+
+  // The highlighted option stays in sight in a long list, whether reached by typing or the arrow keys.
+  useEffect(() => {
+    if (!open || !pos) return;
+    const el = list.current?.children[active] as HTMLElement | undefined;
+    el?.scrollIntoView({ block: "nearest" });
+  }, [open, pos, active]);
+
+  // Typing jumps to an option, as in a native list: "ger" to German, "jpn" to the option whose value is jpn.
+  // Letters typed within a moment of each other add up; the same letter again goes to the next match.
+  const typed = useRef({ text: "", at: 0 });
+  const typedTo = useRef<number | null>(null);
+  const find = (key: string, from: number): number | null => {
+    const now = Date.now();
+    const text = (now - typed.current.at < 800 ? typed.current.text : "") + key.toLowerCase();
+    typed.current = { text, at: now };
+    const repeat = text.length > 1 && [...text].every((ch) => ch === text[0]);
+    const want = repeat ? text[0] : text;
+    const label = (o: Option) => o.label.toLowerCase();
+    const tests = [
+      (o: Option) => label(o).startsWith(want),
+      (o: Option) => o.value.toLowerCase().startsWith(want),
+      (o: Option) => label(o).split(/[\s(]+/).some((w) => w.startsWith(want)),
+    ];
+    for (const test of tests) {
+      const hits = options.map((o, i) => (test(o) ? i : -1)).filter((i) => i >= 0);
+      if (!hits.length) continue;
+      // A fresh search starts from the top; the same letter again moves to the match after the current one.
+      return repeat || want.length === 1 ? (hits.find((i) => i > from) ?? hits[0]) : hits[0];
+    }
+    return null;
+  };
+  const printable = (e: React.KeyboardEvent) => e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey;
 
   useEffect(() => {
     if (!open) return;
@@ -205,7 +241,17 @@ export function Select({
       if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) {
         e.preventDefault();
         setOpen(true);
+      } else if (printable(e)) {
+        e.preventDefault();
+        typedTo.current = find(e.key, Math.max(0, options.findIndex((o) => o.value === value)));
+        setOpen(true);
       }
+      return;
+    }
+    if (printable(e)) {
+      e.preventDefault();
+      const hit = find(e.key, active);
+      if (hit !== null) setActive(hit);
       return;
     }
     if (e.key === "Escape") {

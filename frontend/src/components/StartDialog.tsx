@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CircleAlert, Cpu, FileWarning, Play, TriangleAlert } from "lucide-react";
+import { CircleAlert, Cpu, FileWarning, Play, Recycle, TriangleAlert } from "lucide-react";
 import type { StartCheck } from "../lib/types";
 import { Checkbox, Eyebrow, Segmented } from "./controls";
 import { Dialog } from "./Dialog";
@@ -20,14 +20,18 @@ export function StartDialog({
 }: {
   check: StartCheck;
   /** Which prompts to show. */
-  ask: { lose: boolean; existing: boolean; engines: boolean };
+  ask: { lose: boolean; existing: boolean; engines: boolean; inPlace: boolean };
   onStart: (existing: ExistingAnswer, remember: boolean) => void;
   onClose: () => void;
 }) {
   const [existing, setExisting] = useState<ExistingAnswer>("skip");
   const [remember, setRemember] = useState(false);
   const runnable = check.jobs - new Set(check.errors.map((e) => e.file)).size;
-  const askable = (ask.lose && check.warnings.length > 0) || (ask.existing && check.existing.length > 0) || (ask.engines && check.engines.length > 0);
+  const askable =
+    (ask.lose && check.warnings.length > 0) ||
+    (ask.existing && check.existing.length > 0) ||
+    (ask.engines && check.engines.length > 0) ||
+    (ask.inPlace && (check.inPlace?.length ?? 0) > 0);
 
   return (
     <Dialog
@@ -95,6 +99,43 @@ export function StartDialog({
                 { value: "rename", label: "Keep both" },
               ]}
             />
+          </section>
+        )}
+        {ask.inPlace && (check.inPlace?.length ?? 0) > 0 && (
+          <section>
+            <Eyebrow small>
+              <FileWarning size={12} className="warn-text" /> {check.inPlace!.length === 1 ? "1 FILE IS EDITED IN PLACE" : `${check.inPlace!.length} FILES ARE EDITED IN PLACE`}
+            </Eyebrow>
+            <p className="small">
+              {check.inPlace!.slice(0, 4).join(", ")}
+              {check.inPlace!.length > 4 ? ` and ${check.inPlace!.length - 4} more` : ""}: their title and track names, languages and flags are changed in the
+              files themselves. There is no copy to go back to.
+            </p>
+          </section>
+        )}
+        {(check.kept?.length ?? 0) > 0 && (
+          <section>
+            <Eyebrow small>
+              <Recycle size={12} className="accent-text" /> {check.kept!.length === 1 ? "1 OUTPUT IS KEPT" : `${check.kept!.length} OUTPUTS ARE KEPT`}
+            </Eyebrow>
+            <p className="muted small">Made before with the same picture, so the picture is not made again:</p>
+            <ul className="kept-list small">
+              {check.kept!.slice(0, 6).map((k) => (
+                <li key={k.file}>
+                  <span>{k.output}</span>
+                  <span className="muted">
+                    {k.route === "done"
+                      ? "already up to date: skipped"
+                      : k.route === "rename"
+                        ? "renamed"
+                        : k.route === "names"
+                          ? "names and flags updated in place"
+                          : "tracks remuxed around its picture"}
+                  </span>
+                </li>
+              ))}
+              {check.kept!.length > 6 && <li className="muted">and {check.kept!.length - 6} more</li>}
+            </ul>
           </section>
         )}
         {ask.engines && check.engines.length > 0 && (
