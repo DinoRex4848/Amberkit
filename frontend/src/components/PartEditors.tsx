@@ -869,9 +869,11 @@ function TrackTable({
                   <td>
                     <Checkbox on={c.keep} onChange={(on) => set(c.id, { keep: on })} label={`Keep ${t.kind} ${t.n || ""}`.trim()} />
                   </td>
-                  <td className="track-cell">
-                    <span>{t.n ? `${t.kind} ${t.n}` : t.kind}</span>
-                    <span className="muted small">{media ? t.fmt : t.name}</span>
+                  <td>
+                    <div className="track-cell">
+                      <span>{t.n ? `${t.kind} ${t.n}` : t.kind}</span>
+                      <span className="muted small">{media ? t.fmt : t.name}</span>
+                    </div>
                   </td>
                   <td>
                     {media && (
