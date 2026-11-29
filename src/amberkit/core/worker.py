@@ -268,6 +268,8 @@ def run_preview(folder: Path) -> int:
             if req.get("encode") and outs.get("encoder_input") is not None:
                 frames["encoded"], stats = _preview_encode(outs["encoder_input"], req["encode"], folder, rid)
             emit("frame", id=rid, frames=frames, num_frames=total, encode=stats)
+        except _Cancelled:
+            emit("cancelled", id=rid)
         except Exception as exc:  # the script's own mistake, or a plugin's: say which line
             opened.pop(script, None)
             lines = [f.lineno for f in traceback.extract_tb(exc.__traceback__) if f.filename == "<preview>"]
@@ -278,16 +280,24 @@ def run_preview(folder: Path) -> int:
     os._exit(0)  # stdin closed: the app is gone
 
 
+class _Cancelled(Exception):
+    """A Preview Encode given up because a newer frame was asked for."""
+
+
 def _preview_encode(clip, enc: dict, folder: Path, rid: int) -> tuple[dict, dict]:
     """Preview Encode: encode a short stretch of the picture with the job's encoder settings, decode it
-    back, and give the frame wanted as RGB, with the stretch's size for a bitrate estimate."""
+    back, and give the frame wanted as RGB, with the stretch's size for a bitrate estimate.
+
+    The app gives up on it by leaving a file ``cancel-<id>`` in the folder (see PreviewWorker.cancel_encode):
+    an encode takes seconds, and the next frame must not wait for it."""
     import numpy as np
     import vapoursynth as vs
 
     core = vs.core
     # The last stretch and its index (BestSource writes one for a stretch of 100 frames or more). On
     # Windows a file still open is skipped, and goes next time.
-    for old in folder.glob("encoded-*"):
+    flag = folder / f"cancel-{rid}"
+    for old in [*folder.glob("encoded-*"), *(f for f in folder.glob("cancel-*") if f != flag)]:
         try:
             if old.is_dir():
                 shutil.rmtree(old, ignore_errors=True)
@@ -303,13 +313,27 @@ def _preview_encode(clip, enc: dict, folder: Path, rid: int) -> tuple[dict, dict
                             creationflags=CREATE_FLAGS)
     reader = threading.Thread(target=_drain, args=(proc.stderr, errors), daemon=True)
     reader.start()
+    cancelled = False
+
+    def check(*_: int) -> None:
+        nonlocal cancelled
+        if not cancelled and flag.exists():
+            cancelled = True
+            proc.kill()  # FFmpeg alone, started by this worker
+
     try:
-        clip[start:end].output(proc.stdin, y4m=True)
+        clip[start:end].output(proc.stdin, y4m=True, progress_update=check)
         proc.stdin.close()
-    except (BrokenPipeError, OSError):
+    except (BrokenPipeError, OSError, vs.Error):
         pass
+    while proc.poll() is None:  # the encoder finishing its last frames
+        check()
+        time.sleep(0.05)
     code = proc.wait()
     reader.join(timeout=5)
+    if cancelled or flag.exists():
+        flag.unlink(missing_ok=True)
+        raise _Cancelled()
     if code != 0 or not out.is_file():
         raise RuntimeError("The encoder failed: " + (errors[-1] if errors else f"FFmpeg ended with code {code}"))
     decoded = core.bs.VideoSource(str(out), cachepath=str(folder / "encoded-index"))  # removed above, next time

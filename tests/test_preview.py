@@ -443,3 +443,35 @@ def test_preview_encode_of_a_fast_source_works_twice(tmp_path):
             assert "encoded" in got["frames"], got["message"]
     finally:
         session.close()
+
+
+@needs_ffmpeg
+def test_a_newer_frame_gives_up_a_preview_encode(tmp_path):
+    pytest.importorskip("vapoursynth")
+    if not _has_encoder("libx264"):
+        pytest.skip("needs FFmpeg with libx264")
+    import threading
+
+    from amberkit.core import preview
+
+    worker = preview.PreviewWorker()
+    worker.folder = tmp_path
+    script = ("import vapoursynth as vs\n"
+              "result = vs.core.std.BlankClip(format=vs.RGB24, width=1920, height=1080, length=600)\n"
+              "encoder_input = vs.core.resize.Bicubic(result, format=vs.YUV420P8, matrix_s='709')\n")
+    encode = {"start": 0, "end": 600, "target": 300, "scale": 1, "matrix": "709", "range": "limited",
+              "cmd": ["ffmpeg", "-v", "error", "-y", "-f", "yuv4mpegpipe", "-i", "-", "-c:v", "libx264",
+                      "-preset", "placebo", "-f", "matroska", "{out}"]}
+    got = []
+    t = threading.Thread(target=lambda: got.append(worker.render(script, 300, ["result"], 1, encode=encode)))
+    try:
+        t.start()
+        time.sleep(1.5)
+        began = time.time()
+        worker.cancel_encode()
+        t.join(15)
+        assert got == [None] and time.time() - began < 3
+        # The worker is still there for the next frame.
+        assert worker.render(script, 5, ["result"], 1)["frames"]["result"]["width"] == 1920
+    finally:
+        worker.stop()

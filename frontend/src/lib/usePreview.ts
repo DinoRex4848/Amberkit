@@ -46,7 +46,8 @@ const pictureOf = (got: PreviewFrame, name: PreviewPicture["name"]) => {
  * backlog. The last frame stays shown until the next one is ready.
  *
  * With ``encode`` (Preview Encode), each frame comes first as usual, then, once it has been still for a moment,
- * encoded: the slow part never holds up scrubbing.
+ * encoded. The encode runs beside the loop, not in it: the next frame asked for goes at once, and the core
+ * gives up on the encode (it answers 204), so the slow part never holds up scrubbing.
  */
 export function usePreview(sourceId: string, frame: number, recipe: Recipe, enabled: boolean, version = 0, encode = false) {
   const [shown, setShown] = useState<ShownFrame | null>(null);
@@ -67,6 +68,8 @@ export function usePreview(sourceId: string, frame: number, recipe: Recipe, enab
   want.current = { sourceId, frame, recipe: settled, version, encode };
   const doneFast = useRef("");
   const doneEncoded = useRef("");
+  /** The frame whose Preview Encode is on its way, or "". */
+  const encodingKey = useRef("");
   // A wish that arrived just as the last request finished is picked up by running the effect again.
   const [kick, setKick] = useState(0);
   type Wish = typeof want.current;
@@ -95,7 +98,15 @@ export function usePreview(sourceId: string, frame: number, recipe: Recipe, enab
             doneFast.current = key;
             try {
               const got = await api.previewFrame(w.sourceId, w.frame, JSON.parse(w.recipe) as Recipe);
-              if (!got || !alive.current) continue;
+              if (!alive.current) continue;
+              if (!got) {
+                // Overtaken by someone else's request (another window): ask again, unless we moved on.
+                if (fastKey(want.current) === key) {
+                  doneFast.current = "";
+                  await new Promise((r) => window.setTimeout(r, 150));
+                }
+                continue;
+              }
               const [source, result] = await Promise.all([pictureOf(got, "source"), pictureOf(got, "result")]);
               const { pictures: _, ...meta } = got;
               setShown((old) => {
@@ -108,30 +119,42 @@ export function usePreview(sourceId: string, frame: number, recipe: Recipe, enab
             }
             continue;
           }
-          if (w.encode && key !== doneEncoded.current) {
+          if (w.encode && key !== doneEncoded.current && encodingKey.current !== key) {
             await new Promise((r) => window.setTimeout(r, ENCODE_SETTLE));
             if (fastKey(want.current) !== key || !want.current.encode) continue; // moved on meanwhile
             doneEncoded.current = key;
+            encodingKey.current = key;
             setEncoding(true);
-            try {
-              const got = await api.previewFrame(w.sourceId, w.frame, JSON.parse(w.recipe) as Recipe, true);
-              if (!got || !alive.current) continue;
-              const encoded = await pictureOf(got, "encoded");
-              if (fastKey(want.current) !== key) {
-                encoded?.close();
-                continue;
+            void (async () => {
+              try {
+                const got = await api.previewFrame(w.sourceId, w.frame, JSON.parse(w.recipe) as Recipe, true);
+                if (!alive.current) return;
+                if (!got) {
+                  // Given up for a newer frame: coming back to this one encodes it again.
+                  if (doneEncoded.current === key) doneEncoded.current = "";
+                  return;
+                }
+                const encoded = await pictureOf(got, "encoded");
+                if (fastKey(want.current) !== key) {
+                  encoded?.close();
+                  return;
+                }
+                setShown((old) => {
+                  old?.encoded?.close();
+                  return old && old.sourceId === w.sourceId ? { ...old, encoded, encodeStats: got.encodeStats ?? undefined } : old;
+                });
+                setError(got.message ? `Preview Encode: ${got.message}` : "");
+              } catch (e) {
+                if (alive.current) setError(`Preview Encode: ${(e as ApiError).message}`);
+              } finally {
+                if (encodingKey.current === key) encodingKey.current = "";
+                if (alive.current) {
+                  setEncoding(encodingKey.current !== "");
+                  setKick((k) => k + 1);
+                }
               }
-              setShown((old) => {
-                old?.encoded?.close();
-                return old && old.sourceId === w.sourceId ? { ...old, encoded, encodeStats: got.encodeStats ?? undefined } : old;
-              });
-              setError(got.message ? `Preview Encode: ${got.message}` : "");
-            } catch (e) {
-              if (alive.current) setError(`Preview Encode: ${(e as ApiError).message}`);
-            } finally {
-              if (alive.current) setEncoding(false);
-            }
-            continue;
+            })();
+            break;
           }
           break;
         }

@@ -11,7 +11,7 @@ Frames are rendered by a **preview worker**, a process of its own that Amberkit 
 
 The worker keeps the last few scripts open and loaded engines in memory, so the next frame of the same script costs only decoding it (a few milliseconds), and a change to a slider costs only running the layers again. Pictures reach the window **uncompressed**, exactly the pixels a job makes, so fine detail can be judged at 800%. Frames already shown are kept, up to Settings > Preview > **Preview cache size**, so going back to them is instant.
 
-**Sharing the GPU with jobs.** A model's engine needs a lot of GPU memory (several GB for a 1080p picture). The preview keeps at most one script with models open, one session for each model, and the last two engines loaded (so switching between two models is quick); when a job or an engine build starts it stops its worker at once (even in the middle of a frame), giving all of that back. While the job runs, the preview shows models as a plain enlargement and says so; when the job ends, the frame is rendered with the model again.
+**Sharing the GPU with jobs.** A model's engine needs a lot of GPU memory (several GB for a 1080p picture). The preview keeps at most one script with models open, one session for each model, and the last two engines loaded (so switching between two models is quick); when an engine build or a job through VapourSynth starts (not a remux or a plain re-encode, which need no GPU memory to speak of), it stops its worker at once, even in the middle of a frame, giving all of that back. While the job runs, the preview shows models as a plain enlargement and says so; when the job ends, the frame is rendered with the model again.
 
 Settings > Preview > **Preview resolution** sends half- or quarter-size pictures: quicker for very large results (a 4× upscale of 1080p), with less detail when zoomed in.
 
@@ -25,7 +25,7 @@ With it on, each frame is shown as usual first, then, once you have stopped on i
 
 - **Split** and **Side by side** compare the result before encoding (**RESULT**) with the encoded one (**ENCODED**); the compare buttons read *Result* and *Encoded*, and holding on the picture switches between them.
 - The **ENCODED** caption shows that second's bitrate, and the note at the bottom how big the whole file would be at that rate. Quiet scenes take far fewer bits than busy ones, so try a few places; with a target bitrate (instead of a quality value) the encoder spreads bits over the whole file, so one second says little.
-- Each encoded frame takes about as long as the encoder needs for a second of video: about 2 seconds with HEVC on a 1080p episode, 3 to 4 with AV1, more on slower presets and larger results. Scrubbing stays quick; the encoded frame follows when you stop.
+- Each encoded frame takes about as long as the encoder needs for a second of video: about 2 seconds with HEVC on a 1080p episode, 3 to 4 with AV1, more on slower presets and larger results. Scrubbing stays quick: moving on gives up an encode still running, and the encoded frame follows when you stop.
 - With Encode off (the video copied), there is nothing to encode, so the switch is hidden.
 
 ## Indexing

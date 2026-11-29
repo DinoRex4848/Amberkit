@@ -75,6 +75,7 @@ const WIRED_SHORTCUTS = new Set(["section_work", "section_library", "settings", 
 
 /** Keys a focused button, switch or slider uses itself; other plain keys still reach shortcuts. */
 const CONTROL_KEYS = new Set([" ", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
+const BUTTON_KEYS = new Set([" ", "Enter"]);
 
 /** Shortcuts handled inside a view: passed on as an "amberkit:shortcut" event. */
 const VIEW_SHORTCUTS = new Set([
@@ -1034,7 +1035,11 @@ export function App() {
       const modified = e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.key);
       // Plain keys belong to whatever control has focus: Space presses a focused
       // button or switch, arrows move a slider, and so on.
-      if (!modified && (isTyping(e.target) || (isControl(e.target) && CONTROL_KEYS.has(e.key)))) return;
+      // A plain button only uses Space and Enter, so after clicking one (a step arrow, In, Out) the arrows
+      // still step frames.
+      const plainButton = e.target instanceof HTMLElement && e.target.tagName === "BUTTON" && !e.target.getAttribute("role");
+      const keys = plainButton ? BUTTON_KEYS : CONTROL_KEYS;
+      if (!modified && (isTyping(e.target) || (isControl(e.target) && keys.has(e.key)))) return;
       if (settingsOpen && sc.id !== "settings") return;
       // In a text box, Ctrl+Z and Ctrl+Shift+Z undo typing, as they always do.
       if ((sc.id === "undo" || sc.id === "redo") && isTextEntry(e.target)) return;

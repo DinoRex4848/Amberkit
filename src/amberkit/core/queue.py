@@ -296,10 +296,16 @@ class Queue:
             self._jobs = [j for j in self._jobs if j.state in ACTIVE]
         self.changed()
 
+    @staticmethod
+    def _uses_gpu(job: Job) -> bool:
+        """Engine builds and VapourSynth jobs may need all of the GPU's memory; a remux or a plain FFmpeg
+        encode does not."""
+        return job.kind == "engine" or (job.kind == "video" and job.route == pipeline.ROUTE_VS)
+
     def running_gpu(self) -> bool:
-        """Whether an engine build or a file job is running (they may need all of the GPU's memory)."""
+        """Whether a job that may need all of the GPU's memory is running (see ``_uses_gpu``)."""
         with self._lock:
-            return any(j.kind in ("engine", "video") and j.state == "running" for j in self._jobs)
+            return any(self._uses_gpu(j) and j.state == "running" for j in self._jobs)
 
     def running_video(self) -> bool:
         """Whether a file job is running now (background indexing waits meanwhile)."""
@@ -380,7 +386,7 @@ class Queue:
         ctx = self._context()
         job.folder = ctx.jobs_dir / f"{self._session}-{job.id}"
         job.folder.mkdir(parents=True, exist_ok=True)
-        if job.kind in ("engine", "video"):
+        if self._uses_gpu(job):
             try:
                 self.before_gpu()
             except Exception:  # noqa: BLE001 - freeing memory is a courtesy; the job goes ahead either way

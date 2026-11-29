@@ -589,7 +589,10 @@ class Session:
         by time, a frame can be one off), and the file is moved to the front of the indexing.
 
         ``encode`` (Preview Encode) also encodes about a second around the frame with the recipe's encoder
-        settings and adds the decoded frame as "encoded", with the stretch's bitrate (``encodeStats``)."""
+        settings and adds the decoded frame as "encoded", with the stretch's bitrate (``encodeStats``).
+        A newer request gives up on a Preview Encode still running, which then returns None."""
+        if not retry:
+            self.preview_worker.cancel_encode()
         try:
             src = self.project.find(source_id)
         except KeyError:

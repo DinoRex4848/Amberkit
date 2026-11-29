@@ -77,6 +77,11 @@ class PreviewWorker:
     def __init__(self) -> None:
         self._proc: subprocess.Popen | None = None
         self._lock = threading.Lock()
+        #: Tickets have a lock of their own: a new request takes its place in line at once, even while
+        #: another is rendering.
+        self._ticket_lock = threading.Lock()
+        #: The id of the Preview Encode being rendered, if one is.
+        self._encoding: int | None = None
         self._ticket = 0
         self._ids = 0
         #: Counts stops: a render that sees it change was cut short on purpose, and does not start again.
@@ -97,9 +102,19 @@ class PreviewWorker:
 
     def ticket(self) -> int:
         """Take a place in line; ``render`` returns None for a place overtaken by a newer one."""
-        with self._lock:
+        with self._ticket_lock:
             self._ticket += 1
             return self._ticket
+
+    def cancel_encode(self) -> None:
+        """Give up on the Preview Encode being rendered, if any: a newer frame was asked for. Its
+        ``render`` returns None."""
+        rid = self._encoding
+        if rid is not None:
+            try:
+                (self.folder / f"cancel-{rid}").touch()
+            except OSError:
+                pass
 
     def render(self, script: str, frame: int, outputs: list[str], scale: int, ticket: int | None = None,
                timeout: float = 120, encode: dict | None = None) -> dict | None:
@@ -122,6 +137,7 @@ class PreviewWorker:
                 proc = self._start()
                 assert proc.stdin and proc.stdout
                 try:
+                    self._encoding = request["id"] if encode else None
                     proc.stdin.write((json.dumps(request) + "\n").encode("utf-8"))
                     proc.stdin.flush()
                     answer = self._read(proc, request["id"], timeout)
@@ -134,6 +150,10 @@ class PreviewWorker:
                     if attempt == 2:
                         raise PreviewError("The preview stopped without saying why. Try another frame, or check "
                                            "the layers.") from None
+                finally:
+                    self._encoding = None
+            if answer.get("type") == "cancelled":
+                return None
             if answer.get("type") == "error":
                 raise PreviewError(str(answer.get("text") or "The script failed."), int(answer.get("line") or 0))
             frames = {}

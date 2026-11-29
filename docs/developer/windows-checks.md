@@ -59,6 +59,7 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] Close Amberkit while the preview has frames shown and a file is indexing: no `python.exe` is left in Task Manager.
 - [ ] **Preview Encode** with HEVC, AV1 and NVENC: the encoded frame appears after a few seconds, with a bitrate; step through several frames (a still-open `encoded-N.mkv` would show up as an error on the second), and the preview's `encoded-*` files do not pile up in `%LOCALAPPDATA%\Amberkit\Cache\preview`.
 - [ ] Start a job during a slow Preview Encode, and close the window during one: both happen at once, without waiting for the frame.
+- [ ] Scrub away during a slow Preview Encode (AV1, a slow preset): the picture follows at once, and no `cancel-*` files are left in the preview cache.
 - [ ] Set a **trim** (I and O) and run the job: the output starts and ends at those frames, with audio in sync.
 - [ ] Trim with Encode off (a remux), with the In frame a few seconds after a keyframe and once on a keyframe: the job passes its check, audio is in sync, and chapters land on their moments.
 - [ ] Preview a model recipe, then Start a model job: the job runs (Task Manager's GPU memory for the preview's `python.exe` drops away), the preview says the GPU is busy, and the model comes back in the preview when the job ends.

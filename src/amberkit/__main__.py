@@ -53,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
         except KeyboardInterrupt:
             pass
         finally:
-            server.server.config.app.state.session.queue.stop()
+            server.server.config.app.state.session.close()  # the queue, the preview and indexing
         return 0
 
     from .shell.window import run
