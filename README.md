@@ -55,7 +55,7 @@ Any part can be switched off. Amberkit picks the lightest way to do the job: an 
 
 ## Development
 
-Milestones 0 (the app shell) and 1 (the first working path) are done: open a folder, add a model (.onnx, or .pth / .safetensors weights converted for you), and run a model upscale with Recover Detail and an encode from a live queue, choosing which tracks to keep and naming each output. Engines are built on your machine the first time a model is used. Needs an NVIDIA GPU and FFmpeg; see the setup guide.
+Milestones 0 (the app shell) and 1 (the first working path) are done, and milestone 2 (recipes and routes) is being tested: open a folder, add a model (.onnx, or .pth / .safetensors weights converted for you), build a recipe from models, Recover Detail and VS filters (or your own VapourSynth script), encode to MKV or MP4 keeping HDR, save recipes and encoder profiles, split files into groups with their own recipes, and run it all from a live queue. Each folder remembers its choices. Engines are built on your machine the first time a model is used. Needs an NVIDIA GPU and FFmpeg; see the setup guide.
 
 - [Development setup](docs/developer/setup.md) for Linux and Windows. In short, run `scripts/dev-setup.sh` and then `scripts/run.sh`.
 - [Architecture overview](docs/developer/architecture.md)

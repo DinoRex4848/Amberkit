@@ -54,10 +54,6 @@ Frames go to FFmpeg as Y4M, which has one frame rate. A variable-frame-rate sour
 
 ## Interface
 
-### Check the frontend with a large season (milestone 2)
-
-Progress ticks no longer redraw the whole window (see "Keeping it fast" in the [architecture overview](architecture.md)), and has been tried with real folders of a few files. Try a season of a few hundred files with several jobs running, and profile the Sources list. If it is slow, virtualise the list (render only the visible rows).
-
 ### Space and the global shortcuts
 
 The global shortcut handler now ignores keys a component already handled (`event.defaultPrevented`). Any new component that uses Space, Enter or arrow keys on a focusable element that is not a native control must call `preventDefault()`, or the shortcut will run too.

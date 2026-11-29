@@ -31,7 +31,7 @@ More arrives with each feature: getting started, use cases, reference and troubl
 | --- | --- |
 | 0. App shell: window, local server, both themes, the Work view with placeholder data, Settings with Appearance working | Done |
 | 1. First working path: model upscale plus encode, from a live queue | Done |
-| 2. Recipes and routes | In progress |
+| 2. Recipes and routes: saved recipes and projects, VS filters and the script editor, groups, MP4, Keep HDR | Being tested |
 | 3. Preview | Not started |
 | 4. Tracks & names | Not started |
 | 5. Models | Not started |
