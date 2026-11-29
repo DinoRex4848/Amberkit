@@ -1,0 +1,37 @@
+# A VS filter shipped with Amberkit. Read-only: duplicate it to change it.
+# Format: docs/how-it-works/vs-filters.md
+
+order = 8
+name = "Grain"
+category = "Detail"
+description = "Adds fine film grain that changes every frame, for example after a denoise, so flat areas do not look plastic. 0 switches it off."
+version = 1
+requires = ["akarin"]
+format = "yuv16"
+keeps_size = true
+bypass = "amount"
+
+[[settings]]
+id = "amount"
+label = "Amount"
+kind = "number"
+min = 0
+max = 10
+step = 0.5
+default = 2
+
+[[settings]]
+id = "colour"
+label = "Colour grain"
+kind = "toggle"
+default = false
+help = "Adds grain to the colour too, not only the brightness."
+
+[script]
+code = """
+# A different random-looking value for every pixel of every frame, from its position and frame number.
+scale = amount * 256
+noise = f"X 12.9898 * Y 78.233 * + N 37.719 * + sin 43758.5453 * dup floor - 0.5 - {scale} * x +"
+chroma = f"X 39.346 * Y 11.135 * + N 83.155 * + sin 43758.5453 * dup floor - 0.5 - {scale / 2} * x +"
+clip = core.akarin.Expr(clip, [noise, chroma if colour else "", chroma if colour else ""])
+"""

@@ -2,12 +2,31 @@ import { memo, useRef, useState, type CSSProperties, type ReactNode } from "reac
 import { ArrowDown, ArrowUp, CircleAlert, Copy, Download, FileCode, FolderOpen, GripVertical, Plus, Power, Save, SaveAll, Settings2, Trash2 } from "lucide-react";
 import { isChanged, savedOf } from "../lib/recipes";
 import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
-import { useNotify } from "../lib/notify";
 import { uiZoom } from "../lib/appearance";
 import { trackPointer } from "../lib/pointer";
 import { activeBuild, hasEngine, sizeText } from "../lib/engines";
 import { useProgress } from "../lib/progress";
-import type { Group, Layer, LayerSetting, Model, ModelsInfo, QueueItem, Recipe, RecipeEntry, RuntimeStatus } from "../lib/types";
+import type { FilterEntry, Group, Layer, LayerSetting, Model, ModelsInfo, QueueItem, Recipe, RecipeEntry, RuntimeStatus } from "../lib/types";
+
+/** Help texts of the layer kinds that are part of Amberkit (the same as core/recipes.py: LAYER_KINDS). */
+const MODEL_HELP = "Upscales with an AI model. The engine for it is built on this computer the first time.";
+const RECOVER_HELP =
+  "Mixes the brightness of the picture before the model back into the result, which softens over-sharpened texture. 0 removes this layer from the job.";
+
+const CUSTOM_CODE = "# The picture arrives as clip.\nclip = clip\n";
+const CUSTOM_HELP =
+  "Your own VapourSynth script. It gets the picture as clip and leaves its result in clip; core and vs are there as usual. Double-click to edit it.";
+
+const newId = (kind: string) => `${kind}-${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
+
+/** The card text of a filter layer: its first setting's value. */
+function filterSummary(layer: Layer): string {
+  const s = layer.settings[0];
+  if (!s) return layer.category ?? "";
+  if (s.kind === "toggle") return s.value ? "On" : "Off";
+  if (s.kind === "choice") return s.options?.find((o) => o.value === s.value)?.label ?? String(s.value);
+  return String(s.value);
+}
 import { Dot, Eyebrow, Select, Slider, Switch, Tag } from "./controls";
 
 /** The preview, with no layer picked. Video layers and the encoder share the preview. */
@@ -15,6 +34,7 @@ export const PREVIEW: RecipeSel = { part: "video", id: "" };
 
 export type RecipeSel =
   | { part: "video"; id: string }
+  | { part: "script"; id: string }
   | { part: "encode" }
   | { part: "tracks"; id: string }
   | { part: "output" };
@@ -138,6 +158,9 @@ export const RecipePanel = memo(function RecipePanel({
   onAddModel,
   onBuildEngine,
   queue,
+  filters,
+  onEditScript,
+  onSaveFilter,
   trackSummaries,
   size,
   runtime,
@@ -159,13 +182,17 @@ export const RecipePanel = memo(function RecipePanel({
   onAddModel: () => Promise<string | null>;
   onBuildEngine: (model: string, width: number, height: number) => void;
   queue: QueueItem[];
+  filters: FilterEntry[];
+  /** Open a VS filter layer's script in the centre. */
+  onEditScript: (layerId: string) => void;
+  /** Save a VS filter layer as a new filter of the user's own. */
+  onSaveFilter: (layerId: string) => void;
   /** Live summaries for the Tracks & names cards, by item id, from what is set in the editor. */
   trackSummaries?: Record<string, string>;
   /** Picture size of the selected source, for the engine status. */
   size?: [number, number];
   runtime: RuntimeStatus | null;
 }) {
-  const { notWired } = useNotify();
   const { openMenu } = useMenu();
   const [openId, setOpenId] = useState<string | null>(selection.part === "video" ? selection.id || null : null);
   // Reordering video layers: a pointer drag on a card's header strip. The card
@@ -254,10 +281,60 @@ export const RecipePanel = memo(function RecipePanel({
     });
 
   // What double-click and "Edit" do for each kind of layer.
-  const editLayer = (layer: Layer) =>
-    layer.type === "filter"
-      ? notWired(`Edit the ${layer.title} VS filter`, "milestone 2, with the script editor")
-      : setOpenId(layer.id);
+  const editLayer = (layer: Layer) => (layer.type === "filter" ? onEditScript(layer.id) : setOpenId(layer.id));
+
+  const addLayer = (layer: Layer) => {
+    setLayers((list) => [...list, layer]);
+    onSelect({ part: "video", id: layer.id });
+    setOpenId(layer.id);
+  };
+  const addMenu = (e: React.MouseEvent | React.KeyboardEvent): void => {
+    const categories = [...new Set(filters.map((f) => f.category || "Other"))];
+    openMenu(e, [
+      { heading: "Add a layer" },
+      {
+        label: "Model",
+        icon: <Plus size={14} />,
+        onSelect: () =>
+          addLayer({ id: newId("model"), type: "model", title: "Model", summary: "", enabled: true, settings: [], help: MODEL_HELP, model: models.models[0]?.id ?? "" }),
+      },
+      {
+        label: "Recover Detail",
+        icon: <Plus size={14} />,
+        onSelect: () =>
+          addLayer({
+            id: newId("recover"),
+            type: "recover",
+            title: "Recover Detail",
+            summary: "",
+            enabled: true,
+            settings: [{ id: "amount", label: "Amount", kind: "number", min: 0, max: 100, step: 1, value: 20 }],
+            help: RECOVER_HELP,
+          }),
+      },
+      ...categories.flatMap((cat) => [
+        { separator: true } as MenuItem,
+        { heading: cat } as MenuItem,
+        ...filters
+          .filter((f) => (f.category || "Other") === cat)
+          .map((f) => ({
+            label: f.builtin ? f.name : `${f.name} · yours`,
+            icon: <FileCode size={14} />,
+            onSelect: () => addLayer({ ...f.layer, id: newId("filter"), settings: f.layer.settings.map((s) => ({ ...s })) }),
+          })),
+      ]),
+      { separator: true },
+      {
+        label: "Custom script…",
+        icon: <FileCode size={14} />,
+        onSelect: () => {
+          const id = newId("script");
+          addLayer({ id, type: "filter", filter: "", title: "Custom script", category: "Custom", summary: "", enabled: true, settings: [], help: CUSTOM_HELP, code: CUSTOM_CODE, requires: [], format: "any", keeps_size: false, bypass: "" });
+          onEditScript(id);
+        },
+      },
+    ]);
+  };
 
   const layerMenu = (layer: Layer, index: number): MenuItem[] => [
     { heading: layer.title },
@@ -280,7 +357,7 @@ export const RecipePanel = memo(function RecipePanel({
       },
     },
     ...(layer.type === "filter"
-      ? [{ label: "Save as a new VS filter…", icon: <Save size={14} />, onSelect: () => notWired("Save as VS filter", "milestone 2") }]
+      ? [{ label: "Save as a new VS filter…", icon: <Save size={14} />, onSelect: () => onSaveFilter(layer.id) }]
       : []),
     { separator: true },
     { label: "Remove from recipe", icon: <Trash2 size={14} />, danger: true, onSelect: () => setLayers((list) => list.filter((l) => l.id !== layer.id)) },
@@ -360,12 +437,20 @@ export const RecipePanel = memo(function RecipePanel({
             const value = layer.settings[0]?.value;
             const chosen = layer.type === "model" ? models.models.find((m) => m.id === layer.model) : undefined;
             const summary =
-              layer.type === "recover" ? String(value) : layer.type === "model" ? (chosen ? `${chosen.name} · ${chosen.scale}×` : "Choose a model") : layer.summary;
+              layer.type === "recover"
+                ? String(value)
+                : layer.type === "model"
+                  ? chosen
+                    ? `${chosen.name} · ${chosen.scale}×`
+                    : "Choose a model"
+                  : layer.type === "filter"
+                    ? filterSummary(layer)
+                    : layer.summary;
             return (
               <Card
                 key={layer.id}
                 grip
-                selected={selection.part === "video" && selection.id === layer.id}
+                selected={(selection.part === "video" || selection.part === "script") && selection.id === layer.id}
                 open={open}
                 off={!layer.enabled}
                 title={layer.title}
@@ -401,6 +486,13 @@ export const RecipePanel = memo(function RecipePanel({
                     }
                   />
                 ))}
+                {layer.type === "filter" && (
+                  <div className="row-gap">
+                    <button className="btn small" onClick={() => onEditScript(layer.id)}>
+                      <FileCode size={13} /> Edit script
+                    </button>
+                  </div>
+                )}
                 {layer.type === "model" && (
                   <div className="model-pick">
                     <Select
@@ -434,7 +526,7 @@ export const RecipePanel = memo(function RecipePanel({
             );
           })}
           </div>
-          <button className="add-btn" onClick={() => notWired("Add layer", "milestone 2")}>
+          <button className="add-btn" onClick={addMenu} onKeyDown={(e) => isMenuKey(e) && addMenu(e)}>
             <Plus size={13} /> Add layer
           </button>
         </section>

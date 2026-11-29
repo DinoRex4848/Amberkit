@@ -23,6 +23,19 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] **FFmpeg installed through a shim** (Scoop or Chocolatey) is found and runs. Amberkit no longer follows the shim to its target.
 - [ ] Convert a **.pth model** (PyTorch on Windows) and build its engine.
 
+### VS filters (milestone 2)
+
+- [ ] **Denoise (Light)** runs: KNLMeansCL uses OpenCL through the NVIDIA driver on Windows.
+- [ ] Every built-in filter in one job (Deinterlace, Crop, Resize, both denoisers, Deband, Sharpen, Grain): the plugin wheels for Windows load.
+- [ ] **Test** in the script editor, on a file with spaces and non-English characters in its path.
+- [ ] **Save as a new filter**, then find it in the filters folder (`%APPDATA%\Amberkit\filters`) from the Library.
+
+### Recipes and projects (milestone 2)
+
+- [ ] Save a recipe, then open a folder on another drive: `amberkit-project.json` appears beside the videos, with file names only.
+- [ ] Settings > Storage > Project files > In Amberkit's data folder: nothing is written to the video folder.
+- [ ] A read-only folder (a network share): Amberkit says once that the project is not being saved, and keeps working.
+
 ### The window
 
 - [ ] **G-Sync** drops the monitor to about 50 Hz while Amberkit is open. Try the two fixes in [follow-ups](follow-ups.md#windows-g-sync-drops-the-monitor-to-about-50-hz-milestone-1), one at a time, and note which keeps the full refresh rate.

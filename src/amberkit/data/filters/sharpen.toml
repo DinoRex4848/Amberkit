@@ -1,0 +1,26 @@
+# A VS filter shipped with Amberkit. Read-only: duplicate it to change it.
+# Format: docs/how-it-works/vs-filters.md
+
+order = 7
+name = "Sharpen"
+category = "Detail"
+description = "Contrast Adaptive Sharpening: adds edge contrast without much ringing. 0 switches it off."
+version = 1
+requires = ["cas"]
+format = "any"
+keeps_size = true
+bypass = "sharpness"
+
+[[settings]]
+id = "sharpness"
+label = "Sharpness"
+kind = "number"
+min = 0
+max = 1
+step = 0.05
+default = 0.4
+
+[script]
+code = """
+clip = core.cas.CAS(clip, sharpness=sharpness)
+"""

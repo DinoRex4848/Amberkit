@@ -10,9 +10,9 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .. import __version__
-from ..core import encode, paths, profiles, recipes, themes, tools
+from ..core import encode, filters, paths, profiles, recipes, themes, tools
 from ..core.models import ModelError
-from ..core.session import Session, SessionError
+from ..core.session import ScriptError, Session, SessionError
 from ..core.settings import SettingsError, SettingsStore
 
 TOKEN_HEADER = "x-amberkit-token"
@@ -119,6 +119,7 @@ def create_app(
             "settings": {"values": store.values(), "problems": store.problems},
             "project": session.project_dict(),
             "profiles": session.profile_list(),
+            "filters": session.filter_list(),
             "queue": session.queue.snapshot(),
             "log": session.queue.log_lines(),
             "models": session.list_models(),
@@ -189,6 +190,7 @@ def create_app(
     def reveal(target: str = Body(..., embed=True)) -> dict:
         targets = {"themes": paths.user_themes_dir(), "settings": store.directory, "models": session.models_folder(),
                    "engines": session.engine_cache(), "recipes": recipes.store.user_dir,
+                   "filters": filters.store.user_dir,
                    "profiles": profiles.store.user_dir}
         if target not in targets:
             raise HTTPException(400, f"Unknown folder {target!r}.")
@@ -256,6 +258,37 @@ def create_app(
     @app.post("/api/recipes/import")
     def import_recipe(path: str = Body(..., embed=True)) -> dict:
         return plain(session.import_recipe, Path(path))
+
+    @app.get("/api/filters")
+    def get_filters() -> dict:
+        return session.filter_list()
+
+    @app.post("/api/filters/save")
+    def save_filter(layer: dict[str, Any] = Body(..., embed=True), name: str = Body(..., embed=True),
+                    category: str = Body("", embed=True), description: str = Body("", embed=True),
+                    overwrite: str = Body("", embed=True)) -> dict:
+        return plain(session.save_filter, layer, name, category, description, overwrite)
+
+    @app.post("/api/filters/delete")
+    def delete_filter(id: str = Body(..., embed=True)) -> dict:
+        return plain(session.delete_filter, id)
+
+    @app.post("/api/filters/import")
+    def import_filter(path: str = Body(..., embed=True)) -> dict:
+        return plain(session.import_filter, Path(path))
+
+    @app.post("/api/filters/test")
+    def test_filter(source: str = Body(..., embed=True), recipe: dict[str, Any] = Body(..., embed=True),
+                    layer: str = Body(..., embed=True)) -> dict:
+        try:
+            return {"ok": True, **session.test_layer(source, recipe, layer)}
+        except ScriptError as exc:
+            # A mistake in the script is an answer, not a failure of the request.
+            return {"ok": False, "message": str(exc), "layer": exc.layer, "line": exc.layer_line}
+
+    @app.post("/api/queue/update-filter")
+    def update_queued_filter(filter: str = Body(..., embed=True)) -> dict:
+        return plain(session.update_queued_filter, filter)
 
     @app.get("/api/profiles")
     def get_profiles() -> dict:

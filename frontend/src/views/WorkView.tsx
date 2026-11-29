@@ -3,12 +3,14 @@ import { BottomPanel } from "../components/BottomPanel";
 import { EncodeEditor } from "../components/EncodeEditor";
 import { OutputEditor, TracksEditor } from "../components/PartEditors";
 import { PreviewStage, type CompareMode } from "../components/PreviewStage";
-import { RecipePanel, type RecipeSel } from "../components/RecipePanel";
+import { PREVIEW, RecipePanel, type RecipeSel } from "../components/RecipePanel";
+import { ScriptEditor } from "../components/ScriptEditor";
+import { api, type ApiError } from "../lib/api";
 import { SourcesPanel, type SourceSelection } from "../components/SourcesPanel";
 import { uiZoom } from "../lib/appearance";
 import { trackPointer } from "../lib/pointer";
 import { FilePlus2, FolderOpen } from "lucide-react";
-import type { EncodePart, Encoder, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus } from "../lib/types";
+import type { EncodePart, Encoder, FilterEntry, Layer, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus } from "../lib/types";
 
 /** The preview keeps at least this much height; the bottom panel gives way first. */
 const PREVIEW_MIN = 260;
@@ -40,6 +42,8 @@ export function WorkView({
   onOpenRecipes,
   onApplyProfile,
   onSaveProfile,
+  filters,
+  onSaveFilter,
 }: {
   project: Project;
   setProject: (fn: (p: Project) => Project) => void;
@@ -67,6 +71,9 @@ export function WorkView({
   onOpenRecipes: () => void;
   onApplyProfile: (group: string, id: string) => void;
   onSaveProfile: (group: string) => void;
+  filters: FilterEntry[];
+  /** Save a filter layer's script: over the user's saved filter (update), or as a new one. */
+  onSaveFilter: (group: string, layerId: string, update: boolean) => void;
 }) {
   const centre = useRef<HTMLElement>(null);
   // Start on the first switched-on layer with settings, so the recipe shows an open card.
@@ -114,8 +121,33 @@ export function WorkView({
     trackPointer((ev) => setBottomHeight(Math.max(120, Math.min(560, room, start - (ev.clientY - startY) / z))), undefined, "resizing");
   }, [bottomHeight]);
 
+  const setLayer = useCallback(
+    (id: string, patch: Partial<Layer>) =>
+      setRecipe((r) => ({ ...r, video: { ...r.video, layers: r.video.layers.map((l) => (l.id === id ? { ...l, ...patch } : l)) } })),
+    [setRecipe],
+  );
+  const scriptLayer = sel.part === "script" ? group.recipe.video.layers.find((l) => l.id === sel.id) : undefined;
+
   let editor;
-  if (sel.part === "tracks")
+  if (scriptLayer)
+    editor = (
+      <ScriptEditor
+        key={scriptLayer.id}
+        layer={scriptLayer}
+        filters={filters}
+        sourceName={source?.name}
+        onChange={(patch) => setLayer(scriptLayer.id, patch)}
+        onTest={() =>
+          source
+            ? api.testFilter(source.id, group.recipe, scriptLayer.id).catch((e: ApiError) => ({ ok: false, message: e.message }))
+            : Promise.resolve(null)
+        }
+        onSave={() => onSaveFilter(groupId, scriptLayer.id, true)}
+        onSaveAs={() => onSaveFilter(groupId, scriptLayer.id, false)}
+        onClose={() => setSel(PREVIEW)}
+      />
+    );
+  else if (sel.part === "tracks")
     editor = (
       <TracksEditor
         project={project}
@@ -185,6 +217,9 @@ export function WorkView({
         onSaveRecipe={(saveAs) => onSaveRecipe(groupId, saveAs)}
         onImportRecipe={onImportRecipe}
         onOpenRecipes={onOpenRecipes}
+        filters={filters}
+        onEditScript={(id) => setSel({ part: "script", id })}
+        onSaveFilter={(id) => onSaveFilter(groupId, id, false)}
         selection={sel}
         onSelect={setSel}
         onChange={setRecipe}

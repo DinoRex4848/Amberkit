@@ -1,0 +1,58 @@
+# A VS filter shipped with Amberkit. Read-only: duplicate it to change it.
+# Format: docs/how-it-works/vs-filters.md
+
+order = 3
+name = "Resize"
+category = "Size"
+description = "Changes the picture size. Leave width or height at 0 to keep the shape."
+version = 1
+format = "any"
+keeps_size = false
+
+[[settings]]
+id = "width"
+label = "Width"
+kind = "number"
+min = 0
+max = 7680
+step = 2
+default = 1920
+help = "0 works it out from the height, keeping the shape."
+
+[[settings]]
+id = "height"
+label = "Height"
+kind = "number"
+min = 0
+max = 4320
+step = 2
+default = 0
+help = "0 works it out from the width, keeping the shape."
+
+[[settings]]
+id = "kernel"
+label = "Method"
+kind = "choice"
+default = "spline36"
+options = [
+  { value = "spline36", label = "Spline36 (sharp, general use)" },
+  { value = "lanczos", label = "Lanczos (sharpest)" },
+  { value = "bicubic", label = "Bicubic (soft)" },
+  { value = "bilinear", label = "Bilinear (softest)" },
+  { value = "point", label = "Nearest (pixel art)" },
+]
+
+[script]
+code = """
+w, h = int(width), int(height)
+if not w and not h:
+    w, h = clip.width, clip.height
+elif not w:
+    w = round(clip.width * h / clip.height / 2) * 2
+elif not h:
+    h = round(clip.height * w / clip.width / 2) * 2
+resizer = {"spline36": core.resize.Spline36, "lanczos": core.resize.Lanczos, "bicubic": core.resize.Bicubic,
+           "bilinear": core.resize.Bilinear, "point": core.resize.Point}[kernel]
+if (w, h) != (clip.width, clip.height):
+    clip = resizer(clip, w, h)
+"""

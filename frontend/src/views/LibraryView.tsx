@@ -5,7 +5,7 @@ import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
 import { useNotify } from "../lib/notify";
 import { activeBuild, clock, sizeText } from "../lib/engines";
 import { useProgress } from "../lib/progress";
-import type { ModelsInfo, Profile, QueueItem, RecipeEntry } from "../lib/types";
+import type { FilterEntry, ModelsInfo, Profile, QueueItem, RecipeEntry } from "../lib/types";
 
 type Tab = "recipes" | "filters" | "profiles" | "models";
 type View = "grid" | "list";
@@ -17,17 +17,6 @@ interface Entry {
   description: string;
   builtin: boolean;
 }
-
-const FILTERS: Entry[] = [
-  { name: "Resize", tag: "SCALE", description: "Change the frame size with a choice of kernel.", builtin: true },
-  { name: "Crop", tag: "SCALE", description: "Trim black borders or unwanted edges.", builtin: true },
-  { name: "Denoise (Light)", tag: "DENOISE", description: "Spatial denoise for clean sources.", builtin: true },
-  { name: "Denoise (Strong)", tag: "DENOISE", description: "Heavier temporal denoise for grainy sources.", builtin: true },
-  { name: "Deband", tag: "CLEAN UP", description: "Smooths colour banding in gradients.", builtin: true },
-  { name: "Sharpen", tag: "DETAIL", description: "Adds edge contrast.", builtin: true },
-  { name: "Grain", tag: "DETAIL", description: "Adds fine film grain, for example after a denoise.", builtin: true },
-  { name: "Deinterlace", tag: "FIX", description: "Turns interlaced video into whole frames.", builtin: true },
-];
 
 const KIND: Record<Tab, { one: string; icon: ReactNode; milestone: string; banner: string }> = {
   recipes: {
@@ -41,7 +30,7 @@ const KIND: Record<Tab, { one: string; icon: ReactNode; milestone: string; banne
     icon: <FileCode size={22} />,
     milestone: "milestone 2",
     banner:
-      "VapourSynth filters. Double-click one to open it in the script editor, where you can change its code and its sliders. The editor arrives in milestone 2.",
+      "VapourSynth filters. Double-click one to add it to the recipe as a layer; double-click the layer to edit its script. Built-in filters are read-only: duplicate one to make your own.",
   },
   profiles: {
     one: "encoder profile",
@@ -71,6 +60,10 @@ export function LibraryView({
   onDuplicateRecipe,
   onUseProfile,
   onDeleteProfile,
+  filters,
+  onAddFilter,
+  onDuplicateFilter,
+  onDeleteFilter,
   onImport,
   onOpenFolder,
   models,
@@ -88,8 +81,12 @@ export function LibraryView({
   onDuplicateRecipe: (entry: RecipeEntry) => void;
   onUseProfile: (id: string) => void;
   onDeleteProfile: (entry: Profile) => void;
-  onImport: (kind: "recipe" | "profile") => void;
-  onOpenFolder: (target: "recipes" | "profiles") => void;
+  filters: FilterEntry[];
+  onAddFilter: (entry: FilterEntry) => void;
+  onDuplicateFilter: (entry: FilterEntry) => void;
+  onDeleteFilter: (entry: FilterEntry) => void;
+  onImport: (kind: "recipe" | "profile" | "filter") => void;
+  onOpenFolder: (target: "recipes" | "profiles" | "filters") => void;
   models: ModelsInfo;
   onAddModel: () => void;
   onOpenModels: () => void;
@@ -109,7 +106,7 @@ export function LibraryView({
 
   const entries: Record<Tab, Entry[]> = {
     recipes: recipes.map((r) => ({ id: r.id, name: r.name, tag: r.builtin ? "BUILT IN" : "YOURS", description: r.description, builtin: r.builtin })),
-    filters: FILTERS,
+    filters: filters.map((f) => ({ id: f.id, name: f.name, tag: (f.category || "Other").toUpperCase(), description: f.description, builtin: f.builtin })),
     profiles: profiles.map((p) => ({ id: p.id, name: p.name, tag: p.builtin ? "BUILT IN" : "YOURS", description: p.description, builtin: p.builtin })),
     models: models.models.map((m) => {
       const built = m.engines?.length ? `Engines: ${m.engines.map((e) => sizeText(e.width, e.height)).join(", ")}` : "No engine yet";
@@ -131,7 +128,10 @@ export function LibraryView({
       ? onUseRecipe(e.id)
       : tab === "profiles" && e.id
         ? onUseProfile(e.id)
-        : notWired(`Open the ${e.name} ${kind.one}`, kind.milestone);
+        : tab === "filters" && filterOf(e)
+          ? onAddFilter(filterOf(e)!)
+          : notWired(`Open the ${e.name} ${kind.one}`, kind.milestone);
+  const filterOf = (e: Entry) => filters.find((f) => f.id === e.id);
   const recipeOf = (e: Entry) => recipes.find((r) => r.id === e.id);
   const profileOf = (e: Entry) => profiles.find((p) => p.id === e.id);
   const menu = (e: Entry): MenuItem[] => [
@@ -152,19 +152,19 @@ export function LibraryView({
         ]
       : []),
     {
-      label: tab === "filters" ? "Edit script…" : tab === "recipes" ? "Use for this group" : tab === "profiles" ? "Load into Encode" : "Open…",
+      label: tab === "filters" ? "Add to the recipe" : tab === "recipes" ? "Use for this group" : tab === "profiles" ? "Load into Encode" : "Open…",
       icon: <Pencil size={14} />,
       keys: "Double-click",
       onSelect: () => open(e),
     },
     ...(tab === "recipes"
       ? [{ label: "Duplicate", icon: <Copy size={14} />, onSelect: () => recipeOf(e) && onDuplicateRecipe(recipeOf(e)!) }]
-      : tab === "models"
-        ? []
-        : [{ label: "Duplicate", icon: <Copy size={14} />, onSelect: () => notWired(`Duplicate a ${kind.one}`, kind.milestone) }]),
-    ...(tab === "recipes" || tab === "profiles"
-      ? [{ label: `Open ${tab === "recipes" ? "recipes" : "profiles"} folder (to share a file)`, icon: <Upload size={14} />, onSelect: () => onOpenFolder(tab) }]
-      : [{ label: "Export…", icon: <Upload size={14} />, onSelect: () => notWired(`Export a ${kind.one}`, kind.milestone) }]),
+      : tab === "filters"
+        ? [{ label: "Duplicate as your own", icon: <Copy size={14} />, onSelect: () => filterOf(e) && onDuplicateFilter(filterOf(e)!) }]
+        : []),
+    ...(tab !== "models"
+      ? [{ label: `Open ${tab === "recipes" ? "recipes" : tab === "filters" ? "filters" : "profiles"} folder (to share a file)`, icon: <Upload size={14} />, onSelect: () => onOpenFolder(tab) }]
+      : []),
     { separator: true },
     {
       label: e.builtin ? "Delete (built-ins are read-only)" : "Delete",
@@ -176,7 +176,9 @@ export function LibraryView({
           ? onDeleteRecipe(recipeOf(e)!)
           : tab === "profiles" && profileOf(e)
             ? onDeleteProfile(profileOf(e)!)
-            : notWired(`Delete a ${kind.one}`, kind.milestone),
+            : tab === "filters" && filterOf(e)
+              ? onDeleteFilter(filterOf(e)!)
+              : notWired(`Delete a ${kind.one}`, kind.milestone),
     },
   ];
 
@@ -219,7 +221,7 @@ export function LibraryView({
               className="btn small"
               title={tab === "models" ? "Add an .onnx model, or .pth / .safetensors weights to convert" : undefined}
               onClick={() =>
-                tab === "models" ? void onAddModel() : tab === "recipes" ? onImport("recipe") : tab === "profiles" ? onImport("profile") : notWired(`Import a ${kind.one}`, kind.milestone)
+                tab === "models" ? void onAddModel() : tab === "recipes" ? onImport("recipe") : tab === "profiles" ? onImport("profile") : onImport("filter")
               }
             >
               <Download size={13} /> Import
@@ -241,9 +243,15 @@ export function LibraryView({
               onClick={() =>
                 tab === "models"
                   ? onAddModel()
-                  : tab === "recipes" || tab === "profiles"
-                    ? notify.push("info", tab === "recipes" ? "Making a recipe" : "Making an encoder profile", tab === "recipes" ? "Set up the recipe in Work, then press the save button beside the recipe list (Ctrl+S)." : "Set up the Encode part in Work, then press Save as profile in the Encode editor.")
-                    : notWired(`New ${kind.one}`, kind.milestone)
+                  : notify.push(
+                      "info",
+                      tab === "recipes" ? "Making a recipe" : tab === "filters" ? "Making a VS filter" : "Making an encoder profile",
+                      tab === "recipes"
+                        ? "Set up the recipe in Work, then press the save button beside the recipe list (Ctrl+S)."
+                        : tab === "filters"
+                          ? "In Work, choose Add layer > Custom script, write the script, then press Save as a new filter."
+                          : "Set up the Encode part in Work, then press Save as profile in the Encode editor.",
+                    )
               }
             >
               <span className="lib-icon">

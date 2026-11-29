@@ -1,0 +1,36 @@
+# A VS filter shipped with Amberkit. Read-only: duplicate it to change it.
+# Format: docs/how-it-works/vs-filters.md
+
+order = 1
+name = "Deinterlace"
+category = "Fix"
+description = "Turns interlaced video (TV, DVD) into whole frames, at the same frame rate. Put it first, before any model."
+version = 1
+requires = ["bwdif"]
+format = "any"
+keeps_size = true
+deinterlaces = true
+
+[[settings]]
+id = "field_order"
+label = "Field order"
+kind = "choice"
+default = "auto"
+options = [
+  { value = "auto", label = "From the file" },
+  { value = "top", label = "Top field first" },
+  { value = "bottom", label = "Bottom field first" },
+]
+help = "Which field comes first. From the file reads it from the video; most DVDs and TV are top field first."
+
+[script]
+code = """
+if field_order == "auto":
+    # BestSource marks each frame: 2 = top field first, 1 = bottom field first, 0 = progressive.
+    first = clip.get_frame(0).props.get("_FieldBased", 2)
+    tff = first != 1
+else:
+    tff = field_order == "top"
+clip = core.bwdif.Bwdif(clip, field=1 if tff else 0)
+clip = core.std.SetFieldBased(clip, 0)
+"""

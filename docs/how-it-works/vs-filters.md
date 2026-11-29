@@ -1,0 +1,98 @@
+# VS filters
+
+A **VS filter** is a saved piece of VapourSynth script that works on the picture as it passes through a video layer. Amberkit ships eight; your own are the same kind of file, so anything Amberkit ships can also be made by hand (rule 6).
+
+## The built-in filters
+
+| Filter | Category | What it does | Plugin |
+| --- | --- | --- | --- |
+| Deinterlace | Fix | Interlaced video (TV, DVD) to whole frames, same frame rate. Put it first. | bwdif |
+| Crop | Size | Trims edges. Values are rounded down to what the colour layout allows (even numbers for 4:2:0). | built in |
+| Resize | Size | A new size; 0 for width or height keeps the shape. Spline36, Lanczos, Bicubic, Bilinear or Nearest. | built in |
+| Denoise (Light) | Denoise | Gentle non-local means denoise on the graphics card. | knlm (KNLMeansCL, OpenCL) |
+| Denoise (Strong) | Denoise | The same over neighbouring frames, for grainy sources. | knlm |
+| Deband | Clean up | Smooths banding in gradients, leaving edges alone. | built in |
+| Sharpen | Detail | Contrast Adaptive Sharpening. | cas |
+| Grain | Detail | Fine grain that changes every frame. | akarin |
+
+The plugins are installed with Amberkit's runtime (`pyproject.toml`, the `runtime` extra), at exact versions (rule 11). A filter whose plugin is missing is refused before the job starts, naming the plugin.
+
+A filter at 0 (Denoise strength, Sharpen sharpness, Deband threshold, Grain amount) is left out of the job entirely (rule 7).
+
+## Using them
+
+- **Add layer** in the recipe lists Model, Recover Detail, every filter by category, and **Custom script**.
+- Click a filter layer to change its settings in place. **Double-click** it, or press **Edit script**, to open its script in the middle.
+- In the Library's **VS Filters** tab, double-click a filter to add it to the recipe of the selected file's group.
+
+Layers run in the order shown, so a Deinterlace goes above a model, and Grain usually goes last.
+
+## The script editor
+
+The script receives the picture as `clip` and leaves its result in `clip`. Each setting is a variable of the same name, and `core` and `vs` are there as in any VapourSynth script.
+
+- **Test** runs the recipe's filters, up to and including this one, on the selected file, and renders one frame from the middle. It reports the size and format the filter gives, or the mistake, with the line it is on marked in red. Models above the filter are stood in for by a plain enlargement, so testing is quick and needs no engine.
+- **Settings on the layer** are the sliders, switches and lists the layer shows. Each has a name used in the script, a label, and a range or list of choices.
+- **How it runs**:
+  - *Picture given as*: as it is, or 16-bit YUV, which most filters expect. An RGB picture becomes 4:4:4 YUV.
+  - *Keeps the picture size*: off for a script that resizes or crops. Amberkit then works out the size it gives before each job, by running the filters on a blank picture of the source's shape, so a model after it gets an engine of the right size.
+  - *Switched off at 0 by*: the setting that leaves the layer out at 0.
+  - *Needs plugins*: VapourSynth plugin namespaces (`knlm`, `cas`), checked before a job.
+
+If a filter changes the number of frames or the frame rate, Amberkit warns before the job starts: the copied audio and subtitles would no longer line up.
+
+## Copies, saving and versions
+
+A recipe keeps its **own copy** of every filter it uses: the script and the settings, with a note of which saved filter and version it came from. Changing a layer's script changes that recipe only.
+
+- **Save as a new filter** asks for a name and description and saves the layer as a filter of your own, in `filters` in Amberkit's data folder. It then appears in Add layer and the Library.
+- **Save filter** (your own filters only) saves the changes back to the saved filter, as its next version. Built-in filters are read-only: duplicate one in the Library, or save your changes as a new filter.
+- When you save a new version and jobs waiting in the queue use that filter, Amberkit asks: *"3 items in your queue use the Denoise (Strong) filter. Want them to use the new version as well?"* Jobs already running are not touched.
+- When you open a project whose recipe holds an older copy of a filter you have since changed, Amberkit asks whether to import the new version. Keeping the old one is remembered for that version: the question comes back only if the filter changes again.
+
+Both questions can remember their answer, and are listed in Settings > Prompts.
+
+## File format
+
+```toml
+name = "My denoise"
+category = "Denoise"
+description = "Light spatial denoise for clean sources."
+version = 1
+requires = ["knlm"]       # VapourSynth plugin namespaces
+format = "yuv16"          # "any" (as it is) or "yuv16"
+keeps_size = true
+bypass = "strength"       # the setting that leaves the layer out at 0
+
+[[settings]]
+id = "strength"           # the variable's name in the script
+label = "Strength"
+kind = "number"           # "number" (slider), "toggle" or "choice" (with options = [{ value, label }])
+min = 0
+max = 3
+step = 0.1
+default = 0.6
+
+[script]
+code = """
+clip = core.knlm.KNLMeansCL(clip, d=1, a=2, h=strength, channels="Y")
+"""
+```
+
+A built-in file may also have `order` (its place in the list) and `deinterlaces = true` (Amberkit then does not warn about interlaced sources when the filter is above a model).
+
+**Imported filters are code.** A filter from someone else runs with your permissions, like any script. Read it in the script editor before using it. Import is in the Library's VS Filters tab.
+
+## In the job script
+
+Each filter layer becomes a function of its own in the job's `.vpy` file, so one layer's variables never leak into the next:
+
+```python
+# VS filter: Deband (version 1)
+clip = to_16bit(clip, matrix='709')
+def layer_2(clip, threshold=2, radius=12):
+    r = int(radius)
+    ...
+    return clip
+clip = layer_2(clip)
+```

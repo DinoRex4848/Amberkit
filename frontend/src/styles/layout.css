@@ -941,3 +941,116 @@
   flex: 1;
   max-width: 60%;
 }
+
+/* ---------------------------------------------------------------- code editor (VS filter scripts) */
+.code-editor {
+  --code-font: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  --code-size: var(--fs-12);
+  --code-line: 1.6;
+  display: flex;
+  min-height: 220px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-input);
+  background: var(--input);
+  overflow: hidden;
+  font-family: var(--code-font);
+  font-size: var(--code-size);
+  line-height: var(--code-line);
+}
+.code-editor:focus-within {
+  border-color: var(--accent-line);
+}
+.code-gutter {
+  flex: none;
+  min-width: 38px;
+  padding: 10px 8px 10px 6px;
+  overflow: hidden;
+  text-align: right;
+  color: var(--dim);
+  border-right: 1px solid var(--line);
+  user-select: none;
+}
+.code-gutter .error {
+  color: var(--danger);
+  font-weight: 600;
+}
+.code-body {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.code-shown,
+.code-input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 10px 12px;
+  font: inherit;
+  line-height: inherit;
+  tab-size: 4;
+  white-space: pre;
+  overflow: auto;
+}
+.code-shown {
+  color: var(--text);
+  pointer-events: none;
+  overflow: hidden;
+}
+.code-input {
+  color: transparent;
+  caret-color: var(--text);
+  background: transparent;
+  border: 0;
+  outline: none;
+  resize: none;
+}
+.code-input::selection {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.code-editor.read-only .code-input {
+  cursor: default;
+}
+.tok-comment { color: var(--dim); font-style: italic; }
+.tok-string { color: var(--ok); }
+.tok-number { color: var(--warn); }
+.tok-keyword { color: var(--kind-encode); }
+.tok-call { color: var(--kind-tracks); }
+.tok-name { color: var(--accent); }
+
+/* The VS filter script editor. */
+.script-editor {
+  gap: 14px;
+}
+.script-editor .code-editor {
+  height: min(52vh, 460px);
+}
+.script-name {
+  max-width: 420px;
+}
+.script-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.script-section .section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-table td {
+  vertical-align: middle;
+}
+.settings-table .cell-input {
+  min-width: 120px;
+}
+.settings-table .select {
+  min-width: 110px;
+}
+.range-cells {
+  display: inline-flex;
+  gap: 4px;
+}
+.range-cells .input[type="number"],
+.settings-table .input[type="number"] {
+  width: 72px;
+}

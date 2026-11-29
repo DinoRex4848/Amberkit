@@ -13,6 +13,7 @@ Written as development goes: each milestone adds the pages for what it built.
 - [The video pipeline](how-it-works/video-pipeline.md): routes, colour, outputs, what is carried across
 - [Models and engines](how-it-works/models-and-engines.md): adding models, engine builds, precision
 - [Recover Detail](how-it-works/recover-detail.md)
+- [VS filters](how-it-works/vs-filters.md): the built-in filters, the script editor, saving your own
 - [Recipes, profiles and project files](how-it-works/recipes.md): saving and sharing recipes, what a project remembers
 
 More arrives with each feature: getting started, use cases, reference and troubleshooting.

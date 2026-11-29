@@ -19,10 +19,10 @@ def info(**kw):
     return MediaInfo(**base)
 
 
-def plan(recipe, media=None, engine=Path("/cache/e.engine"), settings=None):
+def plan(recipe, media=None, engine=Path("/cache/e.engine"), settings=None, **kw):
     return pipeline.plan_job(Path("/videos/E01.mkv"), media or info(), recipe, settings or {},
                              ffmpeg=Path("/bin/ffmpeg"), find_model=lambda i: MODEL,
-                             engine_path=lambda m, w, h, p: engine)
+                             engine_path=lambda m, w, h, p: engine, plugins={"knlm", "cas", "bwdif", "akarin"}, **kw)
 
 
 def test_model_route_script_and_command():
@@ -66,7 +66,10 @@ def test_remux_route_copies_video():
     (lambda r: r["encode"].update(enabled=False), "Encode must be on"),
     (lambda r: r["video"]["layers"].pop(0), "needs a Model layer"),
     (lambda r: r["video"]["layers"].append({"type": "filter", "title": "Denoise", "enabled": True,
-                                            "settings": [{"value": 2}]}), "milestone 2"),
+                                            "code": "clip = (", "settings": []}), "script has a mistake"),
+    (lambda r: r["video"]["layers"].append({"type": "filter", "title": "Denoise", "enabled": True,
+                                            "code": "clip = clip", "requires": ["nope"], "settings": []}),
+     "plugin nope"),
 ])
 def test_problems(change, message):
     recipe = project.new_recipe(model="m")

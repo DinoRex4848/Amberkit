@@ -90,6 +90,8 @@ class Context:
     engine_cache: Path
     jobs_dir: Path
     models_folder: Path
+    measure: Callable | None = None
+    plugins: set[str] | None = None
 
 
 def _clock() -> str:
@@ -172,6 +174,33 @@ class Queue:
         with self._lock:
             jobs = [j for j in self._jobs if j.kind == "video" and j.state in ACTIVE]
             return ({j.path.resolve() for j in jobs if j.path}, {j.target.resolve() for j in jobs if j.target})
+
+    def uses_filter(self, filter_id: str) -> int:
+        """How many waiting video jobs have a layer copied from this VS filter."""
+        with self._lock:
+            return sum(1 for j in self._jobs if j.kind == "video" and j.state == "queued" and j.recipe
+                       and any(l.get("filter") == filter_id for l in j.recipe.get("video", {}).get("layers", [])))
+
+    def update_filter(self, layer: dict) -> int:
+        """Give waiting jobs a filter's new script and settings, keeping each job's values where the setting
+        still exists. Jobs already running are not touched. Returns how many changed."""
+        changed = 0
+        with self._lock:
+            for job in self._jobs:
+                if job.kind != "video" or job.state != "queued" or not job.recipe:
+                    continue
+                layers = job.recipe.get("video", {}).get("layers", [])
+                for i, old in enumerate(layers):
+                    if old.get("filter") != layer["filter"]:
+                        continue
+                    values = {s["id"]: s["value"] for s in old.get("settings", [])}
+                    layers[i] = {**layer, "id": old.get("id"), "enabled": old.get("enabled", True),
+                                 "settings": [{**s, "value": values.get(s["id"], s["value"])}
+                                              for s in layer["settings"]]}
+                    changed += 1
+        if changed:
+            self.changed()
+        return changed
 
     def log(self, text: str, level: str = "info") -> None:
         line = {"time": _clock(), "level": level, "text": text}
@@ -365,7 +394,8 @@ class Queue:
         info = job.info or probe(job.path, ctx.ffprobe)
         plan = pipeline.plan_job(job.path, info, job.recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
                                  find_model=ctx.find_model, engine_path=ctx.engine_path, name=job.out_name,
-                                 title=job.out_title, drop=job.drop)
+                                 title=job.out_title, drop=job.drop, measure=ctx.measure,
+                                 plugins=ctx.plugins)
         job.plan, job.route = plan, plan.route
         if plan.errors:
             raise RuntimeError(plan.errors[0].message)

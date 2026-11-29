@@ -40,7 +40,8 @@ The list at the top picks the recipe: the built-in ones and your own. The save b
 A recipe has four parts in a fixed order: video layers, encode, tracks & names, and output. Each part can be switched off with the switch beside its heading. Clicking a card, or a part's heading, opens its editor in the middle, and the heading of the open part turns amber. To get back to the preview, click the **Video layers** heading, or click the open card or heading again.
 
 - **Video layers** run in the order shown. To reorder, drag a layer by its top strip (the grip and name) up or down. The layer turns see-through and a line shows where it will land; Esc cancels. Alt+Up and Alt+Down will also move the selected layer.
-- Click a layer to open its settings in place. **Double-click** to edit it fully: for a VS filter, that opens its script in the editor.
+- Click a layer to open its settings in place. **Double-click** to edit it fully: for a VS filter, that opens its script in the editor (see [VS filters](../how-it-works/vs-filters.md)).
+- **Add layer** adds a Model, Recover Detail, any VS filter (by category), or a **Custom script** of your own.
 
 ### Tracks & names
 
@@ -93,6 +94,7 @@ How a job runs is described in [the video pipeline](../how-it-works/video-pipeli
 Recipes, **VS Filters** (VapourSynth filters), encoder profiles and **Models** (the AI models used for upscaling; only needed if you upscale). The buttons at the top right switch between tiles and a list. Double-click an item to open it; right-click for more.
 
 - **Recipes**: double-click one to use it for the selected file's group. Right-click to duplicate it, open the recipes folder (to share a file) or delete one of your own. **Import** adds a recipe file someone shared.
+- **VS Filters**: double-click one to add it to the recipe of the selected file's group. Right-click to duplicate a filter as your own, open the filters folder, or delete one of your own. **Import** adds a filter file someone shared; it is a script, so read it first.
 - **Encoder profiles**: double-click one to load it into the recipe's Encode part. Save one from the Encode editor's **Save as profile**.
 
 ## Settings

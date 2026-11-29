@@ -87,6 +87,52 @@ export interface Layer {
   help: string;
   /** Model layers: the chosen model's id. */
   model?: string;
+  /** VS filter layers: a copy of the filter, and which saved filter (and version) it came from. */
+  filter?: string;
+  version?: number;
+  declined?: number;
+  category?: string;
+  code?: string;
+  requires?: string[];
+  /** What the picture is given to the script as: "any" (as it is) or "yuv16" (16-bit YUV). */
+  format?: "any" | "yuv16";
+  keeps_size?: boolean;
+  /** The setting that switches the filter off at 0. */
+  bypass?: string;
+  deinterlaces?: boolean;
+}
+
+/** A saved VS filter, with the layer it gives. */
+export interface FilterEntry {
+  id: string;
+  name: string;
+  description: string;
+  builtin: boolean;
+  category: string;
+  version: number;
+  layer: Layer;
+}
+
+/** A filter layer whose saved filter has a newer version (prompt "filter_updated"). */
+export interface FilterUpdate {
+  group: string;
+  layer: string;
+  filter: string;
+  name: string;
+  version: number;
+}
+
+/** What testing a VS filter on the selected file found. */
+export interface FilterTest {
+  ok: boolean;
+  message?: string;
+  layer?: string;
+  line?: number;
+  width?: number;
+  height?: number;
+  frames?: number;
+  format?: string;
+  frame?: number;
 }
 
 export interface Model {
@@ -275,6 +321,8 @@ export interface Project {
   groups: Group[];
   sources: Source[];
   recipes: RecipeEntry[];
+  /** Filter layers whose saved filter is newer, found when the project was opened. */
+  filterUpdates?: FilterUpdate[];
   layouts: TrackLayout[];
   queue: QueueItem[];
   log: LogLine[];
@@ -303,6 +351,7 @@ export interface Bootstrap {
   models: ModelsInfo;
   encoders: Encoder[];
   profiles: Profile[];
+  filters: { filters: FilterEntry[]; problems: string[] };
   shell: { native: boolean };
   paths: { themes: string; settings: string };
 }

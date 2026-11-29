@@ -9,7 +9,11 @@ import json
 from pathlib import Path
 from typing import Any, Callable
 
-from . import convert, engines, library, models, paths, pipeline, profiles, project, recipes, tools
+import hashlib
+import subprocess
+import sys
+
+from . import convert, engines, filters, models, paths, pipeline, profiles, project, recipes, tools
 from .models import Model
 from .queue import Context, Queue, cleanup_jobs_dir
 from .settings import SettingsStore
@@ -19,6 +23,33 @@ STATE_FILE = "state.json"
 
 class SessionError(ValueError):
     pass
+
+
+class ScriptError(SessionError):
+    """A VapourSynth script failed. Says which VS filter and which line of its code, where that is known."""
+
+    def __init__(self, text: str, line: int, script: str):
+        self.line = line
+        self.layer, self.layer_line = _locate(script, line)
+        where = f"{self.layer}, line {self.layer_line}: " if self.layer and self.layer_line else (
+            f"{self.layer}: " if self.layer else "")
+        super().__init__(f"{where}{text}")
+
+
+def _locate(script: str, line: int) -> tuple[str, int]:
+    """Which VS filter a line of a job script belongs to, and its line number within that filter's code
+    (see pipeline.filter_lines: a "# VS filter:" comment, then the code inside "def layer_N(...)")."""
+    title, start = "", 0
+    for n, text in enumerate(script.splitlines()[:line], start=1):
+        if text.startswith("# VS filter: "):
+            title, start = text[len("# VS filter: "):].split(" (version")[0], 0
+        elif title and text.startswith("def layer_"):
+            start = n
+        elif text.startswith("clip = layer_") and n < line:
+            title, start = "", 0  # past that filter
+    if title and start and line > start:
+        return title, line - start
+    return title, 0
 
 
 def _with_source(recipe: dict) -> dict:
@@ -45,6 +76,8 @@ class Session:
         self._gpu: tuple[str, str] | None = None
         self._hashes: dict[tuple[str, float], str] = {}
         self._last_id = 0
+        self._measured: dict[str, dict] = {}
+        self._vs_info: dict | None = None
         self.project = project.Project(name="", folder=None, groups=[project.first_group(self.new_recipe())])
         self.queue = Queue(self.context, emit)
         cleanup_jobs_dir(self.jobs_dir())
@@ -75,8 +108,59 @@ class Session:
             settings=self.settings(), ffmpeg=self.tool("ffmpeg"), ffprobe=self.tool("ffprobe"),
             find_model=lambda model_id: models.find(self.models_folder(), model_id),
             engine_path=self.engine_path, engine_cache=self.engine_cache(), jobs_dir=self.jobs_dir(),
-            models_folder=self.models_folder(),
+            models_folder=self.models_folder(), measure=self.measure, plugins=self.plugins(),
         )
+
+    # ------------------------------------------------------------ running VapourSynth scripts for answers
+
+    def _vapoursynth(self) -> dict:
+        """VapourSynth's version and plugins, asked of a worker once: never loaded into the app itself."""
+        if self._vs_info is None:
+            try:
+                self._vs_info = self._run_script("runtime", "")
+            except SessionError:
+                self._vs_info = {}
+        return self._vs_info
+
+    def plugins(self) -> set[str] | None:
+        """The VapourSynth plugins installed (by namespace), or None if VapourSynth itself is missing."""
+        info = self._vapoursynth()
+        return set(info["plugins"]) if "plugins" in info else None
+
+    def _run_script(self, kind: str, script: str, frame: int = 0) -> dict:
+        """Run ``script`` in a worker (a crash in a plugin stays there) and return what it reports."""
+        folder = self.jobs_dir() / "checks"
+        folder.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256(script.encode("utf-8")).hexdigest()[:16]
+        path = folder / f"{kind}-{digest}.vpy"
+        path.write_text(script, encoding="utf-8")
+        spec = folder / f"{kind}-{digest}.json"
+        spec.write_text(json.dumps({"kind": kind, "script": str(path), "frame": frame}), encoding="utf-8")
+        try:
+            result = subprocess.run([sys.executable, "-m", "amberkit.core.worker", str(spec)], capture_output=True,
+                                    timeout=120, env=tools.python_env(), creationflags=tools.CREATE_FLAGS)
+        except subprocess.TimeoutExpired:
+            raise SessionError("The script took more than two minutes to start, so it was stopped.") from None
+        report: dict = {}
+        for raw in result.stdout.decode("utf-8", errors="replace").splitlines():
+            try:
+                msg = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(msg, dict):
+                report = msg
+        if report.get("type") == "error":
+            raise ScriptError(str(report.get("text") or "The script failed."), int(report.get("line") or 0), script)
+        if report.get("type") not in ("measure", "runtime"):
+            tail = result.stderr.decode("utf-8", errors="replace").strip().splitlines()
+            raise SessionError(tail[-1] if tail else "The script stopped without saying why.")
+        return report
+
+    def measure(self, script: str) -> dict:
+        """The size, length and frame rate a script gives (see pipeline.plan_job). Remembered per script."""
+        if script not in self._measured:
+            self._measured[script] = self._run_script("measure", script)
+        return self._measured[script]
 
     def _state(self) -> dict:
         try:
@@ -107,13 +191,14 @@ class Session:
             status["ffmpeg"] = first[0].split(" Copyright")[0].replace("ffmpeg version ", "") if first else "found"
         except (tools.ToolError, OSError) as exc:
             problems.append(str(exc))
-        try:
-            import vapoursynth as vs
-
-            status["vapoursynth"] = f"R{vs.core.core_version.release_major}"
-            if not hasattr(vs.core, "bs"):
+        if refresh:
+            self._vs_info = None
+        vs_info = self._vapoursynth()
+        if vs_info.get("vapoursynth"):
+            status["vapoursynth"] = vs_info["vapoursynth"]
+            if "bs" not in vs_info.get("plugins", []):
                 problems.append("The BestSource plugin for VapourSynth is missing. Run the setup script again.")
-        except Exception:  # ImportError, or a broken install
+        else:
             problems.append("VapourSynth is not installed. Run the setup script again (scripts/dev-setup).")
         try:
             status["tensorrt"] = engines.trt_version()
@@ -255,7 +340,82 @@ class Session:
         return {"imported": item.name, "profiles": self.profile_list()}
 
     def project_dict(self) -> dict[str, Any]:
-        return self.project.to_dict(self.recipe_list())
+        out = self.project.to_dict(self.recipe_list())
+        out["filterUpdates"] = self.filter_updates()
+        return out
+
+    # ------------------------------------------------------------ VS filters
+
+    def filter_list(self) -> dict[str, Any]:
+        found, problems = filters.list_filters()
+        return {"filters": found, "problems": problems}
+
+    def filter_updates(self) -> list[dict[str, Any]]:
+        """Filter layers in this project whose saved filter has a newer version (prompt "filter_updated")."""
+        out = []
+        for group in self.project.groups:
+            for layer in group["recipe"]["video"]["layers"]:
+                item = filters.newer(layer) if layer.get("type") == "filter" else None
+                if item:
+                    out.append({"group": group["id"], "layer": layer["id"], "filter": item.id, "name": item.name,
+                                "version": int(item.data.get("version", 1))})
+        return out
+
+    def save_filter(self, layer: dict[str, Any], name: str, category: str = "", description: str = "",
+                    overwrite: str = "") -> dict[str, Any]:
+        """Save a layer's script as a VS filter, or update the user's own (``overwrite`` = its id)."""
+        item = filters.save(layer, name, category=category, description=description, overwrite_id=overwrite)
+        return {"layer": filters.layer_from(item), "waiting": self.queue.uses_filter(item.id) if overwrite else 0,
+                **self.filter_list()}
+
+    def delete_filter(self, filter_id: str) -> dict[str, Any]:
+        filters.store.delete(filter_id)
+        return self.filter_list()
+
+    def import_filter(self, path: Path) -> dict[str, Any]:
+        item = filters.import_file(path)
+        return {"imported": item.name, **self.filter_list()}
+
+    def update_queued_filter(self, filter_id: str) -> dict[str, Any]:
+        """Give waiting jobs that use a filter its newest version (after "queue_uses_edit" was answered yes)."""
+        item = filters.store.find(filter_id)
+        return {"updated": self.queue.update_filter(filters.layer_from(item))}
+
+    def test_layer(self, source_id: str, recipe: dict[str, Any], layer_id: str) -> dict[str, Any]:
+        """Run the recipe's filters up to and including one layer on the real file, and render one frame from
+        the middle: finds mistakes in a VS filter before a job does. Models are stood in for by a plain
+        enlargement, so this is quick and needs no engine."""
+        try:
+            src = self.project.find(source_id)
+        except KeyError:
+            raise SessionError("Select a file first: the test runs on it.") from None
+        layers = recipe.get("video", {}).get("layers", [])
+        target = next((l for l in layers if l.get("id") == layer_id), None)
+        if target is None or target.get("type") != "filter":
+            raise SessionError("That layer is not a VS filter.")
+        mistake = filters.check_code(str(target.get("code") or ""))
+        if mistake:
+            raise ScriptError(mistake.split(": ", 1)[-1], 0, "")
+        lines = ["import vapoursynth as vs", "from amberkit.core.vs_layers import to_16bit", "core = vs.core",
+                 f"clip = core.bs.VideoSource({str(src.path)!r})"]
+        for n, layer in enumerate(layers, start=1):
+            if layer is not target and not (layer.get("enabled") and layer in pipeline.active_layers(recipe)):
+                continue
+            if layer.get("type") == "filter":
+                lines += ["", *pipeline.filter_lines(layer, n, pipeline.matrix_of(src.info) if src.info else "709")]
+            elif layer.get("type") == "model":
+                try:
+                    scale = models.find(self.models_folder(), str(layer.get("model") or "")).scale
+                except Exception:  # no model chosen: the test is about the filter, so skip it
+                    continue
+                lines.append(f"clip = core.resize.Point(clip, width=clip.width * {scale}, "
+                             f"height=clip.height * {scale}, format=vs.YUV444PS)")
+            if layer is target:
+                break
+        frames = src.info.frames if src.info else 1
+        report = self._run_script("test", "\n".join(lines) + "\n", frame=frames // 2)
+        return {"width": report["width"], "height": report["height"], "frames": report["frames"],
+                "format": report.get("format", ""), "frame": report.get("frame", 0)}
 
     # ------------------------------------------------------------ project
 
@@ -350,7 +510,8 @@ class Session:
             out.append((src, pipeline.plan_job(src.path, src.info, recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
                                                find_model=ctx.find_model, engine_path=self.engine_path,
                                                name=given["name"], title=given["title"],
-                                               drop=given["drop"])))
+                                               drop=given["drop"], measure=self.measure,
+                                               plugins=self.plugins())))
         # Two files must never write the same output.
         seen: dict[Path, str] = {}
         for src, plan in out:

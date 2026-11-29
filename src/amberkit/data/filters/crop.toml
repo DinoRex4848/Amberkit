@@ -1,0 +1,56 @@
+# A VS filter shipped with Amberkit. Read-only: duplicate it to change it.
+# Format: docs/how-it-works/vs-filters.md
+
+order = 2
+name = "Crop"
+category = "Size"
+description = "Trims black borders or unwanted edges. Values are rounded down to what the picture's colour layout allows (even numbers for most video)."
+version = 1
+format = "any"
+keeps_size = false
+
+[[settings]]
+id = "left"
+label = "Left"
+kind = "number"
+min = 0
+max = 1000
+step = 2
+default = 0
+
+[[settings]]
+id = "right"
+label = "Right"
+kind = "number"
+min = 0
+max = 1000
+step = 2
+default = 0
+
+[[settings]]
+id = "top"
+label = "Top"
+kind = "number"
+min = 0
+max = 1000
+step = 2
+default = 0
+
+[[settings]]
+id = "bottom"
+label = "Bottom"
+kind = "number"
+min = 0
+max = 1000
+step = 2
+default = 0
+
+[script]
+code = """
+# Chroma is stored at lower resolution in 4:2:0 video, so crops must be multiples of it.
+mw, mh = 1 << clip.format.subsampling_w, 1 << clip.format.subsampling_h
+l, r = int(left) // mw * mw, int(right) // mw * mw
+t, b = int(top) // mh * mh, int(bottom) // mh * mh
+if l or r or t or b:
+    clip = core.std.Crop(clip, left=l, right=r, top=t, bottom=b)
+"""

@@ -15,11 +15,12 @@ from __future__ import annotations
 import shlex
 import subprocess
 import sys
+import textwrap
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import encode
+from . import encode, filters
 from .models import Model
 from .probe import MediaInfo
 
@@ -113,7 +114,8 @@ def partial_of(output: Path) -> Path:
 
 
 def active_layers(recipe: dict) -> list[dict]:
-    """Layers that take part in the job. Off, or at strength 0, means left out (rule 7)."""
+    """Layers that take part in the job. Off, or at strength 0, means left out (rule 7): Recover Detail at 0,
+    and a filter whose ``bypass`` setting (its strength) is 0."""
     video = recipe.get("video", {})
     if not video.get("enabled"):
         return []
@@ -121,11 +123,43 @@ def active_layers(recipe: dict) -> list[dict]:
     for layer in video.get("layers", []):
         if not layer.get("enabled"):
             continue
-        values = [s.get("value") for s in layer.get("settings", [])]
-        if layer.get("type") in ("recover", "filter") and values and all(v == 0 for v in values):
+        values = {s.get("id"): s.get("value") for s in layer.get("settings", [])}
+        if layer.get("type") == "recover" and values and all(v == 0 for v in values.values()):
+            continue
+        if layer.get("type") == "filter" and layer.get("bypass") and values.get(layer["bypass"]) == 0:
             continue
         out.append(layer)
     return out
+
+
+#: ffprobe pixel formats → VapourSynth formats, for measuring a script without opening the file.
+VS_FORMATS = {"yuv420p": "YUV420P8", "yuvj420p": "YUV420P8", "nv12": "YUV420P8", "yuv420p10le": "YUV420P10",
+              "p010le": "YUV420P10", "yuv420p12le": "YUV420P12", "yuv420p16le": "YUV420P16",
+              "yuv422p": "YUV422P8", "yuvj422p": "YUV422P8", "yuv422p10le": "YUV422P10", "yuv422p12le": "YUV422P12",
+              "yuv444p": "YUV444P8", "yuvj444p": "YUV444P8", "yuv444p10le": "YUV444P10", "yuv444p12le": "YUV444P12",
+              "yuv444p16le": "YUV444P16", "gray": "GRAY8", "gray10le": "GRAY10", "gray16le": "GRAY16",
+              "gbrp": "RGB24", "rgb24": "RGB24", "bgr24": "RGB24", "gbrp10le": "RGB30", "gbrp16le": "RGB48"}
+
+
+def vs_format(pix_fmt: str) -> str:
+    if pix_fmt in VS_FORMATS:
+        return VS_FORMATS[pix_fmt]
+    return "YUV420P10" if "10" in pix_fmt else "YUV420P8"
+
+
+def filter_lines(layer: dict, n: int, matrix: str = "709") -> list[str]:
+    """A filter layer as script lines: its code in a function of its own, so one layer's variables never
+    leak into the next, called with its settings."""
+    args = ", ".join(f"{s['id']}={s['value']!r}" for s in layer.get("settings", []))
+    name = f"layer_{n}"
+    code = str(layer.get("code") or "").strip("\n") or "pass"
+    lines = [f"# VS filter: {layer.get('title', 'Filter')}"
+             + (f" (version {layer['version']})" if layer.get("version") else "")]
+    if layer.get("format") == "yuv16":
+        lines.append(f"clip = to_16bit(clip, matrix={matrix!r})")
+    lines += [f"def {name}(clip{', ' if args else ''}{args}):", textwrap.indent(code, "    "), "    return clip",
+              f"clip = {name}(clip)"]
+    return lines
 
 
 def _video_args(recipe: dict, problems: list[Problem]) -> tuple[list[str], int]:
@@ -239,12 +273,17 @@ def plan_job(
     name: str = "",
     title: str | None = None,
     drop: frozenset[str] | set[str] | list[str] = frozenset(),
+    measure: Any = None,
+    plugins: set[str] | None = None,
 ) -> Plan:
     """Plan one job.
 
     ``find_model(id) -> Model`` and ``engine_path(model, w, h, precision) -> Path | None``
     are passed in, so planning needs neither the models folder nor a GPU in tests.
     ``drop`` names the tracks unticked in Tracks & names (see ``_carry_streams``).
+    ``measure(script) -> {"width", "height", "frames", "fps"}`` runs a script on a blank picture of the
+    source's shape, for filters that change the size (``None`` in tests: such filters are an error).
+    ``plugins`` are the VapourSynth plugins installed, to check each filter's ``requires``.
     """
     drop = frozenset(drop)
     output = output_path(source, recipe, settings, name)
@@ -292,19 +331,45 @@ def plan_job(
         f"# Amberkit job script for {source.name}",
         "# Run it by hand with:  vspipe -c y4m <this file> - | ffmpeg -i - ...",
         "import vapoursynth as vs",
-        "from amberkit.core.vs_layers import model, recover_detail",
+        "from amberkit.core.vs_layers import model, recover_detail, to_16bit",
         "core = vs.core",
         "",
         f"clip = core.bs.VideoSource({str(source)!r})",
     ]
+    # The same script on a blank picture of the source's shape, with each model as a plain enlargement:
+    # it tells the size after filters that change it, without opening the file or running a model.
+    fps = info.fps or 24
+    mlines = [*lines[2:5], f"clip = core.std.BlankClip(format=vs.{vs_format(info.pix_fmt)}, width={info.width}, "
+              f"height={info.height}, length={max(1, info.frames)}, fpsnum={fps.numerator}, "
+              f"fpsden={fps.denominator}, keep=True)"]
     matrix = matrix_of(info)
     rgb_source = is_rgb(info)
     rng = "full" if info.color_range == "pc" and not rgb_source else "limited"
     width, height = info.width, info.height
+    sized = True  # False once a filter may have changed the size: then it is measured
+    measured: dict = {}
     before: str | None = None
     in_yuv_float = False
+    clip_rgb = rgb_source  # an RGB source stays RGB until a model or a 16-bit YUV filter changes it
     n_model = 0
-    for layer in layers:
+    deinterlaced = False
+
+    def remeasure() -> bool:
+        nonlocal width, height, sized, measured
+        if sized:
+            return True
+        if measure is None:
+            problems.append(Problem("error", "A filter that changes the picture size cannot be planned here."))
+            return False
+        try:
+            measured = measure("\n".join(mlines))
+        except Exception as exc:  # the script failed on a blank picture: say which layer, in its words
+            problems.append(Problem("error", f"A VS filter failed: {exc}"))
+            return False
+        width, height, sized = int(measured["width"]), int(measured["height"]), True
+        return True
+
+    for n, layer in enumerate(layers, start=1):
         kind = layer.get("type")
         if kind == "model":
             model_id = layer.get("model") or ""
@@ -315,6 +380,8 @@ def plan_job(
                 m = find_model(model_id)
             except Exception as exc:  # ModelError, or the models folder is gone
                 problems.append(Problem("error", str(exc)))
+                continue
+            if not remeasure():
                 continue
             if width % m.multiple_of or height % m.multiple_of:
                 problems.append(Problem("error", f"{m.name} needs a picture size that is a multiple of "
@@ -339,7 +406,7 @@ def plan_job(
                 lines += ["before = clip", f"rgb = core.resize.Bicubic(clip, format={rgb_fmt}, matrix_in_s={matrix!r})"]
             else:
                 # The first model reads the source; float YUV is used between layers after it.
-                if rgb_source:
+                if clip_rgb:
                     lines += [f"before = core.resize.Bicubic(clip, format=vs.YUV444PS, matrix_s={matrix!r})",
                               f"rgb = core.resize.Bicubic(clip, format={rgb_fmt})"]
                 else:
@@ -348,8 +415,11 @@ def plan_job(
                               f"range_in_s={rng!r})"]
             lines += [f"up = model(rgb, {engine_text!r})",
                       f"clip = core.resize.Bicubic(up, format=vs.YUV444PS, matrix_s={matrix!r})"]
+            mlines += [f"clip = core.resize.Point(clip, width=clip.width * {m.scale}, height=clip.height * {m.scale}, "
+                       "format=vs.YUV444PS)"]
             before = "before"
             in_yuv_float = True
+            clip_rgb = False
             width, height = width * m.scale, height * m.scale
         elif kind == "recover":
             amount = next((s.get("value", 0) for s in layer.get("settings", []) if s.get("id") == "amount"), 0)
@@ -357,23 +427,52 @@ def plan_job(
                 problems.append(Problem("error", "Recover Detail needs a Model layer above it."))
                 continue
             lines += ["", f"# Recover Detail: {amount}", f"clip = recover_detail(clip, before, {float(amount)!r})"]
+        elif kind == "filter":
+            title = layer.get("title") or "VS filter"
+            mistake = filters.check_code(str(layer.get("code") or ""))
+            if mistake:
+                problems.append(Problem("error", f"The {title} layer's script has a mistake. {mistake}"))
+                continue
+            missing = [r for r in layer.get("requires", []) if plugins is not None and r not in plugins]
+            if missing:
+                problems.append(Problem("error", f"The {title} layer needs the VapourSynth plugin "
+                                                 f"{', '.join(missing)}, which is not installed. Run the setup script "
+                                                 "again, or add the plugin in Settings > Tools & runtime."))
+                continue
+            code = filter_lines(layer, n, matrix)
+            if layer.get("format") == "yuv16":
+                clip_rgb = False
+            lines += ["", *code]
+            mlines += code
+            if not layer.get("keeps_size"):
+                sized = False
+            if layer.get("deinterlaces") and n_model == 0:
+                deinterlaced = True
         else:
-            problems.append(Problem("error", f"The {layer.get('title', kind)} layer arrives in milestone 2. "
-                                             "Switch it off to run this recipe now."))
-    if n_model == 0 and not any(p.level == "error" for p in problems):
-        problems.append(Problem("error", "Recover Detail needs a Model layer above it."))
-    if info.field_order in INTERLACED and n_model:
+            problems.append(Problem("error", f"Amberkit does not know the {layer.get('title', kind)} layer. "
+                                             "Remove it from the recipe."))
+    if layers and not any(p.level == "error" for p in problems):
+        if remeasure() and measured:
+            fps_in = (fps.numerator, fps.denominator)
+            if int(measured["frames"]) != max(1, info.frames) or tuple(measured["fps"]) != fps_in:
+                problems.append(Problem("warn", "A VS filter changes the number of frames or the frame rate, so "
+                                                "the copied audio and subtitles will not line up with the video."))
+            plan.frames = int(measured["frames"])
+    if info.field_order in INTERLACED and n_model and not deinterlaced:
         problems.append(Problem("warn", f"{source.name} is interlaced. Models expect whole frames, so combing "
-                                        "may be enlarged too (Deinterlace arrives with VS filters in milestone 2)."))
+                                        "may be enlarged too. Add a Deinterlace layer above the model."))
     if width % 2 or height % 2:
         problems.append(Problem("error", f"The result would be {width}×{height}. The encoder needs an even width "
-                                         "and height; choose a 2× or 4× model, or crop the source."))
+                                         "and height; change the size in a Resize or Crop layer, or choose a 2× "
+                                         "or 4× model."))
     if info.hdr and n_model:
         problems.append(Problem("warn", "Models are trained on standard-range pictures. Running one on HDR is "
                                         "experimental: check the result."))
 
     out_fmt = {8: "vs.YUV420P8", 12: "vs.YUV420P12"}.get(depth, "vs.YUV420P10")
-    lines += ["", "# To the encoder", f"clip = core.resize.Bicubic(clip, format={out_fmt}, range_s={rng!r}, "
+    # An RGB source that no model turned into YUV needs the matrix here.
+    rgb_left = f", matrix_s={matrix!r}" if clip_rgb else ""
+    lines += ["", "# To the encoder", f"clip = core.resize.Bicubic(clip, format={out_fmt}, range_s={rng!r}{rgb_left}, "
               "dither_type='error_diffusion')", "clip.set_output()", ""]
     plan.size = None if resizes else (width, height)
     plan.script = "\n".join(lines)
@@ -383,7 +482,9 @@ def plan_job(
     # The pipe carries no pixel shape, so a source with non-square pixels (DVD, some TV) is given its
     # display shape again.
     aspect = []
-    if info.sar != 1 and "-aspect" not in video_args:
+    # Only while the size is the source's (times a model's scale): after Resize or Crop, pixels are square.
+    if info.sar != 1 and "-aspect" not in video_args and not any(not l.get("keeps_size", True) for l in layers
+                                                                 if l.get("type") == "filter"):
         dar = info.sar * info.width / info.height
         aspect = ["-aspect", f"{dar.numerator}:{dar.denominator}"]
     plan.ffmpeg = [*head, *offset, "-f", "yuv4mpegpipe", "-i", "-", *_source_inputs(source), "-map", "0:v:0",

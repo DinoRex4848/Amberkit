@@ -51,7 +51,8 @@ The script is a plain `.vpy` file. The **Report** tab shows it, with the FFmpeg 
 - **Pixel shape.** The pipe carries no pixel shape, so a source with non-square pixels (a 720×480 DVD meant to be seen at 16:9) gets its display shape back with `-aspect`.
 - **Rotation.** Phone videos stored sideways with a rotation flag are decoded upright, and are measured that way: the engine is built for the upright size.
 - **Even sizes.** The encoder needs an even width and height. A result that would be odd (a 1× or 3× model on an odd-sized source) is refused before the job starts.
-- **Interlaced sources** run, with a warning that models expect whole frames.
+- **Interlaced sources** run, with a warning that models expect whole frames, unless a Deinterlace layer is above the model.
+- **Filters that resize or crop** are measured before each job (see [VS filters](vs-filters.md)), so engines and the output check use the size the filters give. After a Resize or Crop, pixels are taken to be square.
 
 ### HDR
 

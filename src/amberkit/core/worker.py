@@ -16,6 +16,8 @@ Kinds of step:
 * ``convert``: convert model weights (.pth, .safetensors) into an ONNX model package.
 * ``vapoursynth``: run a job script and pipe its frames into FFmpeg.
 * ``ffmpeg``: run FFmpeg alone, reading its ``-progress`` output.
+* ``measure``: run a script (on a blank picture) and report the size, length and frame rate it gives.
+* ``test``: run a script on the real file and render one frame, to find mistakes in a VS filter.
 """
 from __future__ import annotations
 
@@ -136,6 +138,45 @@ def run_vapoursynth(job: dict) -> int:
     return 0
 
 
+def _script_clip(path: Path):
+    import vapoursynth as vs
+
+    namespace = {"__file__": str(path), "__name__": "__vapoursynth__"}
+    exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), namespace)
+    clip = namespace.get("clip")
+    if not isinstance(clip, vs.VideoNode):
+        raise RuntimeError("The script did not leave a picture in clip.")
+    return clip
+
+
+def _about(clip) -> dict:
+    return {"width": clip.width, "height": clip.height, "frames": clip.num_frames,
+            "fps": [clip.fps.numerator, clip.fps.denominator], "format": clip.format.name if clip.format else ""}
+
+
+def run_measure(job: dict) -> int:
+    emit("measure", **_about(_script_clip(Path(job["script"]))))
+    return 0
+
+
+def run_test(job: dict) -> int:
+    clip = _script_clip(Path(job["script"]))
+    frame = min(max(0, int(job.get("frame", 0))), clip.num_frames - 1)
+    clip.get_frame(frame)
+    emit("measure", **_about(clip), frame=frame)
+    return 0
+
+
+def run_runtime(job: dict) -> int:
+    """VapourSynth's version and its plugins. Run here, not in the app: plugins load native libraries
+    (OpenCL, LLVM) that can clash with the window's own."""
+    import vapoursynth as vs
+
+    emit("runtime", vapoursynth=f"R{vs.core.core_version.release_major}",
+         plugins=sorted(p.namespace for p in vs.core.plugins()))
+    return 0
+
+
 def run_ffmpeg(job: dict) -> int:
     total = int(job.get("frames") or 0)
     errors: deque[str] = deque(maxlen=40)
@@ -201,13 +242,19 @@ def main(argv: list[str]) -> int:
     argv = [a for a in argv if a != "--watch-parent"]
     job = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
     runner = {"engine": run_engine, "convert": run_convert, "vapoursynth": run_vapoursynth,
-              "ffmpeg": run_ffmpeg}[job["kind"]]
+              "ffmpeg": run_ffmpeg, "measure": run_measure, "test": run_test,
+              "runtime": run_runtime}[job["kind"]]
     try:
         return runner(job)
     except Exception as exc:  # report every failure in plain words, the full trace in the log file
         import traceback
 
         traceback.print_exc()
+        if job.get("script"):
+            # The line of the job script where it went wrong, so a VS filter's mistake can be pointed at.
+            lines = [f.lineno for f in traceback.extract_tb(exc.__traceback__) if f.filename == job["script"]]
+            emit("error", text=str(exc).strip().splitlines()[-1] if str(exc).strip() else type(exc).__name__,
+                 line=lines[-1] if lines else 0)
         print(f"{exc}", file=sys.stderr)
         return 1
 

@@ -69,3 +69,18 @@ def recover_detail(result: vs.VideoNode, before: vs.VideoNode, amount: float) ->
         return result
     up = core.resize.Bilinear(before, result.width, result.height)
     return core.std.Expr([result, up], [f"x {1 - a} * y {a} * +", "", ""])
+
+
+def to_16bit(clip: vs.VideoNode, matrix: str = "709") -> vs.VideoNode:
+    """The picture as 16-bit YUV whole numbers, keeping its colour layout: what most VS filters expect.
+    Going up from 8 or 10 bits is exact; coming down from 32-bit float (after a model) is dithered. An RGB
+    picture becomes 4:4:4 YUV with ``matrix``."""
+    fmt = clip.format
+    if fmt.color_family == vs.RGB:
+        return core.resize.Point(clip, format=vs.YUV444P16, matrix_s=matrix)
+    if fmt.sample_type == vs.INTEGER and fmt.bits_per_sample == 16:
+        return clip
+    target = fmt.replace(sample_type=vs.INTEGER, bits_per_sample=16)
+    if fmt.sample_type == vs.INTEGER:
+        return core.resize.Point(clip, format=target.id)
+    return core.resize.Point(clip, format=target.id, dither_type="error_diffusion")

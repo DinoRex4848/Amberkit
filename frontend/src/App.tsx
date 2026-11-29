@@ -4,6 +4,7 @@ import { SettingsPanel } from "./components/SettingsPanel";
 import { StartDialog, type ExistingAnswer } from "./components/StartDialog";
 import { Dialog } from "./components/Dialog";
 import { NameDialog } from "./components/NameDialog";
+import { Checkbox } from "./components/controls";
 import type { SourceSelection } from "./components/SourcesPanel";
 import { TopBar, type Section } from "./components/TopBar";
 import type { CompareMode } from "./components/PreviewStage";
@@ -13,7 +14,7 @@ import { useNotify } from "./lib/notify";
 import { ProgressProvider } from "./lib/progress";
 import { findShortcut, isControl, isTyping } from "./lib/shortcuts";
 import { isChanged, savedOf } from "./lib/recipes";
-import type { Bootstrap, Source, TrackLayout, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus, StartCheck, Theme, Values } from "./lib/types";
+import type { Bootstrap, FilterEntry, FilterUpdate, Layer, Source, TrackLayout, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus, StartCheck, Theme, Values } from "./lib/types";
 import { LibraryView } from "./views/LibraryView";
 import { WorkView } from "./views/WorkView";
 
@@ -55,6 +56,16 @@ interface Confirm {
   action: string;
   danger?: boolean;
   run: () => void;
+  /** The other answer, when it does something too (otherwise "Cancel"). */
+  other?: { label: string; run: () => void };
+  /** A prompt from prompts.toml that can remember its answer: its setting key and the value for each answer. */
+  remember?: { key: string; yes: string; no: string };
+}
+
+/** A filter layer given a saved filter's new version, keeping the layer's place, switch and values. */
+function takeNewVersion(old: Layer, fresh: Layer): Layer {
+  const values = new Map(old.settings.map((s) => [s.id, s.value]));
+  return { ...fresh, id: old.id, enabled: old.enabled, settings: fresh.settings.map((s) => ({ ...s, value: values.get(s.id) ?? s.value })) };
 }
 
 /** Asking for a name: saving a recipe or an encoder profile. */
@@ -116,6 +127,9 @@ export function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [nameAsk, setNameAsk] = useState<NameAsk | null>(null);
+  const [filters, setFilters] = useState<FilterEntry[]>([]);
+  const [remember, setRemember] = useState(false);
+  useEffect(() => setRemember(false), [confirm]);
   // The project as last saved (or opened), so opening a folder writes nothing until something changes.
   const savedState = useRef("");
 
@@ -139,6 +153,8 @@ export function App() {
         savedState.current = JSON.stringify(projectState(b.project));
         setRecipes(b.project.recipes);
         setProfiles(b.profiles);
+        setFilters(b.filters.filters);
+        if (b.project.filterUpdates?.length) window.setTimeout(() => offerFilterUpdates.current(b.project.filterUpdates!, b.filters.filters, b.settings.values), 0);
         setQueue(b.queue);
         b.queue.filter((j) => j.state === "done").forEach((j) => modelJobsDone.current.add(j.id));
         setLog(b.log);
@@ -299,6 +315,11 @@ export function App() {
   const showProject = useCallback((p: Project, lines: LogLine[]) => {
     savedState.current = JSON.stringify(projectState(p));
     setRecipes(p.recipes);
+    if (p.filterUpdates?.length)
+      void api.filters().then((f) => {
+        setFilters(f.filters);
+        offerFilterUpdates.current(p.filterUpdates!, f.filters, valuesRef.current);
+      });
     setProjectState(p);
     setLog(lines);
     const first = p.sources[0]?.id ?? "";
@@ -474,11 +495,15 @@ export function App() {
   );
 
   const importFile = useCallback(
-    async (kind: "recipe" | "profile") => {
+    async (kind: "recipe" | "profile" | "filter") => {
       try {
-        const { paths } = await api.pickFiles(kind === "recipe" ? "Import a recipe" : "Import an encoder profile", "toml");
+        const { paths } = await api.pickFiles(kind === "recipe" ? "Import a recipe" : kind === "filter" ? "Import a VS filter" : "Import an encoder profile", "toml");
         if (!paths.length) return;
-        if (kind === "recipe") {
+        if (kind === "filter") {
+          const r = await api.importFilter(paths[0]);
+          setFilters(r.filters);
+          notify.push("ok", `Imported the VS filter “${r.imported}”`, "A filter is a script: it runs with your permissions. Read it in the script editor before using it.");
+        } else if (kind === "recipe") {
           const r = await api.importRecipe(paths[0]);
           setRecipes(r.recipes);
           notify.push("ok", `Imported the recipe “${r.imported}”`);
@@ -541,11 +566,120 @@ export function App() {
   );
 
   const reveal = useCallback(
-    (target: "recipes" | "profiles") =>
+    (target: "recipes" | "profiles" | "filters") =>
       api
         .reveal(target)
         .then((r) => !r.opened && notify.push("info", "The folder is", r.path))
         .catch((e: ApiError) => notify.push("danger", "Could not open the folder", e.message)),
+    [notify],
+  );
+
+  // ---------------------------------------------------------------- VS filters
+
+  // Filter layers whose saved filter has a newer version: "filter_updated" in Settings > Prompts.
+  const offerFilterUpdates = useRef<(updates: FilterUpdate[], list: FilterEntry[], v: Values) => void>(() => undefined);
+  offerFilterUpdates.current = (updates, list, v) => {
+    const apply = (take: boolean) =>
+      setProject((p) => ({
+        ...p,
+        groups: p.groups.map((g) => ({
+          ...g,
+          recipe: {
+            ...g.recipe,
+            video: {
+              ...g.recipe.video,
+              layers: g.recipe.video.layers.map((l) => {
+                const u = updates.find((x) => x.group === g.id && x.layer === l.id);
+                const fresh = u && list.find((f) => f.id === u.filter);
+                if (!u || !fresh) return l;
+                return take ? takeNewVersion(l, fresh.layer) : { ...l, declined: u.version };
+              }),
+            },
+          },
+        })),
+      }));
+    const standing = String(v["prompts.filter_updated"] ?? "ask");
+    if (standing === "import") return apply(true);
+    if (standing === "keep") return apply(false);
+    const names = [...new Set(updates.map((u) => u.name))];
+    setConfirm({
+      title: names.length === 1 ? "A VS filter was updated" : "VS filters were updated",
+      body:
+        names.length === 1
+          ? `The ${names[0]} filter has been updated in another project. Do you want to import the new version?`
+          : `${names.join(", ")} have been updated in another project. Do you want to import the new versions?`,
+      action: "Import the new version",
+      run: () => apply(true),
+      other: { label: "Keep this one", run: () => apply(false) },
+      remember: { key: "prompts.filter_updated", yes: "import", no: "keep" },
+    });
+  };
+
+  const saveFilter = useCallback(
+    (groupId: string, layerId: string, update: boolean) => {
+      const layer = groupRecipe(groupId)?.video.layers.find((l) => l.id === layerId);
+      if (!layer) return;
+      const saved = filters.find((f) => f.id === layer.filter);
+      const done = (r: { layer: Layer; waiting: number; filters: FilterEntry[] }, name: string) => {
+        setFilters(r.filters);
+        setGroupRecipe(groupId, (rec) => ({
+          ...rec,
+          video: { ...rec.video, layers: rec.video.layers.map((l) => (l.id === layerId ? takeNewVersion(l, r.layer) : l)) },
+        }));
+        notify.push("ok", `Saved the VS filter “${name}”`, update ? `Now version ${r.layer.version}.` : "It is in Add layer, under its category.");
+        if (!r.waiting) return;
+        const runUpdate = () =>
+          api
+            .updateQueuedFilter(r.layer.filter ?? "")
+            .then((u) => notify.push("ok", `${u.updated} waiting job${u.updated === 1 ? "" : "s"} updated`))
+            .catch((e: ApiError) => notify.push("danger", "Could not update the queue", e.message));
+        const standing = String(valuesRef.current["prompts.queue_uses_edit"] ?? "ask");
+        if (standing === "update") runUpdate();
+        else if (standing === "ask")
+          setConfirm({
+            title: "Update the waiting jobs?",
+            body: `${r.waiting} item${r.waiting === 1 ? "" : "s"} in your queue use${r.waiting === 1 ? "s" : ""} the ${name} filter. Want them to use the new version as well? Jobs already running are not changed.`,
+            action: "Update them",
+            run: runUpdate,
+            other: { label: "Leave them", run: () => undefined },
+            remember: { key: "prompts.queue_uses_edit", yes: "update", no: "leave" },
+          });
+      };
+      if (update && saved && !saved.builtin) {
+        api
+          .saveFilter(layer, saved.name, saved.category, saved.description, saved.id)
+          .then((r) => done(r, saved.name))
+          .catch((e: ApiError) => notify.push("danger", "Could not save the filter", e.message));
+        return;
+      }
+      setNameAsk({
+        title: "Save as a new VS filter",
+        initial: saved?.builtin ? `${layer.title} (mine)` : layer.title,
+        description: layer.help && layer.filter ? layer.help : "",
+        note: `It is saved in your filters folder, under the category ${layer.category || "Custom"}, and appears in Add layer.`,
+        submit: (name, description) =>
+          api
+            .saveFilter({ ...layer, title: name }, name, layer.category || "Custom", description)
+            .then((r) => (done(r, name), true))
+            .catch((e: ApiError) => (notify.push("danger", "Could not save the filter", e.message), false)),
+      });
+    },
+    [groupRecipe, setGroupRecipe, filters, notify],
+  );
+
+  const deleteFilter = useCallback(
+    (entry: FilterEntry) =>
+      setConfirm({
+        title: "Delete this VS filter?",
+        body: `${entry.name} is removed from your filters folder. Recipes using it keep their own copy.`,
+        action: "Delete",
+        danger: true,
+        run: () =>
+          api
+            .deleteFilter(entry.id)
+            .then((r) => setFilters(r.filters))
+            .catch((e: ApiError) => notify.push("danger", "Could not delete the filter", e.message)),
+      }),
     [notify],
   );
 
@@ -784,6 +918,8 @@ export function App() {
             onOpenRecipes={() => reveal("recipes")}
             onApplyProfile={applyProfile}
             onSaveProfile={saveProfile}
+            filters={filters}
+            onSaveFilter={saveFilter}
           />
         )}
         {section === "library" && (
@@ -804,6 +940,21 @@ export function App() {
               notify.push("ok", "Encoder profile loaded", "The recipe's Encode part now uses it.");
             }}
             onDeleteProfile={deleteProfile}
+            filters={filters}
+            onAddFilter={(f) => {
+              setGroupRecipe(focusGroup, (r) => ({
+                ...r,
+                video: { ...r.video, enabled: true, layers: [...r.video.layers, { ...f.layer, id: `filter-${Date.now().toString(36)}`, settings: f.layer.settings.map((s) => ({ ...s })) }] },
+              }));
+              notify.push("ok", `Added ${f.name} to the recipe`, "It is the last video layer. Drag it to change the order.");
+            }}
+            onDuplicateFilter={(f) =>
+              api
+                .saveFilter(f.layer, `${f.name} (copy)`, f.category, f.description)
+                .then((r) => (setFilters(r.filters), notify.push("ok", `Saved “${f.name} (copy)”`, "Edit it from a recipe: add it as a layer, then double-click the layer.")))
+                .catch((e: ApiError) => notify.push("danger", "Could not duplicate the filter", e.message))
+            }
+            onDeleteFilter={deleteFilter}
             onImport={(kind) => void importFile(kind)}
             onOpenFolder={reveal}
             models={models}
@@ -849,13 +1000,21 @@ export function App() {
           onClose={() => setConfirm(null)}
           actions={
             <>
-              <button className="btn" onClick={() => setConfirm(null)}>
-                Cancel
+              <button
+                className="btn"
+                onClick={() => {
+                  setConfirm(null);
+                  if (confirm.remember && remember) changeSetting(confirm.remember.key, confirm.remember.no);
+                  confirm.other?.run();
+                }}
+              >
+                {confirm.other?.label ?? "Cancel"}
               </button>
               <button
                 className={confirm.danger ? "btn danger" : "btn primary"}
                 onClick={() => {
                   setConfirm(null);
+                  if (confirm.remember && remember) changeSetting(confirm.remember.key, confirm.remember.yes);
                   confirm.run();
                 }}
               >
@@ -865,6 +1024,12 @@ export function App() {
           }
         >
           <p>{confirm.body}</p>
+          {confirm.remember && (
+            <span className="check-label">
+              <Checkbox on={remember} onChange={setRemember} label="Remember my answer" />
+              Remember my answer (Settings &gt; Prompts can change it)
+            </span>
+          )}
         </Dialog>
       )}
       {nameAsk && (

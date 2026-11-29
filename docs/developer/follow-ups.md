@@ -67,7 +67,7 @@ The global shortcut handler now ignores keys a component already handled (`event
 
 Found by the review and left for later, with the reason.
 
-- **Startup work in the app process.** `Session.open_last` probes the last folder inside `create_app`, before the window shows, and `Session.runtime()` imports VapourSynth (loading every plugin), TensorRT and CUDA into the app process. Both are fine at today's sizes; for very large folders, probe in the background and show the window first, and check the runtime in a short-lived subprocess.
+- **Startup work in the app process.** `Session.open_last` probes the last folder inside `create_app`, before the window shows. Fine at today's sizes; for very large folders, probe in the background and show the window first. (VapourSynth is no longer loaded into the app: the runtime check runs in a worker.)
 - **Do two TensorRT sessions overlap?** `vs_layers.model` keeps two sessions so copying one frame can overlap with running another. Whether `std.ModifyFrame` actually calls it in parallel was not measured; the pipeline keeps 92% of raw engine speed, so the gain is small either way.
 - **Cover pictures** are dropped with a warning. Carrying them means mapping the attached picture into Matroska as an attachment (`cover.jpg`).
 - **Windows: a worker whose app is killed** stops itself (it watches its stdin, see `worker._end_with_parent`). A Windows job object would be the belt-and-braces version, if this ever proves unreliable.

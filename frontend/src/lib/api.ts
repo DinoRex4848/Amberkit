@@ -1,6 +1,6 @@
 import type {
   ArgProblem, Bootstrap, EncodePart, EncodeSimple, JobDetails, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe,
-  RecipeEntry, RuntimeStatus, StartCheck, Theme, Values,
+  RecipeEntry, RuntimeStatus, StartCheck, Theme, Values, FilterEntry, FilterTest, Layer,
 } from "./types";
 
 const TOKEN_KEY = "amberkit-token";
@@ -97,6 +97,13 @@ export const api = {
     call<{ recipe: Recipe; recipes: RecipeEntry[] }>("POST", "/api/recipes/save", { recipe, name, overwrite }),
   deleteRecipe: (id: string) => call<{ recipes: RecipeEntry[] }>("POST", "/api/recipes/delete", { id }),
   importRecipe: (path: string) => call<{ imported: string; recipes: RecipeEntry[] }>("POST", "/api/recipes/import", { path }),
+  filters: () => call<{ filters: FilterEntry[]; problems: string[] }>("GET", "/api/filters"),
+  saveFilter: (layer: Layer, name: string, category = "", description = "", overwrite = "") =>
+    call<{ layer: Layer; waiting: number; filters: FilterEntry[] }>("POST", "/api/filters/save", { layer, name, category, description, overwrite }),
+  deleteFilter: (id: string) => call<{ filters: FilterEntry[] }>("POST", "/api/filters/delete", { id }),
+  importFilter: (path: string) => call<{ imported: string; filters: FilterEntry[] }>("POST", "/api/filters/import", { path }),
+  testFilter: (source: string, recipe: Recipe, layer: string) => call<FilterTest>("POST", "/api/filters/test", { source, recipe, layer }),
+  updateQueuedFilter: (filter: string) => call<{ updated: number }>("POST", "/api/queue/update-filter", { filter }),
   profiles: () => call<{ profiles: Profile[] }>("GET", "/api/profiles"),
   saveProfile: (encode: EncodePart, name: string, description = "", overwrite = false) =>
     call<{ profiles: Profile[] }>("POST", "/api/profiles/save", { encode, name, description, overwrite }),

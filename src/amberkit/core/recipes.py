@@ -16,7 +16,7 @@ import copy
 from pathlib import Path
 from typing import Any
 
-from . import encode, library, paths
+from . import encode, filters, library, paths
 
 #: Recipe file format. Raised when a change needs old files read differently.
 FORMAT = 1
@@ -65,9 +65,7 @@ def _layer(raw: dict[str, Any], n: int) -> dict[str, Any]:
         if kind == "model":
             layer.setdefault("model", "")
     else:
-        layer.setdefault("title", "Filter")
-        layer.setdefault("help", "")
-        layer.setdefault("settings", [])
+        layer = {**filters.expand(layer), "id": layer["id"], "enabled": layer["enabled"]}
     layer.setdefault("summary", "")
     return layer
 
@@ -111,7 +109,7 @@ def compact(recipe: dict[str, Any]) -> dict[str, Any]:
     r = normalize(recipe)
     layers = []
     for layer in r["video"]["layers"]:
-        out = {k: v for k, v in layer.items() if k not in ("summary",)}
+        out = filters.compact_layer(layer)
         if layer["type"] in LAYER_KINDS:
             out = {"type": layer["type"], "enabled": layer["enabled"],
                    **({"model": layer.get("model", "")} if layer["type"] == "model" else {}),
