@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { FolderOpen, Info, Link2, PencilLine, Unlink2 } from "lucide-react";
-import { BatchNames, cleanName, type NameChange } from "./BatchNames";
+import { FolderOpen, Info, Link2, Unlink2 } from "lucide-react";
+import { cleanName, mirrorEdit, stem } from "../lib/names";
 import { api } from "../lib/api";
 import { useNotify } from "../lib/notify";
 import type { Project, Recipe, Source, Track } from "../lib/types";
 
-const stem = (name: string) => name.replace(/\.[^.]+$/, "");
 
 /** Layouts whose names and titles are linked, remembered while Amberkit is open. */
 const linkedLayouts = new Set<string>();
@@ -43,7 +42,8 @@ export function TracksEditor({
 }) {
   const [linked, setLinked] = useState(() => new Set(linkedLayouts));
   const [selected, setSelected] = useState<{ ids: string[]; anchor: string }>({ ids: [], anchor: "" });
-  const [batch, setBatch] = useState<{ files: Source[]; linked: boolean } | null>(null);
+  // Which column is being typed in while several episodes are selected: their boxes in it show the typing.
+  const [mirroring, setMirroring] = useState<"name" | "title" | null>(null);
 
   const toggleLink = (layoutId: string, files: Source[]) => {
     const next = new Set(linked);
@@ -69,16 +69,38 @@ export function TracksEditor({
     } else setSelected({ ids: [id], anchor: id });
   };
 
-  /** Edit names: the selected episodes of this layout, or all of them when none is selected. */
-  const openBatch = (layoutId: string, files: Source[]) => {
-    const chosen = files.filter((f) => selected.ids.includes(f.id));
-    setBatch({ files: chosen.length ? chosen : files, linked: linked.has(layoutId) });
+  const multi = (id: string) => selected.ids.length > 1 && selected.ids.includes(id);
+
+  /** Typing in a name or title box. With several episodes selected, the same keystrokes go into all of
+   *  their boxes in that column, at the same place, as a file manager's multi-rename does. */
+  const type = (files: Source[], src: Source, field: "name" | "title", value: string, isLinked: boolean) => {
+    const read = (f: Source) => (field === "name" ? (f.outName ?? "") : (f.outTitle ?? ""));
+    const patch = (text: string): Partial<Source> =>
+      field === "name"
+        ? isLinked ? { outName: text, outTitle: text } : { outName: text }
+        : isLinked ? { outTitle: text, outName: cleanName(text) } : { outTitle: text };
+    const before = read(src);
+    const targets = multi(src.id) ? files.filter((f) => selected.ids.includes(f.id)) : [src];
+    for (const f of targets) {
+      const text = f.id === src.id ? value : mirrorEdit(before, value, read(f));
+      onNames([f.id], () => patch(text));
+    }
   };
 
-  const applyBatch = (changes: Record<string, NameChange>) => {
-    for (const [id, change] of Object.entries(changes)) onNames([id], () => change);
-    setBatch(null);
+  /** Entering a box: with several selected, each of their boxes starts from the name it shows, so the
+   *  typing has something to edit. A box outside the selection makes its row the only one selected. */
+  const enter = (files: Source[], src: Source, field: "name" | "title") => {
+    if (!multi(src.id)) {
+      if (!selected.ids.includes(src.id)) setSelected({ ids: [src.id], anchor: src.id });
+      setMirroring(null);
+      return;
+    }
+    setMirroring(field);
+    const chosen = files.filter((f) => selected.ids.includes(f.id));
+    if (field === "name") onNames(chosen.filter((f) => !f.outName).map((f) => f.id), (f) => ({ outName: stem(f.name) }));
+    else onNames(chosen.filter((f) => !f.outTitle && f.title).map((f) => f.id), (f) => ({ outTitle: f.title }));
   };
+
   const files = project.sources.filter((src) => src.group === group);
   const layouts = project.layouts
     .map((l) => ({ ...l, files: files.filter((f) => f.layout === l.id) }))
@@ -168,8 +190,10 @@ export function TracksEditor({
                 className="surface episodes-box"
                 onKeyDown={(e) => {
                   if (e.key === "F2") {
+                    // Into the first selected episode's name box; with several selected, typing goes into all.
                     e.preventDefault();
-                    openBatch(layout.id, layout.files);
+                    const first = layout.files.find((f) => selected.ids.includes(f.id)) ?? layout.files[0];
+                    document.querySelector<HTMLInputElement>(`[data-name-for="${first?.id}"]`)?.focus();
                   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && !(e.target instanceof HTMLInputElement)) {
                     e.preventDefault();
                     setSelected({ ids: layout.files.map((f) => f.id), anchor: layout.files[0]?.id ?? "" });
@@ -186,13 +210,6 @@ export function TracksEditor({
                     onClick={() => toggleLink(layout.id, layout.files)}
                   >
                     {linked.has(layout.id) ? <Link2 size={13} /> : <Unlink2 size={13} />} {linked.has(layout.id) ? "Linked" : "Link"}
-                  </button>
-                  <button
-                    className="btn small"
-                    title="Edit the selected episodes' names together, one per line (F2). With none selected, all of them"
-                    onClick={() => openBatch(layout.id, layout.files)}
-                  >
-                    <PencilLine size={13} /> Edit names…
                   </button>
                   <button
                     className="btn small"
@@ -229,36 +246,37 @@ export function TracksEditor({
                   <tbody>
                     {layout.files.map((src) => (
                       <tr key={src.id} className={selected.ids.includes(src.id) ? "sel" : undefined}>
-                        <td className="muted file-cell" title="Click to select; Ctrl or Shift to select several, then F2 to edit their names" onClick={(e) => pick(layout.files, src.id, e)}>
+                        <td
+                          className="muted file-cell"
+                          title="Click to select; Ctrl or Shift to select several. Then typing in one of their boxes types in all of them (F2 jumps to the name)"
+                          onClick={(e) => pick(layout.files, src.id, e)}
+                        >
                           {src.name}
                         </td>
                         <td>
                           <span className="name-cell">
                             <input
-                              className="input cell-input"
+                              className={mirroring === "name" && multi(src.id) ? "input cell-input mirroring" : "input cell-input"}
+                              data-name-for={src.id}
                               value={src.outName ?? ""}
                               placeholder={stem(src.name)}
                               aria-label={`Output name for ${src.name}`}
-                              onChange={(e) =>
-                                onNames([src.id], () =>
-                                  linked.has(layout.id) ? { outName: e.target.value, outTitle: e.target.value } : { outName: e.target.value },
-                                )
-                              }
+                              onFocus={() => enter(layout.files, src, "name")}
+                              onBlur={() => setMirroring(null)}
+                              onChange={(e) => type(layout.files, src, "name", e.target.value, linked.has(layout.id))}
                             />
                             <span className="muted">.{ext}</span>
                           </span>
                         </td>
                         <td>
                           <input
-                            className="input cell-input wide"
+                            className={mirroring === "title" && multi(src.id) ? "input cell-input wide mirroring" : "input cell-input wide"}
                             value={src.outTitle ?? ""}
                             placeholder={src.title || "No title"}
                             aria-label={`Title for ${src.name}`}
-                            onChange={(e) =>
-                              onNames([src.id], () =>
-                                linked.has(layout.id) ? { outTitle: e.target.value, outName: cleanName(e.target.value) } : { outTitle: e.target.value },
-                              )
-                            }
+                            onFocus={() => enter(layout.files, src, "title")}
+                            onBlur={() => setMirroring(null)}
+                            onChange={(e) => type(layout.files, src, "title", e.target.value, linked.has(layout.id))}
                           />
                         </td>
                       </tr>
@@ -271,7 +289,6 @@ export function TracksEditor({
           </section>
         ))}
       </div>
-      {batch && <BatchNames files={batch.files} linked={batch.linked} ext={ext} onApply={applyBatch} onClose={() => setBatch(null)} />}
     </div>
   );
 }

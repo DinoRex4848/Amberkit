@@ -6,7 +6,7 @@ import { PreviewStage, type CompareMode } from "../components/PreviewStage";
 import { PREVIEW, RecipePanel, type RecipeSel } from "../components/RecipePanel";
 import { ScriptEditor } from "../components/ScriptEditor";
 import { api, type ApiError } from "../lib/api";
-import { namesOf } from "../lib/names";
+import { namesOf, stem } from "../lib/names";
 import { SourcesPanel, type SourceSelection } from "../components/SourcesPanel";
 import { uiZoom } from "../lib/appearance";
 import { trackPointer } from "../lib/pointer";
@@ -101,7 +101,10 @@ export function WorkView({
   const leftOut = project.layouts
     .filter((l) => groupFiles.some((s) => s.layout === l.id))
     .reduce((n, l) => n + l.tracks.filter((t) => !t.keep).length, 0);
-  const renamed = groupFiles.filter((s) => s.outName?.trim() || s.outTitle?.trim()).length;
+  // Renamed: a name or title that differs from the source's (typing into several boxes fills them in first).
+  const renamed = groupFiles.filter(
+    (s) => (s.outName?.trim() && s.outName.trim() !== stem(s.name)) || (s.outTitle?.trim() && s.outTitle.trim() !== (s.title ?? "")),
+  ).length;
   const trackSummaries = {
     t1: leftOut ? `${leftOut} left out` : "All kept",
     t2: renamed ? `${renamed} renamed` : "Unchanged",

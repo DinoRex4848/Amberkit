@@ -1077,39 +1077,6 @@
   font-size: var(--fs-11);
 }
 
-/* Editing many episode names at once: file names beside one line per file. */
-.batch-names {
-  display: grid;
-  grid-template-columns: minmax(140px, 0.8fr) 1fr 1fr;
-  gap: 4px 8px;
-}
-.batch-names.linked {
-  grid-template-columns: minmax(140px, 0.8fr) 2fr;
-}
-.batch-head {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: var(--fs-11);
-  color: var(--muted);
-}
-.batch-col {
-  height: min(50vh, 420px);
-  margin: 0;
-  padding: 8px 10px;
-  overflow: auto;
-  resize: none;
-  white-space: pre;
-  font-family: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
-  font-size: var(--fs-12);
-  line-height: 1.7;
-}
-.batch-files {
-  color: var(--muted);
-  border: 1px solid var(--line);
-  border-radius: var(--r-input);
-  overflow: hidden;
-}
 /* Episode rows can be selected, for editing several names at once. */
 .episodes-table tr.sel td {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
@@ -1123,4 +1090,10 @@
 .btn.on {
   border-color: var(--accent-line);
   color: var(--accent);
+}
+
+/* Typing into several selected episodes at once: their boxes in that column show it. */
+.cell-input.mirroring {
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 1px var(--accent-line);
 }

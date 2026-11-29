@@ -16,3 +16,29 @@ export function namesOf(sources: Source[], layouts: TrackLayout[]): Names {
   return out;
 }
 
+
+/** A title made safe as a file name on Windows and Linux. */
+export const cleanName = (text: string) =>
+  text
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\.+$/, "");
+
+export const stem = (name: string) => name.replace(/\.[^.]+$/, "");
+
+/**
+ * Typing mirrored into several boxes: the edit that turned ``before`` into ``after``, made at the same place in
+ * ``other``. The place counts from the end when the edit was nearer the end (adding " (Remastered)" to names of
+ * different lengths), otherwise from the start.
+ */
+export function mirrorEdit(before: string, after: string, other: string): string {
+  let start = 0;
+  while (start < before.length && start < after.length && before[start] === after[start]) start++;
+  let tail = 0;
+  while (tail < before.length - start && tail < after.length - start && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+  const removed = before.length - start - tail;
+  const inserted = after.slice(start, after.length - tail);
+  const at = tail < start ? Math.max(0, other.length - tail - removed) : Math.min(start, other.length);
+  return other.slice(0, at) + inserted + other.slice(Math.min(other.length, at + removed));
+}
