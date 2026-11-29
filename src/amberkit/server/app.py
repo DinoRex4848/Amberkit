@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .. import __version__
-from ..core import encode, paths, themes, tools
+from ..core import encode, paths, profiles, recipes, themes, tools
 from ..core.models import ModelError
 from ..core.session import Session, SessionError
 from ..core.settings import SettingsError, SettingsStore
@@ -117,7 +117,8 @@ def create_app(
             "themes": theme_payload(),
             "schema": store.schema.to_dict(),
             "settings": {"values": store.values(), "problems": store.problems},
-            "project": session.project.to_dict(),
+            "project": session.project_dict(),
+            "profiles": session.profile_list(),
             "queue": session.queue.snapshot(),
             "log": session.queue.log_lines(),
             "models": session.list_models(),
@@ -180,13 +181,15 @@ def create_app(
         if shell is None:
             raise HTTPException(501, "File pickers need the Amberkit window. Browser mode cannot open them.")
         filters = {"videos": "Videos (*.mkv *.mp4 *.m4v *.mov *.avi *.webm *.ts *.m2ts);;All files (*)",
-                   "models": "Models (*.onnx *.pth *.pt *.safetensors *.ckpt);;All files (*)"}
+                   "models": "Models (*.onnx *.pth *.pt *.safetensors *.ckpt);;All files (*)",
+                   "toml": "Amberkit files (*.toml);;All files (*)"}
         return {"paths": shell.pick_files(title, start, filters.get(kind, "All files (*)"))}
 
     @app.post("/api/shell/reveal")
     def reveal(target: str = Body(..., embed=True)) -> dict:
         targets = {"themes": paths.user_themes_dir(), "settings": store.directory, "models": session.models_folder(),
-                   "engines": session.engine_cache()}
+                   "engines": session.engine_cache(), "recipes": recipes.store.user_dir,
+                   "profiles": profiles.store.user_dir}
         if target not in targets:
             raise HTTPException(400, f"Unknown folder {target!r}.")
         folder = targets[target]
@@ -225,6 +228,51 @@ def create_app(
     @app.post("/api/project/add")
     def add_files(files: list[str] = Body(..., embed=True)) -> dict:
         return {"project": plain(session.add_files, [Path(f) for f in files]), "log": session.queue.log_lines()}
+
+    @app.post("/api/project/save")
+    def save_project(groups: list[dict[str, Any]] = Body(..., embed=True),
+                     files: dict[str, Any] = Body(..., embed=True)) -> dict:
+        return session.save_project(groups, files)
+
+    # ---------------------------------------------------------------- recipes and encoder profiles
+
+    @app.get("/api/recipes")
+    def get_recipes() -> dict:
+        return {"recipes": session.recipe_list()}
+
+    @app.post("/api/recipes/load")
+    def load_recipe(id: str = Body(..., embed=True)) -> dict:
+        return {"recipe": plain(session.load_recipe, id)}
+
+    @app.post("/api/recipes/save")
+    def save_recipe(recipe: dict[str, Any] = Body(..., embed=True), name: str = Body(..., embed=True),
+                    overwrite: bool = Body(False, embed=True)) -> dict:
+        return plain(session.save_recipe, recipe, name, overwrite)
+
+    @app.post("/api/recipes/delete")
+    def delete_recipe(id: str = Body(..., embed=True)) -> dict:
+        return plain(session.delete_recipe, id)
+
+    @app.post("/api/recipes/import")
+    def import_recipe(path: str = Body(..., embed=True)) -> dict:
+        return plain(session.import_recipe, Path(path))
+
+    @app.get("/api/profiles")
+    def get_profiles() -> dict:
+        return {"profiles": session.profile_list()}
+
+    @app.post("/api/profiles/save")
+    def save_profile(encode: dict[str, Any] = Body(..., embed=True), name: str = Body(..., embed=True),
+                     description: str = Body("", embed=True), overwrite: bool = Body(False, embed=True)) -> dict:
+        return plain(session.save_profile, encode, name, description, overwrite)
+
+    @app.post("/api/profiles/delete")
+    def delete_profile(id: str = Body(..., embed=True)) -> dict:
+        return plain(session.delete_profile, id)
+
+    @app.post("/api/profiles/import")
+    def import_profile(path: str = Body(..., embed=True)) -> dict:
+        return plain(session.import_profile, Path(path))
 
     @app.get("/api/models")
     def get_models() -> dict:

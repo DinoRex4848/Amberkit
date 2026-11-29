@@ -1,0 +1,10 @@
+# An encoder profile shipped with Amberkit. Read-only: save a copy to change it.
+# Format: docs/how-it-works/recipes.md
+
+order = 2
+name = "HEVC · 10-bit"
+description = "Widely playable. x265."
+
+[encode]
+mode = "simple"
+simple = { encoder = "hevc", rate = "quality", quality = 20, preset = "slow", depth = 10 }

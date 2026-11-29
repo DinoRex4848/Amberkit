@@ -35,6 +35,8 @@ Right-click (or press the Menu key, or Shift+F10) for actions on what is under t
 
 ### The recipe
 
+The list at the top picks the recipe: the built-in ones and your own. The save button beside it saves the recipe (Ctrl+S); right-click it for **Save as a new recipe**, importing a recipe file, and opening your recipes folder. The list says **(changed)** while the recipe has changes that are not saved. See [Recipes, profiles and project files](../how-it-works/recipes.md).
+
 A recipe has four parts in a fixed order: video layers, encode, tracks & names, and output. Each part can be switched off with the switch beside its heading. Clicking a card, or a part's heading, opens its editor in the middle, and the heading of the open part turns amber. To get back to the preview, click the **Video layers** heading, or click the open card or heading again.
 
 - **Video layers** run in the order shown. To reorder, drag a layer by its top strip (the grip and name) up or down. The layer turns see-through and a line shows where it will land; Esc cancels. Alt+Up and Alt+Down will also move the selected layer.
@@ -57,7 +59,7 @@ A layout whose files are all unticked in Sources is hidden, and comes back in it
 
 ### Encoding
 
-Click the Encode card in the recipe to open its settings in the middle. A toggle at the top switches between two modes:
+Click the Encode card in the recipe to open its settings in the middle. At the top, **Load a profile** copies a saved encoder profile into the recipe, and **Save as profile** saves these settings for other recipes. A toggle switches between two modes:
 
 - **Simple**, laid out in two columns: on the left, choose a video encoder (AV1, HEVC, H.264, the NVIDIA hardware encoders, or lossless FFV1), then constant quality or an average bitrate and a speed preset (slowest on the left, fastest on the right); on the right, the bit depth, a tune where the encoder has them, and whether to keep HDR (not wired yet: the switch remembers its setting, but HDR is not carried until milestone 2). The FFmpeg arguments these choices produce are shown underneath, so you always know exactly what will run. **Edit in Advanced** copies them over as a starting point.
 - **Advanced**: type FFmpeg arguments yourself. **These are for the video stream only.** Audio, subtitles, fonts and chapters are handled in Tracks & names, so options such as `-c:a`, `-c:s`, `-map`, `-an` or `-metadata` are refused, and so are `-i`, `-y` and file names, because Amberkit supplies the input and output. A bare `-c` is refused too because it applies to every stream: write `-c:v`. Problems are listed above the box as you type, and a job cannot start until they are fixed. Only video encoding options are allowed: the codec (`-c:v`), each encoder's own quality and speed flags, encoder parameter strings (`-x265-params`, `-svtav1-params` and the like), `-vf` video filters, `-pix_fmt`, rate control (`-b:v`, `-maxrate`, `-bufsize`, `-crf`, `-cq`, `-qp`), GOP settings (`-g`, `-bf`, `-refs`), threads and tiles, and the video colour tags. Any other option is refused by name. Inside parameter strings and filters, anything that reads or writes a file (`stats=`, `pass=`, `movie=`, a path) is refused, and `-c:v copy` is refused because it is not an encode: switch Encode off instead. The first time you open Advanced, a short explanation of these rules appears; after **I understand** it stays away, and the **Rules** button at the top right shows it again. Settings > Advanced > *Explain the rules when opening Advanced encoding* turns the first-time explanation back on.
@@ -89,6 +91,9 @@ How a job runs is described in [the video pipeline](../how-it-works/video-pipeli
 ## Library
 
 Recipes, **VS Filters** (VapourSynth filters), encoder profiles and **Models** (the AI models used for upscaling; only needed if you upscale). The buttons at the top right switch between tiles and a list. Double-click an item to open it; right-click for more.
+
+- **Recipes**: double-click one to use it for the selected file's group. Right-click to duplicate it, open the recipes folder (to share a file) or delete one of your own. **Import** adds a recipe file someone shared.
+- **Encoder profiles**: double-click one to load it into the recipe's Encode part. Save one from the Encode editor's **Save as profile**.
 
 ## Settings
 

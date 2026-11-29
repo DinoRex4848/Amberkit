@@ -46,7 +46,6 @@ Frames go to FFmpeg as Y4M, which has one frame rate. A variable-frame-rate sour
 - **Jobs at once** (Settings > Queue & performance) is fixed at one job. Two GPU jobs at once rarely helps; an engine build next to an encode could.
 - **Pause** and **Run again** on queue items, and reordering the queue.
 - **MP4** output and **video only**: outputs are MKV with all tracks.
-- The project is not saved beside the videos yet (milestone 2, with recipes). Reopening the folder starts from the default recipe, and output names and titles typed in Tracks & names are lost.
 
 ### Weight conversion
 

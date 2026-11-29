@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { BookOpen, CircleAlert, CircleCheck, Info, SquarePen, TriangleAlert } from "lucide-react";
+import { BookOpen, CircleAlert, CircleCheck, Info, Save, SquarePen, TriangleAlert } from "lucide-react";
 import { api } from "../lib/api";
 import { useNotify } from "../lib/notify";
-import type { ArgProblem, EncodePart, EncodeSimple, Encoder } from "../lib/types";
+import type { ArgProblem, EncodePart, EncodeSimple, Encoder, Profile } from "../lib/types";
 import { Eyebrow, Segmented, Select, Slider, Switch } from "./controls";
 import { Dialog } from "./Dialog";
 
@@ -18,6 +18,9 @@ export function EncodeEditor({
   onChange,
   showRules,
   onRulesSeen,
+  profiles,
+  onProfile,
+  onSaveProfile,
 }: {
   encode: EncodePart;
   encoders: Encoder[];
@@ -26,6 +29,10 @@ export function EncodeEditor({
   /** Settings > Advanced: explain the rules the first time Advanced opens. */
   showRules: boolean;
   onRulesSeen: () => void;
+  /** Saved encoder profiles: loading one copies its settings into this part. */
+  profiles: Profile[];
+  onProfile: (id: string) => void;
+  onSaveProfile: () => void;
 }) {
   const { notWired } = useNotify();
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -108,6 +115,15 @@ export function EncodeEditor({
           <Eyebrow>ENCODE</Eyebrow>
           <h2>{encode.mode === "simple" ? `${encode.title} · ${encode.summary}` : "Advanced: FFmpeg video arguments"}</h2>
         </div>
+        <Select
+          label="Load an encoder profile"
+          value=""
+          options={[{ value: "", label: "Load a profile…" }, ...profiles.map((p) => ({ value: p.id, label: p.builtin ? p.name : `${p.name} · yours` }))]}
+          onChange={(id) => id && onProfile(id)}
+        />
+        <button className="btn small" onClick={onSaveProfile} title="Save these settings as an encoder profile, to use in other recipes">
+          <Save size={13} /> Save as profile
+        </button>
         {encode.mode === "advanced" && (
           <button className="btn small" onClick={() => setRulesOpen(true)} title="Which FFmpeg options are allowed here">
             <BookOpen size={13} /> Rules

@@ -896,3 +896,48 @@
 .episodes-box .name-cell {
   min-width: 260px;
 }
+
+/* A labelled box in a small dialog. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.field > span {
+  font-size: var(--fs-11);
+  color: var(--muted);
+}
+.field textarea {
+  resize: vertical;
+}
+
+/* The recipe's save button shows a dot while the recipe has unsaved changes. */
+.btn.icon-only.changed {
+  position: relative;
+}
+.btn.icon-only.changed::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* A layer's switch and list settings, lined up like its sliders. */
+.layer-toggle,
+.layer-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: var(--fs-11);
+  color: var(--muted);
+}
+.layer-choice .select {
+  min-width: 0;
+  flex: 1;
+  max-width: 60%;
+}

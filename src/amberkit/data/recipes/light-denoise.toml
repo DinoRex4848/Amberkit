@@ -1,0 +1,24 @@
+# A starter recipe shipped with Amberkit. Read-only: save a copy to change it.
+# Format: docs/how-it-works/recipes.md
+
+order = 3
+name = "Clean up: light denoise"
+description = "A gentle denoise pass and a high-quality encode, without upscaling."
+
+[video]
+enabled = true
+
+[[video.layers]]
+type = "filter"
+filter = "denoise-light"
+
+[encode]
+enabled = true
+mode = "simple"
+simple = { encoder = "hevc", rate = "quality", quality = 18, preset = "slow", depth = 10 }
+
+[tracks]
+enabled = false
+
+[output]
+container = "MKV"

@@ -1,0 +1,24 @@
+# A starter recipe shipped with Amberkit. Read-only: save a copy to change it.
+# Format: docs/how-it-works/recipes.md
+
+order = 1
+name = "Upscale 2× (pick a model)"
+description = "One model layer and an encode. Choose the model when you use it. Tracks are carried across unchanged."
+
+[video]
+enabled = true
+
+[[video.layers]]
+type = "model"
+model = ""
+
+[encode]
+enabled = true
+mode = "simple"
+simple = { encoder = "av1", rate = "quality", quality = 20, preset = "6", depth = 10 }
+
+[tracks]
+enabled = false
+
+[output]
+container = "MKV"

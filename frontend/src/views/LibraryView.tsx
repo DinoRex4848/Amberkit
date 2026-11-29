@@ -5,7 +5,7 @@ import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
 import { useNotify } from "../lib/notify";
 import { activeBuild, clock, sizeText } from "../lib/engines";
 import { useProgress } from "../lib/progress";
-import type { ModelsInfo, QueueItem } from "../lib/types";
+import type { ModelsInfo, Profile, QueueItem, RecipeEntry } from "../lib/types";
 
 type Tab = "recipes" | "filters" | "profiles" | "models";
 type View = "grid" | "list";
@@ -18,16 +18,6 @@ interface Entry {
   builtin: boolean;
 }
 
-const RECIPE_TEXT: Record<string, string> = {
-  "Upscale 2× (pick a model)": "One model layer and an encode. Choose the model when you use it.",
-  "Upscale and finish a season": "Upscale, encode, then keep the chosen tracks and name every episode.",
-  "Clean up: light denoise": "A gentle denoise pass and a high-quality encode.",
-  "Shrink: AV1": "Re-encode to AV1 to save space. Tracks are carried across unchanged.",
-  "Shrink: HEVC": "Re-encode to HEVC to save space. Tracks are carried across unchanged.",
-  "Remux: keep chosen languages": "No re-encode. Keeps only the audio and subtitle languages you pick.",
-  "Fix names and metadata": "Edits titles and track names in place. Takes seconds.",
-};
-
 const FILTERS: Entry[] = [
   { name: "Resize", tag: "SCALE", description: "Change the frame size with a choice of kernel.", builtin: true },
   { name: "Crop", tag: "SCALE", description: "Trim black borders or unwanted edges.", builtin: true },
@@ -39,19 +29,12 @@ const FILTERS: Entry[] = [
   { name: "Deinterlace", tag: "FIX", description: "Turns interlaced video into whole frames.", builtin: true },
 ];
 
-const PROFILES: Entry[] = [
-  { name: "AV1 · 10-bit", tag: "SVT-AV1", description: "Small files, slow to encode. Keeps HDR10.", builtin: true },
-  { name: "HEVC · 10-bit", tag: "X265", description: "Widely playable, keeps HDR10.", builtin: true },
-  { name: "H.264 · 8-bit", tag: "X264", description: "Plays everywhere. No HDR.", builtin: true },
-  { name: "FFV1 · lossless", tag: "FFV1", description: "Lossless, very large. For intermediates and archives.", builtin: true },
-];
-
 const KIND: Record<Tab, { one: string; icon: ReactNode; milestone: string; banner: string }> = {
   recipes: {
     one: "recipe",
     icon: <ScrollText size={22} />,
     milestone: "milestone 2",
-    banner: "Starter recipes, as they will ship. Saving, loading and editing recipes arrives in milestone 2.",
+    banner: "Built-in recipes and your own. Double-click one to use it for the selected file's group. Save a recipe from the save button beside the recipe list.",
   },
   filters: {
     one: "VS filter",
@@ -64,7 +47,7 @@ const KIND: Record<Tab, { one: string; icon: ReactNode; milestone: string; banne
     one: "encoder profile",
     icon: <Clapperboard size={22} />,
     milestone: "milestone 2",
-    banner: "Encoder profiles arrive in milestone 2.",
+    banner: "Saved encode settings. Double-click one to load it into the recipe's Encode part. Save one from the Encode editor.",
   },
   models: {
     one: "model",
@@ -82,6 +65,14 @@ let lastView: View = "grid";
 /** Library section: recipes, VS filters and encoder profiles. */
 export function LibraryView({
   recipes,
+  profiles,
+  onUseRecipe,
+  onDeleteRecipe,
+  onDuplicateRecipe,
+  onUseProfile,
+  onDeleteProfile,
+  onImport,
+  onOpenFolder,
   models,
   onAddModel,
   onOpenModels,
@@ -90,7 +81,15 @@ export function LibraryView({
   queue,
   sizes,
 }: {
-  recipes: string[];
+  recipes: RecipeEntry[];
+  profiles: Profile[];
+  onUseRecipe: (id: string) => void;
+  onDeleteRecipe: (entry: RecipeEntry) => void;
+  onDuplicateRecipe: (entry: RecipeEntry) => void;
+  onUseProfile: (id: string) => void;
+  onDeleteProfile: (entry: Profile) => void;
+  onImport: (kind: "recipe" | "profile") => void;
+  onOpenFolder: (target: "recipes" | "profiles") => void;
   models: ModelsInfo;
   onAddModel: () => void;
   onOpenModels: () => void;
@@ -100,7 +99,8 @@ export function LibraryView({
   /** Picture sizes of the open project's files, as "1920×1080". */
   sizes: string[];
 }) {
-  const { notWired } = useNotify();
+  const notify = useNotify();
+  const { notWired } = notify;
   const { openMenu } = useMenu();
   const [tab, setTabState] = useState<Tab>(lastTab);
   const [view, setViewState] = useState<View>(lastView);
@@ -108,9 +108,9 @@ export function LibraryView({
   const setView = (v: View) => setViewState((lastView = v));
 
   const entries: Record<Tab, Entry[]> = {
-    recipes: recipes.map((r) => ({ name: r, tag: "STARTER", description: RECIPE_TEXT[r] ?? "", builtin: true })),
+    recipes: recipes.map((r) => ({ id: r.id, name: r.name, tag: r.builtin ? "BUILT IN" : "YOURS", description: r.description, builtin: r.builtin })),
     filters: FILTERS,
-    profiles: PROFILES,
+    profiles: profiles.map((p) => ({ id: p.id, name: p.name, tag: p.builtin ? "BUILT IN" : "YOURS", description: p.description, builtin: p.builtin })),
     models: models.models.map((m) => {
       const built = m.engines?.length ? `Engines: ${m.engines.map((e) => sizeText(e.width, e.height)).join(", ")}` : "No engine yet";
       const busy = activeBuild(queue, m.id);
@@ -126,7 +126,14 @@ export function LibraryView({
   const kind = KIND[tab];
   const items = entries[tab];
 
-  const open = (e: Entry) => notWired(`Open the ${e.name} ${kind.one}`, kind.milestone);
+  const open = (e: Entry) =>
+    tab === "recipes" && e.id
+      ? onUseRecipe(e.id)
+      : tab === "profiles" && e.id
+        ? onUseProfile(e.id)
+        : notWired(`Open the ${e.name} ${kind.one}`, kind.milestone);
+  const recipeOf = (e: Entry) => recipes.find((r) => r.id === e.id);
+  const profileOf = (e: Entry) => profiles.find((p) => p.id === e.id);
   const menu = (e: Entry): MenuItem[] => [
     { heading: e.name },
     ...(tab === "models"
@@ -144,16 +151,32 @@ export function LibraryView({
           { separator: true } as MenuItem,
         ]
       : []),
-    { label: tab === "filters" ? "Edit script…" : "Open…", icon: <Pencil size={14} />, keys: "Double-click", onSelect: () => open(e) },
-    { label: "Duplicate", icon: <Copy size={14} />, onSelect: () => notWired(`Duplicate a ${kind.one}`, kind.milestone) },
-    { label: "Export…", icon: <Upload size={14} />, onSelect: () => notWired(`Export a ${kind.one}`, kind.milestone) },
+    {
+      label: tab === "filters" ? "Edit script…" : tab === "recipes" ? "Use for this group" : tab === "profiles" ? "Load into Encode" : "Open…",
+      icon: <Pencil size={14} />,
+      keys: "Double-click",
+      onSelect: () => open(e),
+    },
+    ...(tab === "recipes"
+      ? [{ label: "Duplicate", icon: <Copy size={14} />, onSelect: () => recipeOf(e) && onDuplicateRecipe(recipeOf(e)!) }]
+      : tab === "models"
+        ? []
+        : [{ label: "Duplicate", icon: <Copy size={14} />, onSelect: () => notWired(`Duplicate a ${kind.one}`, kind.milestone) }]),
+    ...(tab === "recipes" || tab === "profiles"
+      ? [{ label: `Open ${tab === "recipes" ? "recipes" : "profiles"} folder (to share a file)`, icon: <Upload size={14} />, onSelect: () => onOpenFolder(tab) }]
+      : [{ label: "Export…", icon: <Upload size={14} />, onSelect: () => notWired(`Export a ${kind.one}`, kind.milestone) }]),
     { separator: true },
     {
       label: e.builtin ? "Delete (built-ins are read-only)" : "Delete",
       icon: <Trash2 size={14} />,
       danger: true,
       disabled: e.builtin,
-      onSelect: () => notWired(`Delete a ${kind.one}`, kind.milestone),
+      onSelect: () =>
+        tab === "recipes" && recipeOf(e)
+          ? onDeleteRecipe(recipeOf(e)!)
+          : tab === "profiles" && profileOf(e)
+            ? onDeleteProfile(profileOf(e)!)
+            : notWired(`Delete a ${kind.one}`, kind.milestone),
     },
   ];
 
@@ -195,7 +218,9 @@ export function LibraryView({
             <button
               className="btn small"
               title={tab === "models" ? "Add an .onnx model, or .pth / .safetensors weights to convert" : undefined}
-              onClick={() => (tab === "models" ? void onAddModel() : notWired(`Import a ${kind.one}`, kind.milestone))}
+              onClick={() =>
+                tab === "models" ? void onAddModel() : tab === "recipes" ? onImport("recipe") : tab === "profiles" ? onImport("profile") : notWired(`Import a ${kind.one}`, kind.milestone)
+              }
             >
               <Download size={13} /> Import
             </button>
@@ -211,7 +236,16 @@ export function LibraryView({
 
           {tab === "models" && <ModelActivity queue={queue} />}
           <div className={view === "grid" ? "lib-grid" : "lib-rows"}>
-            <button className="lib-item lib-new" onClick={() => (tab === "models" ? onAddModel() : notWired(`New ${kind.one}`, kind.milestone))}>
+            <button
+              className="lib-item lib-new"
+              onClick={() =>
+                tab === "models"
+                  ? onAddModel()
+                  : tab === "recipes" || tab === "profiles"
+                    ? notify.push("info", tab === "recipes" ? "Making a recipe" : "Making an encoder profile", tab === "recipes" ? "Set up the recipe in Work, then press the save button beside the recipe list (Ctrl+S)." : "Set up the Encode part in Work, then press Save as profile in the Encode editor.")
+                    : notWired(`New ${kind.one}`, kind.milestone)
+              }
+            >
               <span className="lib-icon">
                 <Plus size={22} />
               </span>
@@ -219,7 +253,7 @@ export function LibraryView({
             </button>
             {items.map((e) => (
               <div
-                key={e.name}
+                key={e.id ?? e.name}
                 className="lib-item"
                 tabIndex={0}
                 title={view === "grid" ? e.description : undefined}

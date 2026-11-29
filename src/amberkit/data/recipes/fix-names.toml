@@ -1,0 +1,18 @@
+# A starter recipe shipped with Amberkit. Read-only: save a copy to change it.
+# Format: docs/how-it-works/recipes.md
+
+order = 7
+name = "Fix names and metadata"
+description = "No re-encode: set output names and titles in Tracks & names. Editing files in place, in seconds, arrives with milestone 4; until then the file is remuxed."
+
+[video]
+enabled = false
+
+[encode]
+enabled = false
+
+[tracks]
+enabled = true
+
+[output]
+container = "MKV"

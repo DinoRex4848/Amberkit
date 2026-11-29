@@ -1,0 +1,20 @@
+# A starter recipe shipped with Amberkit. Read-only: save a copy to change it.
+# Format: docs/how-it-works/recipes.md
+
+order = 5
+name = "Shrink: HEVC"
+description = "Re-encode to HEVC to save space, widely playable. No filters; tracks are carried across unchanged."
+
+[video]
+enabled = false
+
+[encode]
+enabled = true
+mode = "simple"
+simple = { encoder = "hevc", rate = "quality", quality = 22, preset = "slow", depth = 10 }
+
+[tracks]
+enabled = false
+
+[output]
+container = "MKV"

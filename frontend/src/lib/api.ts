@@ -1,6 +1,6 @@
 import type {
-  ArgProblem, Bootstrap, EncodeSimple, JobDetails, LogLine, ModelsInfo, Project, QueueItem, Recipe, RuntimeStatus,
-  StartCheck, Theme, Values,
+  ArgProblem, Bootstrap, EncodePart, EncodeSimple, JobDetails, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe,
+  RecipeEntry, RuntimeStatus, StartCheck, Theme, Values,
 } from "./types";
 
 const TOKEN_KEY = "amberkit-token";
@@ -71,9 +71,9 @@ export const api = {
   resetSettings: (category: string) => call<{ values: Values }>("POST", "/api/settings/reset", { category }),
   pickFolder: (title: string, start = "") =>
     call<{ path: string | null }>("POST", "/api/shell/pick-folder", { title, start }),
-  reveal: (target: "themes" | "settings" | "models" | "engines") =>
+  reveal: (target: "themes" | "settings" | "models" | "engines" | "recipes" | "profiles" | "filters") =>
     call<{ opened: boolean; path: string }>("POST", "/api/shell/reveal", { target }),
-  pickFiles: (title: string, kind: "videos" | "models", start = "") =>
+  pickFiles: (title: string, kind: "videos" | "models" | "toml", start = "") =>
     call<{ paths: string[] }>("POST", "/api/shell/pick-files", { title, kind, start }),
   quit: () => call<{ closing: boolean }>("POST", "/api/shell/quit", {}),
   showFile: (path: string) => call<{ opened: boolean; path: string }>("POST", "/api/shell/show-file", { path }),
@@ -89,6 +89,19 @@ export const api = {
     call<StartCheck>("POST", "/api/queue/check", { sources, recipe, names }),
   start: (sources: string[], recipe: Recipe, existing: string, names: Record<string, { name?: string; title?: string; drop?: string[] }> = {}) =>
     call<{ queued: number; skipped: string[]; queue: QueueItem[] }>("POST", "/api/queue/start", { sources, recipe, existing, names }),
+  saveProject: (groups: { id: string; recipe: Recipe }[], files: Record<string, unknown>) =>
+    call<{ saved: string; message: string }>("POST", "/api/project/save", { groups, files }),
+  recipes: () => call<{ recipes: RecipeEntry[] }>("GET", "/api/recipes"),
+  loadRecipe: (id: string) => call<{ recipe: Recipe }>("POST", "/api/recipes/load", { id }),
+  saveRecipe: (recipe: Recipe, name: string, overwrite = false) =>
+    call<{ recipe: Recipe; recipes: RecipeEntry[] }>("POST", "/api/recipes/save", { recipe, name, overwrite }),
+  deleteRecipe: (id: string) => call<{ recipes: RecipeEntry[] }>("POST", "/api/recipes/delete", { id }),
+  importRecipe: (path: string) => call<{ imported: string; recipes: RecipeEntry[] }>("POST", "/api/recipes/import", { path }),
+  profiles: () => call<{ profiles: Profile[] }>("GET", "/api/profiles"),
+  saveProfile: (encode: EncodePart, name: string, description = "", overwrite = false) =>
+    call<{ profiles: Profile[] }>("POST", "/api/profiles/save", { encode, name, description, overwrite }),
+  deleteProfile: (id: string) => call<{ profiles: Profile[] }>("POST", "/api/profiles/delete", { id }),
+  importProfile: (path: string) => call<{ imported: string; profiles: Profile[] }>("POST", "/api/profiles/import", { path }),
   cancelJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/cancel", { job }),
   removeJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/remove", { job }),
   clearFinished: () => call<{ queue: QueueItem[] }>("POST", "/api/queue/clear", {}),

@@ -1,12 +1,13 @@
 import { memo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, CircleAlert, Copy, FileCode, GripVertical, Plus, Power, Save, Settings2, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CircleAlert, Copy, Download, FileCode, FolderOpen, GripVertical, Plus, Power, Save, SaveAll, Settings2, Trash2 } from "lucide-react";
+import { isChanged, savedOf } from "../lib/recipes";
 import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
 import { useNotify } from "../lib/notify";
 import { uiZoom } from "../lib/appearance";
 import { trackPointer } from "../lib/pointer";
 import { activeBuild, hasEngine, sizeText } from "../lib/engines";
 import { useProgress } from "../lib/progress";
-import type { Group, Layer, Model, ModelsInfo, QueueItem, Recipe, RuntimeStatus } from "../lib/types";
+import type { Group, Layer, LayerSetting, Model, ModelsInfo, QueueItem, Recipe, RecipeEntry, RuntimeStatus } from "../lib/types";
 import { Dot, Eyebrow, Select, Slider, Switch, Tag } from "./controls";
 
 /** The preview, with no layer picked. Video layers and the encoder share the preview. */
@@ -126,6 +127,10 @@ export const RecipePanel = memo(function RecipePanel({
   groupCount,
   fileCount,
   recipes,
+  onLoadRecipe,
+  onSaveRecipe,
+  onImportRecipe,
+  onOpenRecipes,
   selection,
   onSelect,
   onChange,
@@ -140,7 +145,12 @@ export const RecipePanel = memo(function RecipePanel({
   group: Group;
   groupCount: number;
   fileCount: number;
-  recipes: string[];
+  recipes: RecipeEntry[];
+  onLoadRecipe: (id: string) => void;
+  /** Save over the user's own recipe, or ask for a name (built-in, never saved, or "save as"). */
+  onSaveRecipe: (saveAs: boolean) => void;
+  onImportRecipe: () => void;
+  onOpenRecipes: () => void;
   selection: RecipeSel;
   onSelect: (s: RecipeSel) => void;
   /** Changes are functions of the latest recipe, so two quick edits never undo each other. */
@@ -278,8 +288,23 @@ export const RecipePanel = memo(function RecipePanel({
 
   const activeLayers = recipe.video.enabled && layers.some((l) => l.enabled);
   const copyBlocked = !recipe.encode.enabled && activeLayers;
-  const recipeOptions = recipes.map((r) => ({ value: r, label: r }));
-  if (!recipes.includes(recipe.name)) recipeOptions.unshift({ value: recipe.name, label: recipe.name });
+  const saved = savedOf(recipe, recipes);
+  const changed = isChanged(recipe, recipes);
+  // The recipe in use heads the list; when it has changes, the list says so.
+  const current = saved && !changed ? saved.id : "__current__";
+  const recipeOptions = [
+    ...(current === "__current__" ? [{ value: "__current__", label: `${recipe.name}${saved ? " (changed)" : " (not saved)"}` }] : []),
+    ...recipes.map((r) => ({ value: r.id, label: r.builtin ? r.name : `${r.name} · yours` })),
+  ];
+  const saveMenu = (e: React.MouseEvent | React.KeyboardEvent): void =>
+    openMenu(e, [
+      { heading: "Recipe" },
+      { label: saved && !saved.builtin ? `Save “${saved.name}”` : "Save…", icon: <Save size={14} />, keys: "Ctrl+S", onSelect: () => onSaveRecipe(false) },
+      { label: "Save as a new recipe…", icon: <SaveAll size={14} />, onSelect: () => onSaveRecipe(true) },
+      { separator: true },
+      { label: "Import a recipe file…", icon: <Download size={14} />, onSelect: onImportRecipe },
+      { label: "Open recipes folder", icon: <FolderOpen size={14} />, onSelect: onOpenRecipes },
+    ]);
 
   return (
     <aside className="pane right" aria-label="Recipe">
@@ -297,11 +322,18 @@ export const RecipePanel = memo(function RecipePanel({
           <Select
             wide
             label="Recipe"
-            value={recipe.name}
+            value={current}
             options={recipeOptions}
-            onChange={(v) => v !== recipe.name && notWired(`Load the "${v}" recipe`, "milestone 2")}
+            onChange={(v) => v !== current && v !== "__current__" && onLoadRecipe(v)}
           />
-          <button className="btn icon-only" title="Save recipe (Ctrl+S)" aria-label="Save recipe" onClick={() => notWired("Save recipe", "milestone 2")}>
+          <button
+            className={changed ? "btn icon-only changed" : "btn icon-only"}
+            title={`${changed ? "Save the changes" : "Save recipe"} (Ctrl+S). Right-click for more`}
+            aria-label="Save recipe"
+            onClick={() => onSaveRecipe(false)}
+            onContextMenu={saveMenu}
+            onKeyDown={(e) => isMenuKey(e) && saveMenu(e)}
+          >
             <Save size={14} />
           </button>
         </div>
@@ -361,13 +393,9 @@ export const RecipePanel = memo(function RecipePanel({
                 }
               >
                 {layer.settings.map((s) => (
-                  <Slider
+                  <LayerControl
                     key={s.id}
-                    label={s.label}
-                    min={s.min}
-                    max={s.max}
-                    step={s.step}
-                    value={s.value}
+                    setting={s}
                     onChange={(v) =>
                       setLayer(layer.id, { settings: layer.settings.map((x) => (x.id === s.id ? { ...x, value: v } : x)) })
                     }
@@ -507,6 +535,25 @@ export const RecipePanel = memo(function RecipePanel({
     </aside>
   );
 });
+
+/** One setting of a layer: a slider, a switch or a list, as its filter declares. */
+function LayerControl({ setting: s, onChange }: { setting: LayerSetting; onChange: (v: number | boolean | string) => void }) {
+  if (s.kind === "toggle")
+    return (
+      <div className="layer-toggle" title={s.help}>
+        <span>{s.label}</span>
+        <Switch on={Boolean(s.value)} onChange={onChange} label={s.label} />
+      </div>
+    );
+  if (s.kind === "choice")
+    return (
+      <div className="layer-choice" title={s.help}>
+        <span>{s.label}</span>
+        <Select label={s.label} value={String(s.value)} options={s.options ?? []} onChange={onChange} />
+      </div>
+    );
+  return <Slider label={s.label} min={s.min} max={s.max} step={s.step} value={Number(s.value)} onChange={onChange} />;
+}
 
 /** Whether the chosen model's engine exists for the selected file's size, is being built, or will be. */
 function EngineStatus({ model, size, queue, onBuild }: { model: Model; size: [number, number]; queue: QueueItem[]; onBuild: () => void }) {

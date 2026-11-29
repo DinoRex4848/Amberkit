@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 from typing import Any, Callable
 
-from . import convert, engines, models, paths, pipeline, project, tools
+from . import convert, engines, library, models, paths, pipeline, profiles, project, recipes, tools
 from .models import Model
 from .queue import Context, Queue, cleanup_jobs_dir
 from .settings import SettingsStore
@@ -19,6 +19,12 @@ STATE_FILE = "state.json"
 
 class SessionError(ValueError):
     pass
+
+
+def _with_source(recipe: dict) -> dict:
+    """A complete recipe, keeping the note of which saved recipe it was loaded from."""
+    source = recipe.get("source")
+    return {**recipes.normalize(recipe), **({"source": source} if isinstance(source, dict) else {})}
 
 
 def _given(names: dict, source_id: str) -> dict:
@@ -39,7 +45,7 @@ class Session:
         self._gpu: tuple[str, str] | None = None
         self._hashes: dict[tuple[str, float], str] = {}
         self._last_id = 0
-        self.project = project.Project(name="", folder=None, recipe=self.new_recipe())
+        self.project = project.Project(name="", folder=None, groups=[project.first_group(self.new_recipe())])
         self.queue = Queue(self.context, emit)
         cleanup_jobs_dir(self.jobs_dir())
 
@@ -186,14 +192,70 @@ class Session:
         self.queue.changed()
         return {"queued": True, "message": ""}
 
-    def new_recipe(self) -> dict[str, Any]:
-        values = self.settings()
+    def _first_model(self) -> str:
         try:
             found = models.list_models(self.models_folder())[0]
-        except Exception:  # no onnx package yet: start without a model
+        except Exception:  # no models folder yet: start without a model
             found = []
-        return project.new_recipe(model=found[0].id if found else "",
-                                  encoder_profile=str(values.get("defaults.encoder_profile", "av1-10bit")))
+        return found[0].id if found else ""
+
+    def new_recipe(self) -> dict[str, Any]:
+        """The recipe a new project starts with: Settings > Defaults > Recipe for new projects."""
+        recipe_id = str(self.settings().get("defaults.new_project_recipe") or project.DEFAULT_RECIPE)
+        return project.new_recipe(model=self._first_model(), recipe_id=recipe_id)
+
+    # ------------------------------------------------------------ recipes and encoder profiles
+
+    def recipe_list(self) -> list[dict[str, Any]]:
+        """Every recipe with its contents, so the window can tell when the one in use has been changed."""
+        items, _ = recipes.list_recipes()
+        out = []
+        for item in items:
+            try:
+                out.append({**item.to_dict(), "recipe": recipes.normalize(item.data, name=item.name)})
+            except Exception:  # a file with values Amberkit cannot use: list it without contents
+                out.append(item.to_dict())
+        return out
+
+    def load_recipe(self, recipe_id: str) -> dict[str, Any]:
+        recipe = recipes.load(recipe_id)
+        first = self._first_model()
+        for layer in recipe["video"]["layers"]:
+            if layer["type"] == "model" and not layer.get("model"):
+                layer["model"] = first
+        return recipe
+
+    def save_recipe(self, recipe: dict[str, Any], name: str, overwrite: bool = False) -> dict[str, Any]:
+        item = recipes.save(recipe, name, overwrite=overwrite)
+        saved = recipes.load(item.id)
+        return {"recipe": saved, "recipes": self.recipe_list()}
+
+    def delete_recipe(self, recipe_id: str) -> dict[str, Any]:
+        recipes.delete(recipe_id)
+        return {"recipes": self.recipe_list()}
+
+    def import_recipe(self, path: Path) -> dict[str, Any]:
+        item = recipes.import_file(path)
+        return {"imported": item.name, "recipes": self.recipe_list()}
+
+    def profile_list(self) -> list[dict[str, Any]]:
+        return profiles.list_profiles()
+
+    def save_profile(self, part: dict[str, Any], name: str, description: str = "",
+                     overwrite: bool = False) -> dict[str, Any]:
+        profiles.save(part, name, description, overwrite=overwrite)
+        return {"profiles": self.profile_list()}
+
+    def delete_profile(self, profile_id: str) -> dict[str, Any]:
+        profiles.store.delete(profile_id)
+        return {"profiles": self.profile_list()}
+
+    def import_profile(self, path: Path) -> dict[str, Any]:
+        item = profiles.import_file(path)
+        return {"imported": item.name, "profiles": self.profile_list()}
+
+    def project_dict(self) -> dict[str, Any]:
+        return self.project.to_dict(self.recipe_list())
 
     # ------------------------------------------------------------ project
 
@@ -214,11 +276,49 @@ class Session:
         self._last_id = max((int(s.id[1:]) for s in self.project.sources), default=start - 1)
         self._save_state(last_folder=str(folder))
         n = len(self.project.sources)
-        self.queue.log(f"Opened {folder.name}: {n} video{'s' if n != 1 else ''}.")
+        saved = self._project_file()
+        state = project.read_state(saved) if saved else None
+        if state:
+            project.apply_state(self.project, state, recipes.normalize)
+        self.queue.log(f"Opened {folder.name}: {n} video{'s' if n != 1 else ''}"
+                       f"{', with its saved recipe and choices' if state else ''}.")
         for s in self.project.sources:
             if s.problem:
                 self.queue.log(s.problem, "warn")
-        return self.project.to_dict()
+        return self.project_dict()
+
+    def _project_file(self) -> Path | None:
+        if self.project.folder is None:
+            return None
+        return project.project_file(self.project.folder, str(self.settings().get("storage.project_files") or "beside"))
+
+    def save_project(self, groups: list[dict], files: dict[str, dict]) -> dict[str, Any]:
+        """Take the window's choices (groups with their recipes; per file: group, tick, names, unticked tracks)
+        and keep them in the project file. Returns where it went, or why it could not be saved."""
+        if groups:
+            self.project.groups = [{"id": str(g.get("id") or "A"), "kind": "video",
+                                    "recipe": _with_source(g.get("recipe") or {})}
+                                   for g in groups if isinstance(g, dict)]
+        by_id = {s.id: s for s in self.project.sources}
+        for source_id, choice in (files or {}).items():
+            src = by_id.get(source_id)
+            if src is None or not isinstance(choice, dict):
+                continue
+            src.group = str(choice.get("group") or self.project.groups[0]["id"])
+            src.ticked = bool(choice.get("ticked", True))
+            src.out_name = str(choice.get("name") or "")
+            src.out_title = choice.get("title") if isinstance(choice.get("title"), str) else None
+            src.drop = [str(d) for d in choice.get("drop", []) if isinstance(d, str)]
+        target = self._project_file()
+        if target is None:
+            return {"saved": "", "message": "" if self.project.folder is None else "Project files are off."}
+        try:
+            project.write_state(target, project.state_of(self.project, recipes.compact))
+        except OSError as exc:
+            return {"saved": "", "message": f"The project could not be saved in {target.parent} ({exc.strerror}). "
+                                            "Settings > Storage > Project files can keep it in Amberkit's data "
+                                            "folder instead."}
+        return {"saved": str(target), "message": ""}
 
     def add_files(self, files: list[Path]) -> dict[str, Any]:
         before = len(self.project.sources)
@@ -228,7 +328,7 @@ class Session:
         self._last_id = max([self._last_id, *(int(s.id[1:]) for s in self.project.sources)])
         added = len(self.project.sources) - before
         self.queue.log(f"Added {added} file{'s' if added != 1 else ''}.")
-        return self.project.to_dict()
+        return self.project_dict()
 
     # ------------------------------------------------------------ jobs
 

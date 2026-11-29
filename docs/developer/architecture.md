@@ -41,7 +41,7 @@ So far:
 | `settings.py` | Loads the settings schema, reads and writes the user's `settings.toml`, validates every value. A change is kept only if the file was written. |
 | `tools.py` | Finds FFmpeg and ffprobe as full paths (rule 10), runs subprocesses with UTF-8 and no console window, ends a process and its children on cancel. |
 | `probe.py` | Reads a media file with ffprobe: size, frame rate, frames, colour tags, HDR, tracks, attachments, chapters. |
-| `project.py` | Opens a folder or adds files, probes them in parallel, groups files with matching tracks into layouts, and gives the interface its project data. The starting recipe lives here. |
+| `project.py` | Opens a folder or adds files, probes them in parallel, groups files with matching tracks into layouts, and gives the interface its project data. Reads and writes the project file (`amberkit-project.json`). |
 | `models.py` | Lists `.onnx` models in the models folder and reads their scale, precision and fp32 islands; adds a model by copying it in. |
 | `engines.py` | Builds TensorRT engines from ONNX (fixing the size, converting to FP16 with fp32 islands), checks them on a test picture, and keeps them in a cache named by model checksum, size, precision, GPU and TensorRT version. |
 | `convert.py` | Converts `.pth` / `.safetensors` weights to an ONNX model package: rebuilds the network with an adapter (`src/amberkit/adapters`) or spandrel, exports it, checks it against PyTorch with ONNX Runtime. |
@@ -50,6 +50,9 @@ So far:
 | `pipeline.py` | Plans a job without running anything: the route, the VapourSynth script, the FFmpeg command, engines needed, and problems to warn about. Pure data, so it is tested without a GPU. |
 | `worker.py` | `python -m amberkit.core.worker job.json`: runs one engine build or job in its own process and reports progress as JSON lines. |
 | `queue.py` | The queue: one job at a time, engine builds ahead of the jobs that need them, re-planning each job just before it runs, verifying outputs and renaming them into place, cancelling. |
+| `library.py` | A folder pair of TOML data files, the built-in ones and the user's: listing, reading, saving and deleting. Recipes, encoder profiles and VS filters use it. |
+| `recipes.py` | Recipe files: the starter recipes and the user's own; filling in a recipe read from a file (`normalize`) and keeping only the choices when saving (`compact`). |
+| `profiles.py` | Encoder profiles: saved Encode parts. |
 | `session.py` | One running Amberkit: the open project, models, engines, runtime status and queue, read from Settings. The server is a thin layer over it (rule 1). |
 | `encode.py` | The Encode part: turns Simple-mode choices into FFmpeg video arguments, and checks Advanced-mode arguments against an allowlist of video options, refusing anything that touches other streams, inputs, outputs or other files. The option list is in `ALLOWED_OPTIONS`; see [follow-ups](follow-ups.md). |
 
@@ -95,6 +98,9 @@ A FastAPI app (`app.py`), run by Uvicorn in a background thread (`runner.py`).
 | `POST /api/queue/check` | What starting jobs involves: problems, warnings, existing outputs, engines to build |
 | `POST /api/queue/start` | Queue jobs: `{"sources": […], "recipe": {…}, "existing": "skip"}` |
 | `POST /api/queue/cancel`, `/remove`, `/clear` | Change the queue |
+| `POST /api/project/save` | Keep the window's choices (groups, recipes, ticks, names, unticked tracks) in the project file |
+| `GET /api/recipes`, `POST /api/recipes/load`, `/save`, `/delete`, `/import` | Recipes |
+| `GET /api/profiles`, `POST /api/profiles/save`, `/delete`, `/import` | Encoder profiles |
 | `GET /api/queue/{job}` | A job's script, commands, output and log (rule 2) |
 | `POST /api/shell/pick-files`, `/show-file` | Native file picker; open the folder of a finished output (window only) |
 | `WS /ws` | Events from the core: `queue` (the whole queue when it changes), `progress` (a running job's percent, speed and time left), `log` (a new log line). |

@@ -1,0 +1,10 @@
+# An encoder profile shipped with Amberkit. Read-only: save a copy to change it.
+# Format: docs/how-it-works/recipes.md
+
+order = 4
+name = "FFV1 · lossless"
+description = "Lossless and very large. For intermediates and archives."
+
+[encode]
+mode = "simple"
+simple = { encoder = "ffv1", rate = "quality", quality = 0, preset = "", depth = 10 }

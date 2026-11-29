@@ -14,7 +14,7 @@ export interface Option {
 }
 
 export type SettingKind =
-  | "choice" | "theme" | "toggle" | "number" | "text" | "folder" | "secret" | "shortcuts" | "prompts";
+  | "choice" | "theme" | "toggle" | "number" | "text" | "folder" | "secret" | "shortcuts" | "prompts" | "recipe";
 
 export interface Setting {
   id: string;
@@ -67,10 +67,14 @@ export type Kind = "video" | "encode" | "tracks";
 export interface LayerSetting {
   id: string;
   label: string;
+  /** "number" (a slider, the default), "toggle", or "choice" (one of `options`). */
+  kind?: "number" | "toggle" | "choice";
   min: number;
   max: number;
   step: number;
-  value: number;
+  value: number | boolean | string;
+  options?: Option[];
+  help?: string;
 }
 
 export interface Layer {
@@ -149,6 +153,9 @@ export interface ArgProblem {
 
 export interface Recipe {
   name: string;
+  description?: string;
+  /** The saved recipe this one was loaded from, if any. */
+  source?: { id: string; builtin: boolean };
   video: { enabled: boolean; layers: Layer[] };
   encode: EncodePart;
   tracks: { enabled: boolean; items: { id: string; title: string; summary: string; enabled: boolean }[] };
@@ -267,7 +274,7 @@ export interface Project {
   path?: string;
   groups: Group[];
   sources: Source[];
-  recipes: string[];
+  recipes: RecipeEntry[];
   layouts: TrackLayout[];
   queue: QueueItem[];
   log: LogLine[];
@@ -295,6 +302,26 @@ export interface Bootstrap {
   log: LogLine[];
   models: ModelsInfo;
   encoders: Encoder[];
+  profiles: Profile[];
   shell: { native: boolean };
   paths: { themes: string; settings: string };
+}
+
+/** A saved recipe: built in, or the user's own. */
+export interface RecipeEntry {
+  id: string;
+  name: string;
+  description: string;
+  builtin: boolean;
+  /** Its contents, to tell when the recipe in use has been changed since it was loaded. */
+  recipe?: Recipe;
+}
+
+/** A saved Encode part. */
+export interface Profile {
+  id: string;
+  name: string;
+  description: string;
+  builtin: boolean;
+  encode: EncodePart;
 }

@@ -8,7 +8,7 @@ import { SourcesPanel, type SourceSelection } from "../components/SourcesPanel";
 import { uiZoom } from "../lib/appearance";
 import { trackPointer } from "../lib/pointer";
 import { FilePlus2, FolderOpen } from "lucide-react";
-import type { EncodePart, Encoder, ModelsInfo, Project, QueueItem, Recipe, RuntimeStatus } from "../lib/types";
+import type { EncodePart, Encoder, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus } from "../lib/types";
 
 /** The preview keeps at least this much height; the bottom panel gives way first. */
 const PREVIEW_MIN = 260;
@@ -32,6 +32,14 @@ export function WorkView({
   encoders,
   showEncodeRules,
   onEncodeRulesSeen,
+  recipes,
+  profiles,
+  onLoadRecipe,
+  onSaveRecipe,
+  onImportRecipe,
+  onOpenRecipes,
+  onApplyProfile,
+  onSaveProfile,
 }: {
   project: Project;
   setProject: (fn: (p: Project) => Project) => void;
@@ -51,6 +59,14 @@ export function WorkView({
   encoders: Encoder[];
   showEncodeRules: boolean;
   onEncodeRulesSeen: () => void;
+  recipes: RecipeEntry[];
+  profiles: Profile[];
+  onLoadRecipe: (group: string, id: string) => void;
+  onSaveRecipe: (group: string, saveAs: boolean) => void;
+  onImportRecipe: () => void;
+  onOpenRecipes: () => void;
+  onApplyProfile: (group: string, id: string) => void;
+  onSaveProfile: (group: string) => void;
 }) {
   const centre = useRef<HTMLElement>(null);
   // Start on the first switched-on layer with settings, so the recipe shows an open card.
@@ -127,6 +143,9 @@ export function WorkView({
         onChange={setEncode}
         showRules={showEncodeRules}
         onRulesSeen={onEncodeRulesSeen}
+        profiles={profiles}
+        onProfile={(id) => onApplyProfile(groupId, id)}
+        onSaveProfile={() => onSaveProfile(groupId)}
       />
     );
   else if (!source)
@@ -161,7 +180,11 @@ export function WorkView({
         group={group}
         groupCount={project.groups.length}
         fileCount={fileCount}
-        recipes={project.recipes}
+        recipes={recipes}
+        onLoadRecipe={(id) => onLoadRecipe(groupId, id)}
+        onSaveRecipe={(saveAs) => onSaveRecipe(groupId, saveAs)}
+        onImportRecipe={onImportRecipe}
+        onOpenRecipes={onOpenRecipes}
         selection={sel}
         onSelect={setSel}
         onChange={setRecipe}

@@ -1,0 +1,10 @@
+# An encoder profile shipped with Amberkit. Read-only: save a copy to change it.
+# Format: docs/how-it-works/recipes.md
+
+order = 1
+name = "AV1 · 10-bit"
+description = "Small files, slow to encode. SVT-AV1."
+
+[encode]
+mode = "simple"
+simple = { encoder = "av1", rate = "quality", quality = 24, preset = "6", depth = 10 }
