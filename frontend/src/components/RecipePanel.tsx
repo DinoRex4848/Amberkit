@@ -574,32 +574,20 @@ export const RecipePanel = memo(function RecipePanel({
             active={selection.part === "tracks"}
             openTitle="Open tracks and names"
             on={recipe.tracks.enabled}
-            onToggle={(on) => onChange((r) => ({ ...r, tracks: { ...r.tracks, enabled: on } }))}
+            // One switch for the whole part: it also switches on both halves a recipe file can store separately.
+            onToggle={(on) =>
+              onChange((r) => ({ ...r, tracks: { ...r.tracks, enabled: on, items: r.tracks.items.map((x) => ({ ...x, enabled: on })) } }))
+            }
           />
-          {recipe.tracks.items.map((item) => (
-            <Card
-              key={item.id}
-              selected={selection.part === "tracks" && selection.id === item.id}
-              off={!item.enabled}
-              title={item.title}
-              summary={trackSummaries?.[item.id] ?? item.summary}
-              onClick={() =>
-                onSelect(selection.part === "tracks" && selection.id === item.id ? PREVIEW : { part: "tracks", id: item.id })
-              }
-              toggle={
-                <Switch
-                  on={item.enabled}
-                  label={`${item.enabled ? "Turn off" : "Turn on"} ${item.title}`}
-                  onChange={(on) =>
-                    onChange((r) => ({
-                      ...r,
-                      tracks: { ...r.tracks, items: r.tracks.items.map((x) => (x.id === item.id ? { ...x, enabled: on } : x)) },
-                    }))
-                  }
-                />
-              }
-            />
-          ))}
+          <Card
+            selected={selection.part === "tracks"}
+            off={!recipe.tracks.enabled}
+            title="Tracks & names"
+            summary={trackSummaries?.all ?? ""}
+            onClick={() =>
+              onSelect(selection.part === "tracks" || !recipe.tracks.items.length ? PREVIEW : { part: "tracks", id: recipe.tracks.items[0].id })
+            }
+          />
         </section>
 
         <section className="part">

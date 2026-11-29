@@ -57,13 +57,13 @@ A recipe has four parts in a fixed order: video layers, encode, tracks & names, 
 - **E** turns the selected layer on or off; **Alt+Up** and **Alt+Down** move it.
 - **Ctrl+Z** undoes changes to recipes and groups, and **Ctrl+Shift+Z** redoes them. A slider drag is one step. In a text box, the same keys undo typing instead.
 - The **Output** card opens the output settings: the folder, **MKV** or **MP4**, and **Video only**.
-- Switching off the **Tracks & names** part, or one of its cards, makes Amberkit ignore what is set there: every track is kept and the source's names are used.
+- The **Tracks & names** part is one card: click it to open the tracks and episode names, and its summary says how many tracks are left out and files renamed. Switching the part off makes Amberkit ignore what is set there: every track is kept and the source's names are used.
 
 ### Tracks & names
 
 Click a Tracks & names card to edit tracks and episode names in the middle. Files in the selected file's group whose audio and subtitle tracks match share a **layout**. Each layout gets its own pair of lists, Tracks and Episodes (side by side when there is room, otherwise one below the other), one layout below the other. A season's episodes might share one layout while the creditless opening and ending, with Japanese audio only, get a second. With many layouts or long lists the panel scrolls, and a table too wide for its box scrolls sideways. Files in other groups are not shown here, because they follow their own recipe.
 
-The **Keep** ticks choose what goes into the outputs of every file in that layout: untick an audio track or a subtitle to leave it out, **Fonts** to leave out the attachments, or **Chapters** to leave out the chapters. The recipe's **Audio & subtitles** card says how many are left out. The output check then expects exactly what was kept. Reordering tracks, renaming them and changing which is the default arrive in milestone 4.
+The **Keep** ticks choose what goes into the outputs of every file in that layout: untick an audio track or a subtitle to leave it out, **Fonts** to leave out the attachments, or **Chapters** to leave out the chapters. The recipe's **Tracks & names** card says how many are left out. The output check then expects exactly what was kept. Reordering tracks, renaming them and changing which is the default arrive in milestone 4.
 
 In **Episodes**, each file has two boxes:
 
