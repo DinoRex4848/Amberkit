@@ -173,23 +173,23 @@
   background: var(--accent);
   color: var(--on-accent);
 }
-/* Placeholder frame: a drawn stand-in for a video picture (content, not UI colour). */
 .frame {
   position: absolute;
   inset: 0;
 }
-.frame-source {
-  background:
-    radial-gradient(40% 55% at 64% 58%, #6d5a7a 0, transparent 70%),
-    radial-gradient(25% 30% at 30% 30%, #8a7a5e55 0, transparent 70%),
-    linear-gradient(160deg, #3b4a5c, #23262e 60%, #3a2f2a);
-  opacity: 0.85; /* softer than the result; no blur filter, which is costly when zoomed */
+/* A real frame: the canvas has the picture's own pixels and is stretched to the zoom layer. */
+.frame-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
-.frame-result {
-  background:
-    radial-gradient(40% 55% at 64% 58%, #7b6489 0, transparent 68%),
-    radial-gradient(25% 30% at 30% 30%, #a08d6a66 0, transparent 70%),
-    linear-gradient(160deg, #42546a, #22252d 60%, #42342c);
+.zoom-layer.pixels .frame-canvas {
+  image-rendering: pixelated;
+}
+/* Before the first frame arrives. */
+.frame-empty {
+  background: var(--raised);
+  opacity: 0.4;
 }
 .split-line {
   position: absolute;
@@ -221,8 +221,8 @@
   font-weight: 700;
   transform: translateY(-50%);
 }
-/* Captions sit on the placeholder video frame, so they use fixed video-overlay
-   colours, like the frame itself (the one exception to theme tokens). */
+/* Captions sit on the video frame, so they use fixed video-overlay colours that read on
+   any picture (the one exception to theme tokens). */
 .cap {
   position: absolute;
   top: 12px;
@@ -251,6 +251,56 @@
   font-size: var(--fs-10);
   white-space: nowrap;
 }
+/* What the preview has to say about the frame, over the picture's top edge. Video-overlay colours, like
+   the captions. */
+.stage-messages {
+  position: absolute;
+  top: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: min(640px, 90%);
+  pointer-events: none;
+}
+.stage-msg {
+  padding: 6px 10px;
+  border-radius: var(--r-tag);
+  background: rgb(0 0 0 / 0.7);
+  color: rgb(255 255 255 / 0.9);
+  font-size: var(--fs-11);
+  line-height: 1.4;
+  text-align: center;
+}
+.stage-msg.danger {
+  border-left: 3px solid var(--danger);
+}
+.stage-busy {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  margin-left: -11px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.6);
+  color: rgb(255 255 255 / 0.85);
+  pointer-events: none;
+}
+.stage-busy svg {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage-busy svg { animation: none; }
+}
+
 .side-by-side {
   position: absolute;
   inset: 0;
@@ -280,6 +330,28 @@
   border-radius: 3px;
   background: var(--raised);
   cursor: pointer;
+  touch-action: none;
+}
+/* A taller area to grab than the bar itself. */
+.track::before {
+  content: "";
+  position: absolute;
+  inset: -8px 0;
+}
+.track:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 4px;
+}
+.timeline .time {
+  min-width: 72px;
+  text-align: center;
+}
+.trim-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
 }
 .track b {
   position: absolute;

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import secrets
 from pathlib import Path
 from typing import Any, Protocol
 
 from fastapi import Body, FastAPI, HTTPException, Request, WebSocket
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .. import __version__
@@ -298,6 +299,29 @@ def create_app(
     @app.post("/api/filters/trust")
     def trust_script(code: str = Body(..., embed=True)) -> dict:
         return session.trust_script(code)
+
+    @app.post("/api/preview/frame")
+    def preview_frame(source: str = Body(..., embed=True), frame: int = Body(0, embed=True),
+                      recipe: dict[str, Any] = Body(..., embed=True)) -> Response:
+        """One preview frame: the pictures as plain RGB bytes one after another, and what they are in the
+        X-Amberkit-Preview header (JSON). 204 when a newer request overtook this one."""
+        ticket = session.preview_worker.ticket()
+        try:
+            got = session.preview_frame(source, frame, recipe, ticket)
+        except (SessionError, tools.ToolError, OSError, ValueError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if got is None:
+            return Response(status_code=204)
+        parts, meta, offset = [], [], 0
+        for name, pic in got["frames"].items():
+            meta.append({"name": name, "width": pic["width"], "height": pic["height"], "offset": offset,
+                         "length": len(pic["data"])})
+            parts.append(pic["data"])
+            offset += len(pic["data"])
+        header = {k: v for k, v in got.items() if k != "frames"} | {"pictures": meta}
+        return Response(content=b"".join(parts), media_type="application/octet-stream",
+                        headers={"X-Amberkit-Preview": json.dumps(header, ensure_ascii=True),
+                                 "Cache-Control": "no-store"})
 
     @app.post("/api/queue/update-filter")
     def update_queued_filter(filter: str = Body(..., embed=True)) -> dict:

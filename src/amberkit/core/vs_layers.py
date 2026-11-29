@@ -13,6 +13,24 @@ import vapoursynth as vs
 core = vs.core
 
 
+_engines: dict[tuple[str, float], object] = {}
+
+
+def _engine(path: str):
+    """A loaded engine, kept for the life of the process: the preview opens a new script on every change to
+    the recipe, and loading an engine again each time would take seconds."""
+    import os
+
+    from .trt_runtime import load_engine
+
+    key = (path, os.path.getmtime(path))
+    if key not in _engines:
+        while len(_engines) >= 2:
+            _engines.pop(next(iter(_engines)))
+        _engines[key] = load_engine(path)
+    return _engines[key]
+
+
 def model(clip: vs.VideoNode, engine_path: str, sessions: int = 2) -> vs.VideoNode:
     """Run an AI model (a TensorRT engine) on every frame of an RGB clip.
 
@@ -20,9 +38,9 @@ def model(clip: vs.VideoNode, engine_path: str, sessions: int = 2) -> vs.VideoNo
     engine, RGBS for 32-bit) at the engine's input size. Several sessions let
     copying one frame overlap with running another.
     """
-    from .trt_runtime import Session, load_engine
+    from .trt_runtime import Session
 
-    engine = load_engine(engine_path)
+    engine = _engine(engine_path)
     pool = [Session(engine) for _ in range(max(1, sessions))]
     first = pool[0]
     want = vs.RGBH if first.dtype == np.float16 else vs.RGBS

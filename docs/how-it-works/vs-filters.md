@@ -31,7 +31,7 @@ Layers run in the order shown, so a Deinterlace goes above a model, and Grain us
 
 The script receives the picture as `clip` and leaves its result in `clip`. Each setting is a variable of the same name, and `core` and `vs` are there as in any VapourSynth script.
 
-- **Test** runs the recipe's filters, up to and including this one, on a few frames cut from the middle of the selected file, and renders the middle one. Cutting them out with FFmpeg is quick; opening the whole file would mean indexing all of it first. Test checks that the script runs and what it gives back; seeing the picture arrives with the preview (milestone 3). It reports the size and format the filter gives, or the mistake, with the line it is on marked in red. Models above the filter are stood in for by a plain enlargement, so testing is quick and needs no engine.
+- **Test** runs the recipe's filters, up to and including this one, on a few frames cut from the middle of the selected file, and renders the middle one. Cutting them out with FFmpeg is quick; opening the whole file would mean indexing all of it first. Test checks that the script runs and what it gives back; to see the picture, close the editor (×): the preview shows the result of the whole recipe. It reports the size and format the filter gives, or the mistake, with the line it is on marked in red. Models above the filter are stood in for by a plain enlargement, so testing is quick and needs no engine.
 - **Settings on the layer** are the sliders, switches and lists the layer shows. Each has a name used in the script, a label, and a range or list of choices.
 - **How it runs**:
   - *Picture it receives*: as it is, or 16-bit YUV, which most filters expect. An RGB picture becomes 4:4:4 YUV.

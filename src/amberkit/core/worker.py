@@ -18,6 +18,10 @@ Kinds of step:
 * ``ffmpeg``: run FFmpeg alone, reading its ``-progress`` output.
 * ``measure``: run a script (on a blank picture) and report the size, length and frame rate it gives.
 * ``test``: run a script on the real file and render one frame, to find mistakes in a VS filter.
+* ``index``: index a video with BestSource ahead of the preview and jobs, at the lowest priority.
+
+Run with ``--preview`` instead of a job file, it stays running and renders preview frames on request
+(see ``run_preview``).
 """
 from __future__ import annotations
 
@@ -167,6 +171,102 @@ def run_test(job: dict) -> int:
     return 0
 
 
+def _lowest_priority() -> None:
+    """Run at the lowest priority, so background work never slows a job or the window."""
+    import os
+
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            idle = 0x40  # IDLE_PRIORITY_CLASS
+            ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), idle)
+        else:
+            os.nice(19)
+    except (OSError, AttributeError):
+        pass
+
+
+def run_index(job: dict) -> int:
+    """Index one video with BestSource (see core/indexer.py), reporting how far it has got."""
+    import re
+
+    import vapoursynth as vs
+
+    _lowest_priority()
+    done = re.compile(r"index progress (\d+)%")
+
+    def on_log(level: int, text: str) -> None:
+        found = done.search(text)
+        if found:
+            emit("index", percent=int(found.group(1)))
+
+    vs.core.add_log_handler(on_log)
+    clip = vs.core.bs.VideoSource(job["source"], cachepath=job["cache"], showprogress=1)
+    emit("index", percent=100, frames=clip.num_frames)
+    return 0
+
+
+def run_preview(folder: Path) -> int:
+    """Render preview frames on request until stdin closes (see core/preview.py).
+
+    A request names a script, a frame and the outputs wanted. The script leaves the pictures to show in
+    variables of those names, as 8-bit RGB. The last few scripts stay open, so the next frame of the same
+    script only costs decoding it.
+    """
+    import os
+    import traceback
+    from collections import OrderedDict
+
+    import numpy as np
+    import vapoursynth as vs
+
+    folder.mkdir(parents=True, exist_ok=True)
+    opened: OrderedDict[str, dict] = OrderedDict()
+    stdin = sys.stdin.buffer
+    for raw in iter(stdin.readline, b""):
+        try:
+            req = json.loads(raw)
+        except ValueError:
+            continue
+        rid = req.get("id")
+        script = str(req.get("script") or "")
+        try:
+            outs = opened.get(script)
+            if outs is None:
+                namespace: dict = {"__name__": "__vapoursynth__"}
+                exec(compile(script, "<preview>", "exec"), namespace)
+                outs = {k: v for k, v in namespace.items() if k in ("source", "result") and isinstance(v, vs.VideoNode)}
+                opened[script] = outs
+                while len(opened) > 3:  # each open script can hold an engine on the GPU
+                    opened.popitem(last=False)
+            else:
+                opened.move_to_end(script)
+            frames, total = {}, 0
+            for name in req.get("outputs", []):
+                clip = outs.get(name)
+                if clip is None:
+                    continue
+                total = clip.num_frames
+                n = min(max(0, int(req.get("frame", 0))), clip.num_frames - 1)
+                f = clip.get_frame(n)
+                rgb = np.empty((clip.height, clip.width, 3), dtype=np.uint8)
+                for p in range(3):
+                    rgb[:, :, p] = np.asarray(f[p])
+                path = folder / f"{name}.rgb"
+                rgb.tofile(path)
+                frames[name] = {"path": str(path), "width": clip.width, "height": clip.height}
+            emit("frame", id=rid, frames=frames, num_frames=total)
+        except Exception as exc:  # the script's own mistake, or a plugin's: say which line
+            opened.pop(script, None)
+            lines = [f.lineno for f in traceback.extract_tb(exc.__traceback__) if f.filename == "<preview>"]
+            if isinstance(exc, SyntaxError) and exc.filename == "<preview>":
+                lines.append(exc.lineno or 0)
+            text = str(exc).strip().splitlines()[-1] if str(exc).strip() else type(exc).__name__
+            emit("error", id=rid, text=text, line=lines[-1] if lines else 0)
+    os._exit(0)  # stdin closed: the app is gone
+
+
 def run_runtime(job: dict) -> int:
     """VapourSynth's version and its plugins. Run here, not in the app: plugins load native libraries
     (OpenCL, LLVM) that can clash with the window's own."""
@@ -237,13 +337,15 @@ def _end_with_parent() -> None:
 def main(argv: list[str]) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
+    if argv and argv[0] == "--preview":
+        return run_preview(Path(argv[1]))
     if "--watch-parent" in argv:  # the queue passes this; a worker run by hand does not watch
         _end_with_parent()
     argv = [a for a in argv if a != "--watch-parent"]
     job = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
     runner = {"engine": run_engine, "convert": run_convert, "vapoursynth": run_vapoursynth,
               "ffmpeg": run_ffmpeg, "measure": run_measure, "test": run_test,
-              "runtime": run_runtime}[job["kind"]]
+              "runtime": run_runtime, "index": run_index}[job["kind"]]
     try:
         return runner(job)
     except Exception as exc:  # report every failure in plain words, the full trace in the log file

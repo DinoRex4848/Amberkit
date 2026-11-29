@@ -55,6 +55,7 @@ The script is a plain `.vpy` file. The **Report** tab shows it, with the FFmpeg 
 - **Even sizes.** The encoder needs an even width and height. A result that would be odd (a 1× or 3× model on an odd-sized source) is refused before the job starts.
 - **Interlaced sources** run, with a warning that models expect whole frames, unless a Deinterlace layer is above the model.
 - **Filters that resize or crop** are measured before each job (see [VS filters](vs-filters.md)), so engines and the output check use the size the filters give. After a Resize or Crop, pixels are taken to be square.
+- **Trims.** A trim set in the preview opens every input at the first kept frame and stops at the last (`-ss` and `-to` before each `-i`), so the video, audio, subtitles and chapters are cut together; on the VapourSynth route the script also keeps just those frames (`clip[first:last + 1]`). The output check expects the trimmed length. See [The preview](preview.md#trim).
 
 ### HDR
 

@@ -1,11 +1,39 @@
-import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, Columns2, Image, ImageUpscale, Minus, Plus, SquareSplitHorizontal } from "lucide-react";
-import { useNotify } from "../lib/notify";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight, Columns2, Image, ImageUpscale, LoaderCircle, Minus, Plus, SquareSplitHorizontal, X } from "lucide-react";
 import { trackPointer } from "../lib/pointer";
-import type { Project } from "../lib/types";
+import { useProgress } from "../lib/progress";
+import { usePreview } from "../lib/usePreview";
+import type { Recipe, Source } from "../lib/types";
 import { Eyebrow, Segmented, Select } from "./controls";
 
 export type CompareMode = "split" | "side" | "source" | "result";
+
+const MODES: CompareMode[] = ["split", "side", "source", "result"];
+
+/** A frame number as a time in the file: 1:23.456, or 1:02:03.456 past an hour. */
+export function timecode(frame: number, fps: [number, number]): string {
+  const total = (frame * fps[1]) / fps[0];
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = (total % 60).toFixed(3).padStart(6, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}
+
+/** A picture drawn into a canvas the size of its pixels; the zoom layer scales it. */
+function FrameCanvas({ bitmap }: { bitmap?: ImageBitmap }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const c = ref.current;
+    if (!c || !bitmap) return;
+    if (c.width !== bitmap.width || c.height !== bitmap.height) {
+      c.width = bitmap.width;
+      c.height = bitmap.height;
+    }
+    c.getContext("2d")?.drawImage(bitmap, 0, 0);
+  }, [bitmap]);
+  if (!bitmap) return <div className="frame frame-empty" />;
+  return <canvas ref={ref} className="frame frame-canvas" />;
+}
 
 /** Zoom steps for the buttons and menu, as a percentage of the source's real pixels. */
 const STEPS = [100, 200, 400, 800];
@@ -74,26 +102,40 @@ function snap(from: number, to: number, g: Geometry): number {
   return hit ?? to;
 }
 
-/**
- * The frame preview. In milestone 0 the "frame" is a drawn placeholder;
- * real frames arrive with the preview in milestone 3.
- */
 const dims = ([w, h]: [number, number]) => `${w}×${h}`;
 
-/** Memoised: progress ticks and edits elsewhere do not re-render the preview. */
+/**
+ * The frame preview: the selected file's source picture and the recipe's result, as the encoder would get
+ * it, with zoom, compare modes, a scrub bar and the trim. Frames come from the core's preview worker.
+ * Memoised: progress ticks and edits elsewhere do not re-render it.
+ */
 export const PreviewStage = memo(function PreviewStage({
-  preview,
-  sourceName,
+  source,
+  recipe,
+  frame,
+  onFrame,
+  onTrim,
   mode,
   onMode,
 }: {
-  preview: Project["preview"];
-  sourceName: string;
+  source: Source;
+  recipe: Recipe;
+  frame: number;
+  onFrame: (frame: number) => void;
+  onTrim: (trim: [number, number] | undefined) => void;
   mode: CompareMode;
   onMode: (m: CompareMode) => void;
 }) {
-  const { notWired } = useNotify();
-  const p = preview;
+  const total = Math.max(1, source.frames ?? 1);
+  const fps = source.fps ?? [24, 1];
+  const at = Math.max(0, Math.min(frame, total - 1));
+  const live = useProgress();
+  const indexed = live.index[source.id] ?? source.index ?? -1;
+  // Once the file is indexed, the frame is asked for again: exact now, not found by time.
+  const { shown, error, busy } = usePreview(source.id, at, recipe, true, indexed >= 100 ? 1 : 0);
+  // Only show a frame of this file: switching files keeps the old picture until the new one is ready.
+  const current = shown && shown.sourceId === source.id ? shown : null;
+  const meta = current?.meta;
   const [split, setSplit] = useState(50);
   const [held, setHeld] = useState(false);
   const [view, setView] = useState<View>(HOME);
@@ -103,9 +145,14 @@ export const PreviewStage = memo(function PreviewStage({
 
   // A/B: in Source or Result view, click and hold to see the other one.
   const holdable = mode === "source" || mode === "result";
-  const shown = holdable && held ? (mode === "source" ? "result" : "source") : mode;
+  const showing = holdable && held ? (mode === "source" ? "result" : "source") : mode;
 
-  const [srcW, srcH] = p.source_size;
+  const [srcW, srcH] = source.size && source.size[0] ? source.size : [1920, 1080];
+  const scale = meta?.scale ?? 1;
+  const resultSize: [number, number] = current?.result
+    ? [current.result.width * scale, current.result.height * scale]
+    : [srcW, srcH];
+  const sourceSize: [number, number] = [srcW, srcH];
 
   useEffect(() => {
     const el = stage.current;
@@ -167,10 +214,21 @@ export const PreviewStage = memo(function PreviewStage({
   // Keyboard shortcuts arrive from the app as events (see App.tsx). The listener
   // is added once and calls the latest handler through a ref, like the wheel below.
   const shortcutRef = useRef<(id: string) => void>(() => undefined);
+  const second = Math.max(1, Math.round(fps[0] / fps[1]));
+  const trim = source.trim;
+  const setTrim = (first: number, last: number) => onTrim(first <= 0 && last >= total - 1 ? undefined : [first, last]);
   shortcutRef.current = (id) => {
     if (id === "zoom_in") zoomIn();
     else if (id === "zoom_out") zoomOut();
     else if (id === "zoom_reset") zoomTo(100);
+    else if (id === "frame_back") onFrame(Math.max(0, at - 1));
+    else if (id === "frame_forward") onFrame(Math.min(total - 1, at + 1));
+    else if (id === "second_back") onFrame(Math.max(0, at - second));
+    else if (id === "second_forward") onFrame(Math.min(total - 1, at + second));
+    else if (id === "trim_start") setTrim(at, trim && trim[1] >= at ? trim[1] : total - 1);
+    else if (id === "trim_end") setTrim(trim && trim[0] <= at ? trim[0] : 0, at);
+    else if (id === "trim_clear") onTrim(undefined);
+    else if (id === "compare_mode") onMode(MODES[(MODES.indexOf(mode) + 1) % MODES.length]);
   };
   useEffect(() => {
     const on = (e: Event) => shortcutRef.current((e as CustomEvent<string>).detail);
@@ -282,9 +340,9 @@ export const PreviewStage = memo(function PreviewStage({
   );
 
   const label = (st: number) => (Math.abs(st - g.fit) < 0.01 ? `Fit (${Math.round(st)}%)` : `${Math.round(st)}%`);
-  const current = stops.find((st) => Math.abs(st - percent) < 0.5);
+  const atStop = stops.find((st) => Math.abs(st - percent) < 0.5);
   const zoomOptions = stops.map((st) => ({ value: String(st), label: label(st) }));
-  const zoomValue = current !== undefined ? String(current) : "custom";
+  const zoomValue = atStop !== undefined ? String(atStop) : "custom";
   if (zoomValue === "custom") zoomOptions.push({ value: "custom", label: `${Math.round(percent)}%` });
 
   return (
@@ -293,7 +351,8 @@ export const PreviewStage = memo(function PreviewStage({
         <div className="bar-title">
           <Eyebrow>PREVIEW</Eyebrow>
           <h2>
-            {sourceName.replace(/\.[^.]+$/, "")} · frame <span className="num">{p.frame.toLocaleString("en-US")}</span>
+            {source.name.replace(/\.[^.]+$/, "")} · frame <span className="num">{at.toLocaleString("en-US")}</span>
+            <span className="muted"> of {(total - 1).toLocaleString("en-US")}</span>
           </h2>
         </div>
         <div className="zoom-controls" title="Zoom, as a percentage of the source's pixels. Scroll on the picture to zoom.">
@@ -332,25 +391,25 @@ export const PreviewStage = memo(function PreviewStage({
         {mode === "split" && (
           <div className="vp">
             <div className="clip" style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}>
-              {zoomed(<div className="frame frame-source" />)}
+              {zoomed(<FrameCanvas bitmap={current?.source} />)}
             </div>
             <div className="clip" style={{ clipPath: `inset(0 0 0 ${split}%)` }}>
-              {zoomed(<div className="frame frame-result" />)}
+              {zoomed(<FrameCanvas bitmap={current?.result} />)}
             </div>
             <div className="split-line" style={{ left: `${split}%` }} onPointerDown={dragSplit} role="separator" aria-label="Drag to compare">
               <span className="split-knob">↔</span>
             </div>
-            <span className="cap cap-l">SOURCE · {dims(p.source_size)}</span>
-            <span className="cap cap-r">RESULT · {dims(p.result_size)}</span>
+            <span className="cap cap-l">SOURCE · {dims(sourceSize)}</span>
+            <span className="cap cap-r">RESULT · {dims(resultSize)}</span>
           </div>
         )}
         {mode === "side" && (
           <div className="side-by-side">
             {(["source", "result"] as const).map((which) => (
               <div className="vp" key={which}>
-                {zoomed(<div className={`frame frame-${which}`} />)}
+                {zoomed(<FrameCanvas bitmap={which === "source" ? current?.source : current?.result} />)}
                 <span className="cap cap-l">
-                  {which.toUpperCase()} · {dims(which === "source" ? p.source_size : p.result_size)}
+                  {which.toUpperCase()} · {dims(which === "source" ? sourceSize : resultSize)}
                 </span>
               </div>
             ))}
@@ -358,42 +417,110 @@ export const PreviewStage = memo(function PreviewStage({
         )}
         {holdable && (
           <div className="vp">
-            {zoomed(<div className={`frame frame-${shown}`} />)}
+            {zoomed(<FrameCanvas bitmap={showing === "source" ? current?.source : current?.result} />)}
             <span className={held ? "cap cap-l cap-held" : "cap cap-l"}>
-              {shown.toUpperCase()} · {dims(shown === "source" ? p.source_size : p.result_size)}
+              {showing.toUpperCase()} · {dims(showing === "source" ? sourceSize : resultSize)}
               {held && " · HOLDING"}
             </span>
           </div>
         )}
+        <div className="stage-messages">
+          {error && <div className="stage-msg danger">{error}</div>}
+          {!error && meta?.message && <div className="stage-msg danger">Result not shown: {meta.message}</div>}
+          {meta && meta.standIns.length > 0 && (
+            <div className="stage-msg">
+              No engine yet for {meta.standIns.join(", ")}: the model is shown as a plain enlargement. Its engine is built before the first job, or with
+              Build now in the Model layer.
+            </div>
+          )}
+          {meta?.approx && (
+            <div className="stage-msg">
+              {indexed >= 0 && indexed < 100 ? `Indexing this file (${indexed}%). ` : ""}Until it is indexed, frames are found by time and can be a frame
+              off.
+            </div>
+          )}
+        </div>
+        {busy && (
+          <span className="stage-busy" title="Rendering the frame">
+            <LoaderCircle size={14} />
+          </span>
+        )}
         <span className="stage-note">
           {holdable ? `Hold to see the ${mode === "source" ? "result" : "source"} · ` : ""}
-          Scroll to zoom{canPanAtAll ? " · drag to move" : ""} · placeholder frame
+          Scroll to zoom{canPanAtAll ? " · drag to move" : ""}
         </span>
       </div>
 
       <div className="timeline">
-        <button className="icon-btn" aria-label="Step one frame back" title="Step one frame back (Left)" onClick={() => notWired("Frame stepping", "milestone 3")}>
+        <button className="icon-btn" aria-label="Step one frame back" title="Step one frame back (Left; Shift+Left for a second)" onClick={() => onFrame(Math.max(0, at - 1))} disabled={at <= 0}>
           <ChevronLeft size={14} />
         </button>
-        <span className="num">{p.position}</span>
-        <div
-          className="track"
-          onClick={() => notWired("Scrubbing", "milestone 3")}
-          role="slider"
-          aria-label="Position"
-          aria-valuenow={Math.round(p.playhead * 100)}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          tabIndex={0}
-        >
-          <b style={{ left: `${p.trim[0] * 100}%`, right: `${100 - p.trim[1] * 100}%` }} title="Trim range" />
-          <u style={{ left: `${p.playhead * 100}%` }} />
-        </div>
-        <span className="num">{p.duration}</span>
-        <button className="icon-btn" aria-label="Step one frame forward" title="Step one frame forward (Right)" onClick={() => notWired("Frame stepping", "milestone 3")}>
+        <span className="num time">{timecode(at, fps)}</span>
+        <Scrubber total={total} frame={at} trim={trim} onFrame={onFrame} />
+        <span className="num time muted">{timecode(total, fps)}</span>
+        <button className="icon-btn" aria-label="Step one frame forward" title="Step one frame forward (Right; Shift+Right for a second)" onClick={() => onFrame(Math.min(total - 1, at + 1))} disabled={at >= total - 1}>
           <ChevronRight size={14} />
         </button>
+        <span className="trim-controls">
+          <button className="btn small" title="Start the output at this frame (I)" onClick={() => shortcutRef.current("trim_start")}>
+            In{trim ? ` ${timecode(trim[0], fps)}` : ""}
+          </button>
+          <button className="btn small" title="End the output at this frame (O)" onClick={() => shortcutRef.current("trim_end")}>
+            Out{trim ? ` ${timecode(trim[1], fps)}` : ""}
+          </button>
+          {trim && (
+            <button className="icon-btn" title="Clear the trim: keep the whole file (Shift+X)" aria-label="Clear the trim" onClick={() => onTrim(undefined)}>
+              <X size={14} />
+            </button>
+          )}
+        </span>
       </div>
     </div>
   );
 });
+
+/** The scrub bar: click or drag to go to a frame. The trim is shaded, and the keys step through frames. */
+function Scrubber({ total, frame, trim, onFrame }: { total: number; frame: number; trim?: [number, number]; onFrame: (n: number) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const last = Math.max(1, total - 1);
+  const frameAt = (clientX: number) => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r || r.width <= 0) return frame;
+    return Math.round(Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * last);
+  };
+  return (
+    <div
+      ref={ref}
+      className="track"
+      role="slider"
+      aria-label="Position"
+      aria-valuenow={frame}
+      aria-valuemin={0}
+      aria-valuemax={last}
+      tabIndex={0}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        (e.currentTarget as HTMLElement).focus();
+        onFrame(frameAt(e.clientX));
+        trackPointer((ev) => onFrame(frameAt(ev.clientX)));
+      }}
+      onKeyDown={(e) => {
+        const step = e.shiftKey ? Math.max(1, Math.round(total / 100)) : 1;
+        let next: number | null = null;
+        if (e.key === "ArrowLeft") next = frame - step;
+        else if (e.key === "ArrowRight") next = frame + step;
+        else if (e.key === "Home") next = 0;
+        else if (e.key === "End") next = last;
+        else if (e.key === "PageUp") next = frame - Math.round(total / 10);
+        else if (e.key === "PageDown") next = frame + Math.round(total / 10);
+        if (next === null) return;
+        e.preventDefault();
+        onFrame(Math.max(0, Math.min(last, next)));
+      }}
+    >
+      {trim && <b style={{ left: `${(trim[0] / last) * 100}%`, right: `${100 - (trim[1] / last) * 100}%` }} title="Kept by the trim" />}
+      <u style={{ left: `${(frame / last) * 100}%` }} />
+    </div>
+  );
+}

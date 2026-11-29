@@ -48,6 +48,8 @@ class Job:
     out_title: str | None = None
     #: Track ids unticked in Tracks & names, left out of the output.
     drop: list[str] = field(default_factory=list)
+    #: First and last frame kept, set in the preview; None keeps the whole file.
+    trim: list[int] | None = None
     #: Where the job will write, as planned when it was queued (so two jobs never share an output).
     target: Path | None = None
     depends: list[str] = field(default_factory=list)
@@ -239,13 +241,15 @@ class Queue:
 
     def add_video(self, source_id: str, path: Path, info: MediaInfo, recipe: dict, route: str,
                   depends: list[str], existing: str, out_name: str = "", out_title: str | None = None,
-                  target: Path | None = None, drop: list[str] | None = None) -> str:
+                  target: Path | None = None, drop: list[str] | None = None,
+                  trim: list[int] | None = None) -> str:
         with self._lock:
             # A file given its own output name is listed by that name, so it is easy to tell apart.
             shown = target.name if out_name and target is not None else path.name
             job = Job(id=f"j{next(self._ids)}", kind="video", name=shown, source=source_id, path=path, info=info,
                       recipe=json.loads(json.dumps(recipe)), depends=depends, existing=existing, route=route,
-                      out_name=out_name, out_title=out_title, target=target, drop=list(drop or []))
+                      out_name=out_name, out_title=out_title, target=target, drop=list(drop or []),
+                      trim=list(trim) if trim else None)
             self._jobs.append(job)
             self._wake.notify_all()
         return job.id
@@ -289,6 +293,11 @@ class Queue:
         with self._lock:
             self._jobs = [j for j in self._jobs if j.state in ACTIVE]
         self.changed()
+
+    def running_video(self) -> bool:
+        """Whether a file job is running now (background indexing waits meanwhile)."""
+        with self._lock:
+            return any(j.kind == "video" and j.state == "running" for j in self._jobs)
 
     def stop(self) -> None:
         """Stop for good (the app is closing): end the running job and delete its unfinished output."""
@@ -409,7 +418,7 @@ class Queue:
         info = job.info or probe(job.path, ctx.ffprobe)
         plan = pipeline.plan_job(job.path, info, job.recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
                                  find_model=ctx.find_model, engine_path=ctx.engine_path, name=job.out_name,
-                                 title=job.out_title, drop=job.drop, measure=ctx.measure,
+                                 title=job.out_title, drop=job.drop, measure=ctx.measure, trim=job.trim,
                                  plugins=ctx.plugins, index_dir=str(paths.index_dir()))
         job.plan, job.route = plan, plan.route
         if plan.errors:
@@ -485,7 +494,7 @@ class Queue:
                 return f"it has {got} {kind.lower()} track{'s' if got != 1 else ''}, {keeps[kind]} were to be kept"
         if out.attachments != keeps["attachments"]:
             return f"it has {out.attachments} attachments, {keeps['attachments']} were to be kept"
-        if bool(out.chapters) != bool(keeps["chapters"]):
+        if keeps["chapters"] >= 0 and bool(out.chapters) != bool(keeps["chapters"]):
             return "its chapters are missing" if keeps["chapters"] else "it has chapters that were to be left out"
         if any(t.kind == "Audio" for t in out.tracks):
             try:

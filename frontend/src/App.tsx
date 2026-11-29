@@ -28,7 +28,14 @@ function projectState(p: Project) {
     files: Object.fromEntries(
       p.sources.map((s) => [
         s.id,
-        { group: s.group, ticked: s.ticked, name: s.outName?.trim() ?? "", ...(s.outTitle?.trim() ? { title: s.outTitle.trim() } : {}), drop: drops.get(s.layout) ?? [] },
+        {
+          group: s.group,
+          ticked: s.ticked,
+          name: s.outName?.trim() ?? "",
+          ...(s.outTitle?.trim() ? { title: s.outTitle.trim() } : {}),
+          drop: drops.get(s.layout) ?? [],
+          ...(s.trim ? { trim: s.trim } : {}),
+        },
       ]),
     ),
   };
@@ -70,23 +77,25 @@ const WIRED_SHORTCUTS = new Set(["section_work", "section_library", "settings", 
 const CONTROL_KEYS = new Set([" ", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
 
 /** Shortcuts handled inside a view: passed on as an "amberkit:shortcut" event. */
-const VIEW_SHORTCUTS = new Set(["zoom_in", "zoom_out", "zoom_reset", "toggle_layer", "layer_up", "layer_down"]);
+const VIEW_SHORTCUTS = new Set([
+  "zoom_in", "zoom_out", "zoom_reset", "toggle_layer", "layer_up", "layer_down",
+  "frame_back", "frame_forward", "second_back", "second_forward", "trim_start", "trim_end", "trim_clear", "compare_mode",
+]);
 
 /** Ask the Work view to open a part of the recipe (after it shows again, so on the next frame). */
 const showPart = (sel: { part: string; id?: string }) =>
   window.setTimeout(() => window.dispatchEvent(new CustomEvent("amberkit:show", { detail: sel })), 0);
 
 /** What Undo and Redo cover: every group's recipe, and which group each file is in. */
-const undoState = (p: Project) => JSON.stringify({ groups: p.groups, membership: Object.fromEntries(p.sources.map((s) => [s.id, s.group])) });
+const undoState = (p: Project) =>
+  JSON.stringify({
+    groups: p.groups,
+    membership: Object.fromEntries(p.sources.map((s) => [s.id, s.group])),
+    trims: Object.fromEntries(p.sources.map((s) => [s.id, s.trim ?? null])),
+  });
 
 /** When each unwired shortcut's feature arrives, for the "not wired" message. */
-const SHORTCUT_MILESTONE: Record<string, string> = {
-  frame_back: "milestone 3",
-  frame_forward: "milestone 3",
-  trim_start: "milestone 3",
-  trim_end: "milestone 3",
-  compare_mode: "milestone 3",
-};
+const SHORTCUT_MILESTONE: Record<string, string> = {};
 
 export function App() {
   const notify = useNotify();
@@ -459,14 +468,18 @@ export function App() {
       const from = back ? h.past : h.future;
       const target = from.pop();
       if (!target) {
-        notify.push("info", back ? "Nothing to undo" : "Nothing to redo", "Undo covers changes to recipes and groups.");
+        notify.push("info", back ? "Nothing to undo" : "Nothing to redo", "Undo covers changes to recipes, groups and trims.");
         return;
       }
       (back ? h.future : h.past).push(h.last);
       if (h.burst !== undefined) window.clearTimeout(h.burst);
       h.burst = undefined;
       h.applying = true;
-      const { groups, membership } = JSON.parse(target) as { groups: Project["groups"]; membership: Record<string, string> };
+      const { groups, membership, trims } = JSON.parse(target) as {
+        groups: Project["groups"];
+        membership: Record<string, string>;
+        trims?: Record<string, [number, number] | null>;
+      };
       // A file never points at a group that no longer exists, or Start would leave it out.
       const ids = new Set(groups.map((g) => g.id));
       setProject((p) => ({
@@ -474,7 +487,8 @@ export function App() {
         groups,
         sources: p.sources.map((s) => {
           const group = membership[s.id] ?? s.group;
-          return { ...s, group: ids.has(group) ? group : groups[0].id };
+          const trim = trims && s.id in trims ? (trims[s.id] ?? undefined) : s.trim;
+          return { ...s, group: ids.has(group) ? group : groups[0].id, trim };
         }),
       }));
     },

@@ -80,6 +80,24 @@ keys = "Right"
 group = "Preview"
 
 [[shortcut]]
+id = "second_back"
+label = "Jump one second back"
+keys = "Shift+Left"
+group = "Preview"
+
+[[shortcut]]
+id = "second_forward"
+label = "Jump one second forward"
+keys = "Shift+Right"
+group = "Preview"
+
+[[shortcut]]
+id = "trim_clear"
+label = "Clear the trim"
+keys = "Shift+X"
+group = "Preview"
+
+[[shortcut]]
 id = "zoom_in"
 label = "Zoom in"
 keys = "Ctrl+="

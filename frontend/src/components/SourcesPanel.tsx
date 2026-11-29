@@ -13,6 +13,17 @@ function Running({ s }: { s: Source }) {
   return <span className="src-status run num">{Math.floor(live ?? s.progress)}%</span>;
 }
 
+/** Background indexing (so the preview can jump to any frame), shown while it runs on this file. */
+function Indexing({ s }: { s: Source }) {
+  const live = useProgress().index[s.id] ?? s.index ?? -1;
+  if (live <= 0 || live >= 100) return null;
+  return (
+    <span className="src-status num" title="Indexing in the background, so the preview can jump to any frame">
+      Indexing {live}%
+    </span>
+  );
+}
+
 function status(s: Source) {
   switch (s.status) {
     case "done":
@@ -24,7 +35,7 @@ function status(s: Source) {
     case "failed":
       return <span className="src-status danger">Failed</span>;
     default:
-      return null;
+      return <Indexing s={s} />;
   }
 }
 

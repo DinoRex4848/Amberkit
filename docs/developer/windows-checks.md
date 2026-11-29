@@ -50,6 +50,15 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] **Pause the queue after this job**, then **Resume**; **Run again** on a finished job replaces its output.
 - [ ] **Show in file manager** on a source opens Explorer at its folder.
 
+### The preview (milestone 3)
+
+- [ ] Open a folder of episodes: Sources shows **Indexing N%** on one file at a time, and Task Manager shows its `python.exe` at **Low** priority. The window stays smooth meanwhile.
+- [ ] After indexing, the index files are in `%LOCALAPPDATA%\Amberkit\Cache\index`, and reopening the folder does not index again (no "Indexing" shown). This checks how BestSource lays out its index folders on Windows, which `indexer.index_file` guesses.
+- [ ] Scrub, step with Left/Right, and switch compare modes on a model recipe: frames appear in well under a second, and the model stand-in note disappears once its engine is built.
+- [ ] A file path with **spaces and non-English characters**: the preview shows it, before and after indexing.
+- [ ] Close Amberkit while the preview has frames shown and a file is indexing: no `python.exe` is left in Task Manager.
+- [ ] Set a **trim** (I and O) and run the job: the output starts and ends at those frames, with audio in sync.
+
 ### The window
 
 - [ ] Typing into **several episode names** at once with **AltGr** characters (@, €, { on a German or French keyboard) and with the **Japanese IME**: each box gets the character or word once, at its own cursor.

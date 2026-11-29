@@ -262,6 +262,8 @@ icon = "eye"
   key = "compare_mode"
   label = "Default compare mode"
   kind = "choice"
+  wired = true
+  help = "How the preview opens: Split, Side by side, Source or Result. C switches between them."
   default = "split"
   options = [
     { value = "split", label = "Split" },
@@ -274,6 +276,8 @@ icon = "eye"
   key = "resolution"
   label = "Preview resolution"
   kind = "choice"
+  wired = true
+  help = "Half and Quarter send smaller pictures to the window: quicker on large results (4K and up), less detail when zoomed in."
   default = "full"
   options = [
     { value = "full", label = "Full" },
@@ -285,6 +289,8 @@ icon = "eye"
   key = "cache_mb"
   label = "Preview cache size"
   kind = "number"
+  wired = true
+  help = "Frames already shown are kept in memory up to this size, so going back to them is instant."
   default = 1024
   min = 128
   max = 16384

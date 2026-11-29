@@ -16,6 +16,8 @@ import sys
 
 from . import convert, engines, filters, models, paths, pipeline, profiles, project, recipes, tools
 from .models import Model
+from .indexer import Indexer
+from .preview import FrameCache, PreviewError, PreviewWorker, script_key
 from .queue import Context, Queue, cleanup_jobs_dir
 from .settings import SettingsStore
 
@@ -69,11 +71,11 @@ def _given(names: dict, source_id: str) -> dict:
     """The output name and title set for one file, ignoring anything malformed."""
     given = names.get(source_id)
     if not isinstance(given, dict):
-        return {"name": "", "title": None, "drop": []}
+        return {"name": "", "title": None, "drop": [], "trim": None}
     title = given.get("title")
     drop = given.get("drop")
     return {"name": str(given.get("name") or ""), "title": title if isinstance(title, str) else None,
-            "drop": [str(d) for d in drop] if isinstance(drop, list) else []}
+            "drop": [str(d) for d in drop] if isinstance(drop, list) else [], "trim": project.trim_of(given.get("trim"))}
 
 
 class Session:
@@ -94,6 +96,17 @@ class Session:
         self.project = project.Project(name="", folder=None, groups=[project.first_group(self.new_recipe())])
         self.queue = Queue(self.context, emit)
         cleanup_jobs_dir(self.jobs_dir())
+        # Events go through the queue's sender, which the server may replace after this.
+        self.indexer = Indexer(lambda e: self.queue._emit(e), self.queue.running_video)
+        self.preview_worker = PreviewWorker()
+        self._frames = FrameCache(int(self.settings().get("preview.cache_mb") or 1024) * 1024 * 1024)
+        self._snippets: dict[tuple, Path] = {}
+
+    def close(self) -> None:
+        """The app is closing: stop the queue (and its running job), the indexing and the preview."""
+        self.queue.stop()
+        self.indexer.stop()
+        self.preview_worker.stop()
 
     # ------------------------------------------------------------ settings and places
 
@@ -445,7 +458,14 @@ class Session:
         out = self.project.to_dict(self.recipe_list())
         out["groups"] = [{**g, "recipe": self._mark_scripts(g["recipe"])} for g in out["groups"]]
         out["filterUpdates"] = self.filter_updates()
+        for s in out["sources"]:
+            s["index"] = self.indexer.state.get(s["id"], -1)
         return out
+
+    def _index_project(self) -> None:
+        """Index the project's readable files in the background, in list order (see core/indexer.py)."""
+        self.indexer.set_files([(s.id, s.path, s.info.video_index) for s in self.project.sources
+                                if s.info is not None and not s.removed])
 
     # ------------------------------------------------------------ VS filters
 
@@ -548,6 +568,134 @@ class Session:
         partial.replace(target)
         return target
 
+    # ------------------------------------------------------------ preview
+
+    #: Frames cut out at a time for the preview of a file not indexed yet: a block of this many, with a few
+    #: more on each side for filters that look at neighbouring frames.
+    PREVIEW_BLOCK = 24
+    PREVIEW_MARGIN = 4
+
+    def preview_frame(self, source_id: str, frame: int, recipe: dict[str, Any],
+                      ticket: int | None = None) -> dict[str, Any] | None:
+        """One frame of a file as the preview shows it: the source, and the result of ``recipe`` (what the
+        encoder would get), as 8-bit RGB. None when a newer request overtook this one.
+
+        A file already indexed is opened as a job opens it, so the frame is exact. Until then a block of
+        frames around it is cut out with FFmpeg (``approx``: its numbering can be a frame or two off), and the
+        file is moved to the front of the indexing."""
+        try:
+            src = self.project.find(source_id)
+        except KeyError:
+            raise SessionError("That file is no longer in the project.") from None
+        if src.info is None:
+            raise SessionError(src.problem or f"{src.path.name} could not be read.")
+        info = src.info
+        total = max(1, info.frames)
+        frame = max(0, min(int(frame), total - 1))
+        values = self.settings()
+        scale = {"half": 2, "quarter": 4}.get(str(values.get("preview.resolution")), 1)
+        exact = self.indexer.ready(source_id)
+        if not exact:
+            self.indexer.first(source_id)
+
+        # The script's opening: the real file, or the block cut out around the frame.
+        if exact:
+            opening, at = [pipeline.source_line(src.path, str(paths.index_dir()))], frame
+        else:
+            start = max(0, (frame // self.PREVIEW_BLOCK) * self.PREVIEW_BLOCK - self.PREVIEW_MARGIN)
+            cut = self._preview_cut(src, start, self.PREVIEW_BLOCK + 2 * self.PREVIEW_MARGIN)
+            opening, at = [pipeline.source_line(cut, str(cut.parent))], frame - start
+
+        message, stand_ins, layers, display = "", [], [], []
+        try:
+            self._refuse_untrusted(recipe)
+            plan = pipeline.plan_job(src.path, info, recipe, values, ffmpeg=self.tool("ffmpeg"),
+                                     find_model=lambda m: models.find(self.models_folder(), m),
+                                     engine_path=self.engine_path, measure=self.measure, plugins=self.plugins(),
+                                     index_dir=str(paths.index_dir()), preview=True)
+            problems = [p.message for p in plan.errors if not p.message.startswith(("The output", "Its output"))]
+            if problems:
+                message = problems[0]
+            elif plan.route == pipeline.ROUTE_VS:
+                layers, display, stand_ins = plan.script_layers, plan.display_lines, plan.stand_ins
+        except SessionError as exc:
+            message = str(exc)
+
+        def script(with_layers: bool) -> str:
+            lines = ["import vapoursynth as vs", "from amberkit.core.vs_layers import model, recover_detail, to_16bit",
+                     "core = vs.core", *opening, "source = clip"]
+            if with_layers:
+                lines += [*layers, *display, "result = clip"]
+            lines.append(pipeline.display_source_line(info))
+            if not with_layers or not layers:
+                lines.append("result = source")  # no video layers: the picture is the source's
+            if scale > 1:
+                for name in ("source", "result"):
+                    lines.append(f"{name} = core.resize.Bicubic({name}, width=max(2, {name}.width // {scale}), "
+                                 f"height=max(2, {name}.height // {scale}))")
+            return "\n".join(lines) + "\n"
+
+        text = script(not message)
+        try:
+            rendered = self._render(text, at, ticket)
+        except PreviewError as exc:
+            if message or not layers:
+                raise SessionError(str(exc)) from None
+            message = str(ScriptError(str(exc), exc.line, text))
+            text = script(False)
+            rendered = self._render(text, at, ticket)
+        if rendered is None:
+            return None
+        return {"frames": rendered["frames"], "frame": frame, "total": total, "approx": not exact,
+                "message": message, "standIns": stand_ins, "index": self.indexer.state.get(source_id, -1),
+                "scale": scale}
+
+    def _render(self, script: str, frame: int, ticket: int | None) -> dict | None:
+        key = (script_key(script), frame)
+        cached = self._frames.get(key)
+        if cached is not None:
+            return cached
+        try:
+            rendered = self.preview_worker.render(script, frame, ["source", "result"], 1, ticket)
+        except PreviewError:
+            raise
+        if rendered is not None:
+            self._frames.limit = int(self.settings().get("preview.cache_mb") or 1024) * 1024 * 1024
+            self._frames.put(key, rendered)
+        return rendered
+
+    def _preview_cut(self, src: project.SourceFile, start: int, count: int) -> Path:
+        """Frames ``start`` to ``start + count`` of a file, cut out losslessly with FFmpeg, which jumps straight
+        there. The last few cuts are kept, so stepping through them costs nothing."""
+        folder = paths.cache_dir() / "preview" / "cuts"
+        folder.mkdir(parents=True, exist_ok=True)
+        stat = src.path.stat()
+        key = (str(src.path), stat.st_size, stat.st_mtime, start)
+        known = self._snippets.get(key)
+        if known is not None and known.is_file():
+            return known
+        info = src.info
+        assert info is not None
+        fps = info.fps or 24
+        digest = hashlib.sha256(repr(key).encode()).hexdigest()[:16]
+        target = folder / f"cut-{digest}.mkv"
+        partial = target.with_name(target.stem + ".partial.mkv")
+        at = info.video_start + start / fps
+        result = tools.run([self.tool("ffmpeg"), "-v", "error", "-nostdin", "-y", "-ss", f"{float(at):.6f}",
+                            "-i", src.path, "-map", f"0:{info.video_index}", "-frames:v", str(count),
+                            "-c:v", "ffv1", "-an", "-sn", "-f", "matroska", partial], timeout=60)
+        if result.returncode != 0 or not partial.is_file():
+            raise SessionError(f"Could not read frames from {src.path.name}: "
+                               f"{result.stderr.strip().splitlines()[-1] if result.stderr.strip() else 'FFmpeg failed'}")
+        partial.replace(target)
+        self._snippets[key] = target
+        while len(self._snippets) > 6:
+            old = self._snippets.pop(next(iter(self._snippets)))
+            old.unlink(missing_ok=True)
+            for idx in old.parent.glob(old.name + "*.bsindex"):
+                idx.unlink(missing_ok=True)
+        return target
+
     # ------------------------------------------------------------ project
 
     def open_last(self) -> None:
@@ -585,6 +733,7 @@ class Session:
             self._flag_scripts(g["recipe"])
         self._last_id = max((int(s.id[1:]) for s in self.project.sources), default=start - 1)
         self._save_state(last_folder=str(folder))
+        self._index_project()
         n = len(self.project.sources)
         self.queue.log(f"Opened {folder.name}: {n} video{'s' if n != 1 else ''}"
                        f"{', with its saved recipe and choices' if state else ''}.")
@@ -616,6 +765,7 @@ class Session:
             src.out_name = str(choice.get("name") or "")
             src.out_title = choice.get("title") if isinstance(choice.get("title"), str) else None
             src.drop = [str(d) for d in choice.get("drop", []) if isinstance(d, str)]
+            src.trim = project.trim_of(choice.get("trim"))
         target = self._project_file()
         if target is None:
             return {"saved": "", "message": "" if self.project.folder is None else "Project files are off."}
@@ -636,6 +786,8 @@ class Session:
         removed = [s for s in self.project.sources if s.id in ids and not s.removed]
         for s in removed:
             s.removed = True
+        if removed:
+            self._index_project()
         target = self._project_file()
         if removed and target is not None and not self._save_blocked:
             try:
@@ -655,6 +807,7 @@ class Session:
         self._last_id = max([self._last_id, *(int(s.id[1:]) for s in self.project.sources)])
         added = len(self.project.sources) - before
         self.queue.log(f"Added {added} file{'s' if added != 1 else ''}.")
+        self._index_project()
         return self.project_dict()
 
     # ------------------------------------------------------------ jobs
@@ -688,6 +841,7 @@ class Session:
                 plan = pipeline.plan_job(src.path, src.info, batch["recipe"], ctx.settings, ffmpeg=ctx.ffmpeg,
                                          find_model=ctx.find_model, engine_path=self.engine_path,
                                          name=given["name"], title=given["title"], drop=given["drop"],
+                                         trim=given["trim"],
                                          measure=self.measure, plugins=self.plugins(),
                                          index_dir=str(paths.index_dir()))
                 out.append((src, plan, batch["recipe"], given))
@@ -753,7 +907,7 @@ class Session:
         src = next((s for s in self.project.sources if s.path == job.path and not s.removed), None)
         if src is None:
             raise SessionError(f"{job.path.name} is not in the open project any more. Open its folder again.")
-        names = {src.id: {"name": job.out_name, "title": job.out_title, "drop": job.drop}}
+        names = {src.id: {"name": job.out_name, "title": job.out_title, "drop": job.drop, "trim": job.trim}}
         # It was asked for by name, so an output it wrote last time is replaced.
         return self.start(batches=[{"sources": [src.id], "recipe": job.recipe, "names": names}],
                           existing="overwrite" if job.state == "done" else job.existing)
@@ -807,7 +961,7 @@ class Session:
                 continue
             depends = [self.queue.add_engine(need) for need in plan.engines]
             self.queue.add_video(src.id, src.path, src.info, recipe, plan.route, depends, existing,
-                                 out_name=given["name"], out_title=given["title"],
+                                 out_name=given["name"], out_title=given["title"], trim=given["trim"],
                                  target=plan.output, drop=given["drop"])
             queued += 1
         self.queue.changed()
