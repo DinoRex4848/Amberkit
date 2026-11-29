@@ -20,14 +20,18 @@ export function StartDialog({
 }: {
   check: StartCheck;
   /** Which prompts to show. */
-  ask: { lose: boolean; existing: boolean; engines: boolean };
+  ask: { lose: boolean; existing: boolean; engines: boolean; inPlace: boolean };
   onStart: (existing: ExistingAnswer, remember: boolean) => void;
   onClose: () => void;
 }) {
   const [existing, setExisting] = useState<ExistingAnswer>("skip");
   const [remember, setRemember] = useState(false);
   const runnable = check.jobs - new Set(check.errors.map((e) => e.file)).size;
-  const askable = (ask.lose && check.warnings.length > 0) || (ask.existing && check.existing.length > 0) || (ask.engines && check.engines.length > 0);
+  const askable =
+    (ask.lose && check.warnings.length > 0) ||
+    (ask.existing && check.existing.length > 0) ||
+    (ask.engines && check.engines.length > 0) ||
+    (ask.inPlace && (check.inPlace?.length ?? 0) > 0);
 
   return (
     <Dialog
@@ -95,6 +99,18 @@ export function StartDialog({
                 { value: "rename", label: "Keep both" },
               ]}
             />
+          </section>
+        )}
+        {ask.inPlace && (check.inPlace?.length ?? 0) > 0 && (
+          <section>
+            <Eyebrow small>
+              <FileWarning size={12} className="warn-text" /> {check.inPlace!.length === 1 ? "1 FILE IS EDITED IN PLACE" : `${check.inPlace!.length} FILES ARE EDITED IN PLACE`}
+            </Eyebrow>
+            <p className="small">
+              {check.inPlace!.slice(0, 4).join(", ")}
+              {check.inPlace!.length > 4 ? ` and ${check.inPlace!.length - 4} more` : ""}: their title and track names, languages and flags are changed in the
+              files themselves. There is no copy to go back to.
+            </p>
           </section>
         )}
         {(check.kept?.length ?? 0) > 0 && (

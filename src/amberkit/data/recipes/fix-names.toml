@@ -3,7 +3,7 @@
 
 order = 7
 name = "Fix names and metadata"
-description = "No re-encode: set output names and titles in Tracks & names. Editing files in place, in seconds, arrives with milestone 4; until then the file is remuxed."
+description = "No re-encode and no new files: change titles and track names, languages and Default and Forced flags in Tracks & names, and they are written into the files themselves, in seconds (needs MKVToolNix). To write renamed copies instead, turn off Edit in place in Output."
 
 [video]
 enabled = false
@@ -16,3 +16,4 @@ enabled = true
 
 [output]
 container = "MKV"
+in_place = true

@@ -31,6 +31,8 @@ ROUTE_FFMPEG = "Encode → mux"
 ROUTE_REMUX = "Remux"
 #: The video copied from an output made before (its fingerprint matches), the tracks from the source.
 ROUTE_REUSE = "Remux, video kept"
+#: Names, languages and flags changed in the source itself (MKVToolNix), asked for in Output (rule 9).
+ROUTE_IN_PLACE = "Edit in place"
 
 #: ffprobe colour names → zimg (VapourSynth resize) names.
 MATRIX = {"bt709": "709", "bt470bg": "470bg", "smpte170m": "170m", "smpte240m": "240m", "bt2020nc": "2020ncl",
@@ -528,7 +530,8 @@ def plan_job(
     container = container_of(recipe)
     drop, container_warnings = container_drops(info, frozenset(drop), container,
                                                bool(recipe.get("output", {}).get("video_only")))
-    output = output_path(source, recipe, settings, name)
+    in_place = bool(recipe.get("output", {}).get("in_place"))
+    output = source if in_place else output_path(source, recipe, settings, name)
     plan = Plan(route=ROUTE_REMUX, output=output, partial=partial_of(output), frames=info.frames,
                 keeps=_keeps(info, drop))
     problems = plan.problems
@@ -556,7 +559,8 @@ def plan_job(
     kept = plan.frames
     problems += [Problem("warn", w) for w in container_warnings]
     if output.resolve() == source.resolve():
-        problems.append(Problem("error", "The output would replace the source. Choose another output folder."))
+        if not in_place:
+            problems.append(Problem("error", "The output would replace the source. Choose another output folder."))
     out_folder = str(recipe.get("output", {}).get("folder") or "")
     if foreign_folder(out_folder):
         problems.append(Problem("error", f"The output folder {out_folder} is a path from another computer. "
@@ -604,6 +608,30 @@ def plan_job(
                                         "base picture is kept where the file has one."))
 
     resizes = any(a.split(":")[0] in ("-vf", "-filter") for a in video_args)
+    if in_place:
+        # The file itself gets new names and flags: nothing else can change without writing a new file.
+        plan.route = ROUTE_IN_PLACE
+        plan.size, plan.script, plan.ffmpeg, plan.fingerprint = None, "", [], {}
+        why = ""
+        media = [c for c in arrangement if c["id"][:1] in "as"]
+        source_order = [c["id"] for c in tracks.source_arrangement(info) if c["id"][:1] in "as"]
+        if layers:
+            why = "it has video layers on"
+        elif encode_on:
+            why = "Encode is on"
+        elif source.suffix.lower() != ".mkv" or container != "mkv":
+            why = "only MKV files can be edited in place"
+        elif seek:
+            why = "the file has a trim"
+        elif name:
+            why = "an output name is typed for it (a file edited in place keeps its name)"
+        elif drop or [c["id"] for c in media] != source_order:
+            why = "tracks are left out or moved, which needs a new file"
+        if why:
+            problems.append(Problem("error", f"{source.name} cannot be edited in place: {why}. Turn off Edit in "
+                                             "place in Output to write a new file instead."))
+        plan.expected = outputs.expected(info, arrangement, drop, title)
+        return plan
     if reuse_from is not None:
         # The picture is already made: copied from the earlier output, whose timing it keeps (a trim is in
         # it already, so only the source's tracks are cut).

@@ -56,10 +56,13 @@ simple = { encoder = "av1", rate = "quality", quality = 20, preset = "6", depth 
 
 [tracks]
 enabled = true
+items = [{ id = "t1", enabled = true }, { id = "t2", enabled = true }]   # Audio & subtitles, Episode names
 
 [output]
 container = "MKV"
 folder = ""                    # "" writes beside the source, in a folder called Amberkit
+video_only = false             # true leaves out audio, subtitles, fonts and chapters
+in_place = false               # true edits the files themselves (names and flags only), see Existing outputs
 ```
 
 `folder` is a full path. In a project file, a folder inside the project's folder is kept relative to it (`folder = "Done"`), so the project still works when the folder is moved or opened on another computer. A full path from another kind of system (`D:\Out` read on Linux) is not guessed at: the job says so and asks for another output folder.

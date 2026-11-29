@@ -52,11 +52,12 @@ answers = [
 ]
 
 [[prompt]]
-id = "reuse_mismatch"
-label = "A reused output's video no longer matches the recipe"
-example = "The video in S01E02.mkv was made with different settings and will be redone."
+id = "edit_in_place"
+wired = true
+label = "Files are to be edited in place"
+example = "3 files will have their names and flags changed in place. There is no copy to go back to."
 answers = [
-  { value = "redo", label = "Always redo the video" },
+  { value = "continue", label = "Always go ahead" },
 ]
 
 [[prompt]]

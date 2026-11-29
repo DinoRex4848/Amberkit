@@ -1163,6 +1163,17 @@ export function OutputEditor({
             </label>
             <Switch on={recipe.output.video_only} onChange={(video_only) => onOutput({ video_only })} label="Video only" />
           </div>
+          <div className="form-row padded">
+            <label>
+              Edit the files in place
+              <span className="help">
+                Changes the files themselves instead of writing new ones: only their title and their tracks&apos; names, languages and Default and Forced
+                flags, as set in Tracks &amp; names. Takes seconds, but there is no copy to go back to. Needs MKVToolNix and MKV files, with the video layers
+                and Encode off, every track kept in its place, and no trim or output name.
+              </span>
+            </label>
+            <Switch on={!!recipe.output.in_place} onChange={(in_place) => onOutput({ in_place })} label="Edit the files in place" />
+          </div>
           <dl className="facts">
             <dt>File name</dt>
             <dd>The source's name, or the one typed in Tracks &amp; names (Settings &gt; Defaults &gt; Output naming pattern)</dd>

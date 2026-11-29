@@ -36,3 +36,11 @@ If an output made before changes between Start and its turn in the queue (for ex
 ## Where the last output is remembered
 
 The project file keeps each file's last output under `output`, relative to the project's folder (see [Project files](recipes.md#project-files)). An output on another drive than the project (Windows) is not remembered, since saved paths are never absolute (rule 10); Start then only finds outputs at the place the job writes.
+
+## Editing the files themselves
+
+Output > **Edit the files in place** changes the files you opened instead of writing new ones: their title, and their tracks' names, languages and Default and Forced flags, as set in Tracks & names. The starter recipe **Fix names and metadata** has it on. It takes seconds per file, whatever its size.
+
+This is the one exception to "sources are never modified" (rule 9), so it is only done when asked for, and the check before Start says which files will change (Settings > Prompts > *Files are to be edited in place* can stop asking). There is no copy to go back to.
+
+Only what can be changed without writing a new file is allowed: MKV files, with the video layers and Encode off, every track kept in its place, no trim, and no output name (a file edited in place keeps its name). Anything else is refused before Start, saying why; turn the switch off to write new files instead. It needs MKVToolNix. After the edit the file is read again: its names and flags must be the ones asked for. Settings > Defaults > *Keep the source's modified time* keeps the file's own time.

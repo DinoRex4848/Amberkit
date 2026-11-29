@@ -99,7 +99,8 @@ def normalize(raw: dict[str, Any], *, name: str = "") -> dict[str, Any]:
                    "items": [{**item, "enabled": bool(items.get(item["id"], {}).get("enabled", True))}
                              for item in TRACK_ITEMS]},
         "output": {"container": str(output.get("container") or "MKV").upper(),
-                   "folder": str(output.get("folder") or ""), "video_only": bool(output.get("video_only", False))},
+                   "folder": str(output.get("folder") or ""), "video_only": bool(output.get("video_only", False)),
+                   "in_place": bool(output.get("in_place", False))},
     }
 
 
@@ -124,6 +125,7 @@ def compact(recipe: dict[str, Any]) -> dict[str, Any]:
         "encode": {"enabled": r["encode"]["enabled"], "mode": r["encode"]["mode"], "simple": r["encode"]["simple"],
                    **({"advanced": r["encode"]["advanced"]} if r["encode"]["advanced"] else {})},
         "output": {"container": r["output"]["container"], "video_only": r["output"]["video_only"],
+                   **({"in_place": True} if r["output"]["in_place"] else {}),
                    **({"folder": r["output"]["folder"]} if r["output"]["folder"] else {})},
     })
 

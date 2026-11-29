@@ -212,7 +212,8 @@ export interface Recipe {
   video: { enabled: boolean; layers: Layer[] };
   encode: EncodePart;
   tracks: { enabled: boolean; items: { id: string; title: string; summary: string; enabled: boolean }[] };
-  output: { container: string; folder: string; video_only: boolean };
+  /** ``in_place``: change the files themselves (names and flags only) instead of writing new ones. */
+  output: { container: string; folder: string; video_only: boolean; in_place?: boolean };
 }
 
 export interface Group {
@@ -352,6 +353,8 @@ export interface StartCheck {
   /** Outputs made before whose picture is kept (core/outputs.py): "done" (skipped), "rename", "names"
    *  (edited in place) or "reuse" (a remux taking the video from it). */
   kept?: { file: string; output: string; route: "done" | "rename" | "names" | "reuse"; why: string }[];
+  /** Files to be edited in place (Output > Edit the files in place). */
+  inPlace?: string[];
 }
 
 export interface JobDetails {

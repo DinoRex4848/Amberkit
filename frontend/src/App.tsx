@@ -115,7 +115,7 @@ export function App() {
   const [log, setLog] = useState<LogLine[]>([]);
   const [models, setModels] = useState<ModelsInfo>({ models: [], problems: [], folder: "" });
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
-  const [startCheck, setStartCheck] = useState<{ check: StartCheck; batches: StartBatch[]; ask: { lose: boolean; existing: boolean; engines: boolean }; existing: ExistingAnswer } | null>(null);
+  const [startCheck, setStartCheck] = useState<{ check: StartCheck; batches: StartBatch[]; ask: { lose: boolean; existing: boolean; engines: boolean; inPlace: boolean }; existing: ExistingAnswer } | null>(null);
   const everConnected = useRef(false);
   const modelJobsDone = useRef(new Set<string>());
   const [closeAsk, setCloseAsk] = useState(false);
@@ -897,12 +897,14 @@ export function App() {
         lose: values["prompts.would_lose"] !== "continue",
         existing: !existing,
         engines: values["prompts.engine_build"] !== "build",
+        inPlace: values["prompts.edit_in_place"] !== "continue",
       };
       const needed =
         check.errors.length > 0 ||
         (ask.lose && check.warnings.length > 0) ||
         (ask.existing && check.existing.length > 0) ||
-        (ask.engines && check.engines.length > 0);
+        (ask.engines && check.engines.length > 0) ||
+        (ask.inPlace && (check.inPlace?.length ?? 0) > 0);
       if (needed) setStartCheck({ check, batches, ask, existing: existing || "skip" });
       else await runStart(batches, existing || "overwrite");
     } catch (e) {
@@ -920,6 +922,7 @@ export function App() {
         if (ask.lose && check.warnings.length) changeSetting("prompts.would_lose", "continue");
         if (ask.existing && check.existing.length) changeSetting("prompts.output_exists", answer);
         if (ask.engines && check.engines.length) changeSetting("prompts.engine_build", "build");
+        if (ask.inPlace && check.inPlace?.length) changeSetting("prompts.edit_in_place", "continue");
       }
       void runStart(batches, existing);
     },

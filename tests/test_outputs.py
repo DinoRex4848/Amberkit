@@ -139,3 +139,66 @@ def test_keeping_the_picture_for_real(tmp_path):
     state = json.loads((src.parent / "amberkit-project.json").read_text(encoding="utf-8"))
     assert state["files"]["E01.mkv"]["output"] == "Amberkit/Renamed.mkv"
     assert made  # (the first encode's time; every later run kept its picture)
+
+
+def in_place_recipe():
+    r = recipes.load("remux-languages")
+    r["tracks"]["enabled"] = True
+    r["output"]["in_place"] = True
+    return r
+
+
+def test_editing_in_place_is_only_for_names_and_flags():
+    p = plan(in_place_recipe(), title="New", arrangement=[{"id": "a1", "name": "Japanese"}, {"id": "a2", "default": True}])
+    assert p.route == pipeline.ROUTE_IN_PLACE and not p.errors and p.output == Path("/v/E01.mkv") and p.ffmpeg == []
+    assert p.expected["title"] == "New" and p.expected["tracks"][0]["name"] == "Japanese"
+    for kw, why in ((dict(arrangement=[{"id": "a2"}, {"id": "a1"}]), "moved"),
+                    (dict(arrangement=[{"id": "a2", "keep": False}]), "left out"),
+                    (dict(name="Other"), "output name"), (dict(trim=(10, 20)), "trim")):
+        errors = [e.message for e in plan(in_place_recipe(), **kw).errors]
+        assert any(why in e for e in errors), (kw, errors)
+    r = in_place_recipe()
+    r["encode"]["enabled"] = True
+    assert any("Encode is on" in e.message for e in plan(r).errors)
+    assert recipes.compact(in_place_recipe())["output"]["in_place"] is True
+    assert "in_place" not in recipes.compact(recipes.load("remux-languages"))["output"]
+
+
+@needs_ffmpeg
+@pytest.mark.skipif(not shutil.which("mkvpropedit"), reason="needs MKVToolNix")
+def test_editing_in_place_for_real(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from amberkit.server.app import create_app
+
+    src = tmp_path / "v" / "E01.mkv"
+    src.parent.mkdir()
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=12:duration=1",
+                    "-f", "lavfi", "-i", "sine=duration=1", "-map", "0", "-map", "1", "-c:v", "ffv1", "-c:a", "flac",
+                    "-metadata", "title=Old", "-metadata:s:a:0", "language=jpn", str(src)], check=True)
+    size = src.stat().st_size
+    hdr = {"x-amberkit-token": "t"}
+    c = TestClient(create_app("t", web_dir=tmp_path / "noweb"), base_url="http://127.0.0.1:1")
+    proj = c.post("/api/project/open", json={"folder": str(src.parent)}, headers=hdr).json()["project"]
+    recipe = proj["groups"][0]["recipe"]
+    recipe["video"]["layers"] = []
+    recipe["encode"]["enabled"] = False
+    recipe["output"]["in_place"] = True
+    body = {"sources": ["s1"], "recipe": recipe,
+            "names": {"s1": {"title": "Fixed title", "tracks": [{"id": "a1", "name": "Japanese", "lang": "jpn"}]}}}
+    check = c.post("/api/queue/check", json=body, headers=hdr).json()
+    assert check["errors"] == [] and check["inPlace"] == ["E01.mkv"] and check["existing"] == []
+    c.post("/api/queue/start", json=body, headers=hdr)
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        job = c.get("/api/bootstrap", headers=hdr).json()["queue"][0]
+        if job["state"] not in ("queued", "running"):
+            break
+        time.sleep(0.2)
+    assert job["state"] == "done", c.get(f"/api/queue/{job['id']}", headers=hdr).json()["log"]
+    info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags:stream_tags", "-of",
+                                      "json", str(src)], capture_output=True, text=True).stdout)
+    assert info["format"]["tags"]["title"] == "Fixed title"
+    assert info["streams"][1]["tags"]["title"] == "Japanese"
+    assert abs(src.stat().st_size - size) < 4096 and not list(src.parent.glob("*.partial*"))
+    assert not (src.parent / "Amberkit").exists()  # no new file was written

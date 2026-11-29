@@ -459,6 +459,9 @@ class Queue:
         if job.target is not None and plan.output.resolve() != job.target.resolve():
             raise RuntimeError(f"Its output would now be {plan.output}, not {job.target.name} as when it was "
                                "queued: the output settings changed. Start it again to check the new place.")
+        if plan.route == pipeline.ROUTE_IN_PLACE:
+            self._edit_in_place(job, ctx, plan)
+            return
         # An output made before may already have the picture (rule 4): keep what can be kept.
         if job.reuse and self._keep_from(job, ctx, info, plan):
             return
@@ -493,7 +496,33 @@ class Queue:
         os.replace(plan.partial, final)
         self._finished(job, ctx, final, f"finished. Output checked and saved as {final.name}.")
 
-    def _finished(self, job: Job, ctx: Context, final: Path, said: str) -> None:
+    def _edit_in_place(self, job: Job, ctx: Context, plan: Plan) -> None:
+        """Give the file itself new names, languages and flags (the one change to a source, asked for in
+        Output, rule 9), then check it has them."""
+        assert job.path
+        if ctx.mkvpropedit is None:
+            raise RuntimeError("Editing files in place needs MKVToolNix, which was not found. Install it, or set "
+                               "its folder in Settings > Tools & runtime.")
+        before = probe(job.path, ctx.ffprobe)
+        was = job.path.stat()
+        args = outputs.propedit_args(job.path, plan.expected, before)
+        job.detail = "Editing in place"
+        self.changed()
+        self.log(f"{job.name}: editing in place: mkvpropedit {' '.join(args[1:])}")
+        done = tools.run([ctx.mkvpropedit, *args], timeout=300)
+        if done.returncode not in (0, 1):  # 1: done, with warnings
+            lines = (done.stdout + done.stderr).strip().splitlines()
+            raise RuntimeError(f"mkvpropedit could not edit {job.path.name}: {lines[-1] if lines else 'no reason given'}")
+        if not outputs.same_meta(outputs.actual(probe(job.path, ctx.ffprobe)), plan.expected):
+            raise RuntimeError(f"{job.path.name} was edited, but its names are still not the ones asked for.")
+        if ctx.settings.get("defaults.keep_modified_time"):
+            try:
+                os.utime(job.path, (was.st_atime, was.st_mtime))  # the file keeps its own time
+            except OSError:
+                pass
+        self._finished(job, ctx, job.path, "edited in place: names and flags changed.", remember=False)
+
+    def _finished(self, job: Job, ctx: Context, final: Path, said: str, remember: bool = True) -> None:
         if ctx.settings.get("defaults.keep_modified_time") and job.path:
             try:
                 source_time = job.path.stat().st_mtime
@@ -504,6 +533,8 @@ class Queue:
         job.state, job.progress = "done", 100
         job.detail = f"Finished in {_duration(time.time() - job.started)}"
         self.log(f"{job.name}: {said}", "ok")
+        if not remember:
+            return
         try:
             self.after_output(job)
         except Exception:  # noqa: BLE001 - remembering the output is a convenience

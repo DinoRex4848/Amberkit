@@ -1039,6 +1039,7 @@ class Session:
         plans = self._plans(self._batches(source_ids, recipe, names, batches))
         errors, warnings, existing, engines_needed = [], [], [], {}
         kept: list[dict[str, str]] = []
+        in_place: list[str] = []
         for src, plan, _, _ in plans:
             problem = self._busy(src, plan)
             if problem:
@@ -1048,6 +1049,10 @@ class Session:
             for p in plan.problems:
                 if p.level == "warn" and p.message not in warnings:
                     warnings.append(p.message)
+            if plan.route == pipeline.ROUTE_IN_PLACE:
+                if not plan.errors:
+                    in_place.append(src.path.name)
+                continue
             earlier = self._earlier(src, plan)
             if earlier and earlier[0] != outputs.FULL:
                 kept.append({"file": src.path.name, "output": earlier[2].name, "route": earlier[0], "why": earlier[1]})
@@ -1061,7 +1066,7 @@ class Session:
             for problem in runtime["problems"]:
                 errors.insert(0, {"file": "", "message": problem})
         return {"jobs": len(plans), "errors": errors, "warnings": warnings, "existing": existing,
-                "engines": list(engines_needed.values()), "kept": kept}
+                "engines": list(engines_needed.values()), "kept": kept, "inPlace": in_place}
 
     def start(self, source_ids: list[str] | None = None, recipe: dict | None = None, existing: str = "overwrite",
               names: dict | None = None, *, batches: list[dict] | None = None) -> dict[str, Any]:
@@ -1079,13 +1084,13 @@ class Session:
                 skipped.append(src.path.name)
                 self.queue.log(f"{src.path.name}: not queued. {plan.errors[0].message}", "warn")
                 continue
-            earlier = self._earlier(src, plan)
+            earlier = None if plan.route == pipeline.ROUTE_IN_PLACE else self._earlier(src, plan)
             if earlier and earlier[0] == outputs.DONE:
                 skipped.append(src.path.name)
                 self.queue.log(f"{src.path.name}: skipped, its output {earlier[2].name} is already up to date.")
                 continue
             reuse = {"from": str(earlier[2]), "route": earlier[0]} if earlier and earlier[0] != outputs.FULL else None
-            if reuse is None and plan.output.exists() and existing == "skip":
+            if reuse is None and plan.route != pipeline.ROUTE_IN_PLACE and plan.output.exists() and existing == "skip":
                 skipped.append(src.path.name)
                 self.queue.log(f"{src.path.name}: skipped, its output already exists.")
                 continue

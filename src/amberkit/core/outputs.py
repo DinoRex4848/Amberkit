@@ -90,7 +90,7 @@ def actual(info: MediaInfo) -> dict[str, Any]:
                        for t in info.tracks]}
 
 
-def _same_meta(a: dict[str, Any], b: dict[str, Any]) -> bool:
+def same_meta(a: dict[str, Any], b: dict[str, Any]) -> bool:
     def norm(m: dict[str, Any]) -> tuple:
         return (m.get("title") or "", tuple((t["kind"], t["name"] or "", language_code(t["lang"]), bool(t["default"]),
                                             bool(t["forced"])) for t in m.get("tracks", [])))
@@ -107,7 +107,7 @@ def classify(fp: dict[str, str], wanted: dict[str, Any], existing: MediaInfo, sa
         return FULL, "its picture was made with other settings"
     if existing.tags.get(TAG_TRACKS, "") != fp.get("tracks"):
         return REUSE, "only its tracks change: the video is taken from it"
-    if not _same_meta(actual(existing), wanted):
+    if not same_meta(actual(existing), wanted):
         return NAMES, "only names or flags change"
     return (DONE, "it is up to date") if same_path else (RENAME, "it only needs its new file name")
 
