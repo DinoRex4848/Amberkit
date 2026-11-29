@@ -17,11 +17,13 @@ Amberkit is a Python program with a web interface. A Qt window shows the interfa
         └───────────────┬──────────────────────────────┘
                         ▼
         ┌────────────────── Core (no UI code) ─────────┐
-        │ settings · themes · paths · (later: recipes,  │
-        │ jobs, queue, VapourSynth, FFmpeg, models)     │
+        │ settings · themes · project · models ·        │
+        │ engines · pipeline · queue · session          │
         └───────────────┬──────────────────────────────┘
-                        ▼
-        Data files: themes, settings schema, shortcuts, prompts
+           │ spawns one per job      ▼
+           ▼               Data files: themes, settings schema,
+   Worker process          shortcuts, prompts, encoders
+   (engine build, or VapourSynth → FFmpeg, or FFmpeg alone)
 ```
 
 ## The pieces
@@ -37,8 +39,19 @@ So far:
 | `paths.py` | Where files go: per-user config and data folders from `platformdirs`. `AMBERKIT_HOME` redirects everything to one folder (tests now, portable mode later). |
 | `themes.py` | Loads theme files from the package and the user's themes folder, checks every token is present and is a colour. Files may be UTF-8 with or without a byte-order mark; a broken file is skipped with a message, never a crash. |
 | `settings.py` | Loads the settings schema, reads and writes the user's `settings.toml`, validates every value. A change is kept only if the file was written. |
-| `encode.py` | The Encode part: turns Simple-mode choices into FFmpeg video arguments, and checks Advanced-mode arguments for options that touch other streams, inputs or outputs. The check is a blocklist of the usual mistakes, not a guarantee; see [follow-ups](follow-ups.md). |
-| `demo.py` | The placeholder project the shell shows in milestone 0. Each milestone replaces part of it. |
+| `tools.py` | Finds FFmpeg and ffprobe as full paths (rule 10), runs subprocesses with UTF-8 and no console window, ends a process and its children on cancel. |
+| `probe.py` | Reads a media file with ffprobe: size, frame rate, frames, colour tags, HDR, tracks, attachments, chapters. |
+| `project.py` | Opens a folder or adds files, probes them in parallel, groups files with matching tracks into layouts, and gives the interface its project data. The starting recipe lives here. |
+| `models.py` | Lists `.onnx` models in the models folder and reads their scale, precision and fp32 islands; adds a model by copying it in. |
+| `engines.py` | Builds TensorRT engines from ONNX (fixing the size, converting to FP16 with fp32 islands), checks them on a test picture, and keeps them in a cache named by model checksum, size, precision, GPU and TensorRT version. |
+| `convert.py` | Converts `.pth` / `.safetensors` weights to an ONNX model package: rebuilds the network with an adapter (`src/amberkit/adapters`) or spandrel, exports it, checks it against PyTorch with ONNX Runtime. |
+| `trt_runtime.py` | Runs an engine on pictures with TensorRT's Python API and the CUDA bindings: one execution context, stream and pinned buffers per session. |
+| `vs_layers.py` | The video layers as VapourSynth functions (`model`, `recover_detail`), imported by job scripts. |
+| `pipeline.py` | Plans a job without running anything: the route, the VapourSynth script, the FFmpeg command, engines needed, and problems to warn about. Pure data, so it is tested without a GPU. |
+| `worker.py` | `python -m amberkit.core.worker job.json`: runs one engine build or job in its own process and reports progress as JSON lines. |
+| `queue.py` | The queue: one job at a time, engine builds ahead of the jobs that need them, re-planning each job just before it runs, verifying outputs and renaming them into place, cancelling. |
+| `session.py` | One running Amberkit: the open project, models, engines, runtime status and queue, read from Settings. The server is a thin layer over it (rule 1). |
+| `encode.py` | The Encode part: turns Simple-mode choices into FFmpeg video arguments, and checks Advanced-mode arguments against an allowlist of video options, refusing anything that touches other streams, inputs, outputs or other files. The option list is in `ALLOWED_OPTIONS`; see [follow-ups](follow-ups.md). |
 
 ### Data files: `src/amberkit/data`
 
@@ -74,13 +87,24 @@ A FastAPI app (`app.py`), run by Uvicorn in a background thread (`runner.py`).
 | `POST /api/settings/reset` | Reset one category to defaults |
 | `POST /api/shell/pick-folder` | Native folder picker (window only) |
 | `POST /api/shell/reveal` | Open the themes or settings folder in the file manager |
-| `WS /ws` | Progress events. In milestone 0 a placeholder job ticks forward to prove the channel. |
+| `POST /api/project/open` | Open a folder: `{"folder": "…"}` |
+| `POST /api/project/add` | Add files: `{"files": ["…"]}` |
+| `GET /api/models`, `POST /api/models/add` | List models; add an `.onnx`, or queue converting weights |
+| `POST /api/models/engine` | Queue an engine build by hand: `{"model": "…", "width": 1920, "height": 1080}` |
+| `GET /api/runtime` | FFmpeg, VapourSynth, TensorRT and GPU, with plain-language problems |
+| `POST /api/queue/check` | What starting jobs involves: problems, warnings, existing outputs, engines to build |
+| `POST /api/queue/start` | Queue jobs: `{"sources": […], "recipe": {…}, "existing": "skip"}` |
+| `POST /api/queue/cancel`, `/remove`, `/clear` | Change the queue |
+| `GET /api/queue/{job}` | A job's script, commands, output and log (rule 2) |
+| `POST /api/shell/pick-files`, `/show-file` | Native file picker; open the folder of a finished output (window only) |
+| `WS /ws` | Events from the core: `queue` (the whole queue when it changes), `progress` (a running job's percent, speed and time left), `log` (a new log line). |
 
 ### Window: `src/amberkit/shell`
 
 A `QMainWindow` holding a `QWebEngineView`. It starts the server, then loads `http://127.0.0.1:<port>/?token=…`.
 
-- **Native pickers.** The page cannot open a native folder dialog, so it asks the server, and the server asks the window through `ShellHooks`. The dialog runs on the Qt thread; the server thread waits for the answer.
+- **Native pickers.** The page cannot open a native folder or file dialog, so it asks the server, and the server asks the window through `ShellHooks`. The dialog runs on the Qt thread; the server thread waits for the answer.
+- **Closing while a job runs** asks first, then stops the queue, which ends the worker and deletes its unfinished output.
 - **Locked down.** A request interceptor blocks anything that is not the loopback server. Links elsewhere open in the system browser. The profile is off the record, and permissions such as camera and screen capture are denied.
 - **Qt is optional for the core.** PySide6 is the `desktop` extra and is imported only when the window opens. `amberkit serve` runs without it.
 
@@ -90,20 +114,23 @@ React 19 + TypeScript, built by Vite into the Python package.
 
 | Path | Holds |
 | --- | --- |
-| `src/App.tsx` | Loads the bootstrap, applies appearance, owns the project state, settings saves, keyboard shortcuts |
+| `src/App.tsx` | Loads the bootstrap, applies appearance, owns the project, queue and log state, settings saves, keyboard shortcuts, opening folders and the start flow |
 | `src/views/` | Work and Library sections |
 | `src/components/` | Top bar, panels, recipe cards, preview, Settings, shared controls |
-| `src/lib/` | API client, appearance (theme tokens onto CSS variables), shortcuts, toasts, right-click menus, live progress (`progress.tsx`), pointer drags (`pointer.ts`) |
+| `src/lib/` | API client, appearance (theme tokens onto CSS variables), shortcuts, toasts, right-click menus, the event connection and live progress (`progress.tsx`), pointer drags (`pointer.ts`) |
 | `src/styles/` | `base.css` (tokens, controls), `layout.css`, `work.css`, `settings.css` |
 
 Themes reach the interface as data: `applyAppearance()` writes each token to a CSS variable on the root (`--accent`, `--panel`, …). Components only ever use those variables.
 
 **Keeping it fast.** Live progress arrives about once a second, so it is kept out of the project state. `ProgressProvider` owns the WebSocket and the percentages, and only the small components that show a percentage (`useProgress()`) re-render on a tick. The big panels (`SourcesPanel`, `PreviewStage`, `RecipePanel`) are memoised and receive stable callbacks, so an edit in one does not redraw the others. Recipe and encode edits are passed as functions of the latest value (`onChange(r => …)`), so a slow reply or two quick clicks never undo each other. Settings saves go to the core one at a time, in order. Every pointer drag goes through `trackPointer()`, which also cleans up when the system cancels the drag.
 
-**Unwired controls.** Many controls in milestone 0 have no feature behind them yet. Using one shows a "Not wired yet" message naming the milestone that brings it, and unwired settings carry a NOT WIRED tag. This keeps a missing feature from looking like a bug.
+**Unwired controls.** Many controls have no feature behind them yet. Using one shows a "Not wired yet" message naming the milestone that brings it, and unwired settings carry a NOT WIRED tag. This keeps a missing feature from looking like a bug.
 
 ## Why it is built this way
 
 - **Web UI in a Qt window, not Qt widgets.** The interface needs a before/after wipe, a timeline, drag-to-reorder and theming. A browser engine does these easily. Qt contributes what a page cannot: native file pickers and, later, real file paths on drag and drop. Video is previewed as rendered frames, so the web view's codec support does not matter.
 - **A server between UI and core, even in the window.** It keeps rule 1 honest: the window gets no shortcut into the core that a command line could not also use. It also gives a browser mode for free, which makes interface work faster.
+- **Jobs in worker processes.** TensorRT, VapourSynth and its plugins run in a child process per job, never in the app. A crash ends one job; cancelling is ending a process tree; and the app stays responsive while a GPU is busy.
+- **The model backend is TensorRT's Python API, not vs-mlrt** (milestone 1). vs-mlrt publishes only Windows builds, so on Linux it would need compiling against TensorRT's headers, and its Windows TensorRT bundle is a 2.7 GB download. TensorRT, the CUDA bindings, VapourSynth and BestSource all install from pip on both systems. Measured on an RTX 4080 Super with PLKSR Mini at 1080p → 4K: the engine alone runs at 14.6 fps, the full VapourSynth pipeline at 13.4 fps (92%). The model is the bottleneck, not the pipeline. The backend sits behind `vs_layers.model`, so vs-mlrt or another backend can be added later.
+- **Frames go to FFmpeg as Y4M through a pipe, from Amberkit's own worker rather than `vspipe`.** The pip VapourSynth's `vspipe` needs a per-user configuration file to find Python; evaluating the script in the worker needs none. The script is still a normal `.vpy` that `vspipe` can run.
 - **Settings as a schema file.** One definition drives the Settings window, validation, and later the generated reference docs, so the three cannot drift apart.

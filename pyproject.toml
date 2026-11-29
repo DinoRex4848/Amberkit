@@ -16,6 +16,26 @@ dependencies = [
 
 [project.optional-dependencies]
 desktop = ["PySide6>=6.8,<7"]
+# The processing runtime (rule 11: exact versions). VapourSynth, BestSource,
+# TensorRT and the CUDA bindings all come as wheels on Linux and Windows.
+runtime = [
+    "vapoursynth==82",
+    "vapoursynth-bestsource==23",
+    "tensorrt-cu12==11.3.0.99",
+    "cuda-bindings==12.9.11",
+    "numpy>=2.1,<3",
+    "onnx==1.23.2",
+]
+# Converting .pth / .safetensors weights to ONNX. CPU PyTorch is enough: the
+# conversion runs once per model and takes seconds. The installer will fetch
+# this on demand (milestone 6); the development setup installs it.
+convert = [
+    "torch==2.14.1",
+    "torchvision==0.29.1",
+    "spandrel==0.4.2",
+    "safetensors==0.8.0",
+    "onnxruntime==1.32.0",
+]
 
 [project.scripts]
 amberkit = "amberkit.__main__:main"
@@ -34,6 +54,15 @@ artifacts = ["src/amberkit/web/**"]
 
 [tool.uv]
 default-groups = ["dev"]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

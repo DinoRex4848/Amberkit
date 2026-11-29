@@ -136,6 +136,9 @@ p {
 ::-webkit-scrollbar-thumb:hover {
   background-color: var(--line-2);
 }
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
 ::-webkit-scrollbar-track {
   background: transparent;
 }
@@ -264,6 +267,15 @@ kbd {
 }
 .btn.icon-only {
   padding: 8px;
+}
+/* For actions that throw work away. */
+.btn.danger {
+  background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+  color: var(--danger);
+}
+.btn.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 22%, transparent);
 }
 .btn.primary {
   background: var(--accent);

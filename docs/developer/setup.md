@@ -7,8 +7,8 @@ Until the installer arrives (milestone 6), Amberkit runs from a development envi
 - **[uv](https://docs.astral.sh/uv/getting-started/installation/)**. It manages Python for the project, so the system's Python does not matter.
 - **[Node.js](https://nodejs.org/) 20 or newer**, with npm.
 - **Git.**
-
-A GPU is not needed yet. Milestone 1 brings the NVIDIA runtime.
+- **FFmpeg**, installed on the system (`ffmpeg` and `ffprobe`). On Fedora, the RPM Fusion build; on Windows, a build such as gyan.dev's, with its `bin` folder on `PATH` or set in Settings > Tools & runtime. A managed copy arrives with the installer (milestone 6).
+- **An NVIDIA GPU with a current driver**, for model layers. No CUDA toolkit is needed: the CUDA and TensorRT libraries come as Python packages. Without one, everything except model layers still works.
 
 ## Set up
 
@@ -30,7 +30,7 @@ powershell -ExecutionPolicy Bypass -File scripts\dev-setup.ps1
 
 The script:
 
-1. Creates `.venv` with Python 3.13 and installs Amberkit with the desktop window (`uv sync --extra desktop`).
+1. Creates `.venv` with Python 3.13 and installs Amberkit with the desktop window and the processing runtime (`uv sync --extra desktop --extra runtime --extra convert`). The runtime is VapourSynth, BestSource, TensorRT, the CUDA bindings and ONNX, at the exact versions in `pyproject.toml` (rule 11). It is about 3 GB, mostly TensorRT. The `convert` extra adds CPU PyTorch, spandrel and ONNX Runtime (about 1 GB) for converting `.pth` and `.safetensors` weights; PyTorch comes from PyTorch's own CPU package index, set in `pyproject.toml`.
 2. Installs the frontend packages (`npm ci` in `frontend/`).
 3. Builds the interface into `src/amberkit/web/`, where the Python package serves it from.
 
@@ -74,7 +74,9 @@ Run `npm run build` again before using the window, which always serves the built
 cd frontend && npm run typecheck    # frontend types
 ```
 
-The tests cover the core (themes, settings), the server (token, host check, settings API, WebSocket), and two project rules: the core has no UI imports, and every text file is opened as UTF-8.
+The tests cover the core (themes, settings, encode arguments, job planning, probing, folder scanning), the server (token, host check, settings API, WebSocket), and two project rules: the core has no UI imports, and every text file is opened as UTF-8. With FFmpeg installed, one test also runs a real encode job end to end through the server, queue and worker. Nothing in the tests needs a GPU.
+
+To try a model job from the command line, run a job script by hand: every job writes its VapourSynth script to its job folder, and the Report tab shows the folder and the command.
 
 ## Taking screenshots without a display
 

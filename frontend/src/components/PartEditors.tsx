@@ -1,5 +1,17 @@
-import { Info } from "lucide-react";
-import type { Project, Recipe, Track } from "../lib/types";
+import { FolderOpen, Info } from "lucide-react";
+import { api } from "../lib/api";
+import { useNotify } from "../lib/notify";
+import type { Project, Recipe, Source, Track } from "../lib/types";
+
+const stem = (name: string) => name.replace(/\.[^.]+$/, "");
+
+/** A title made safe as a file name on Windows and Linux. */
+const cleanName = (text: string) =>
+  text
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\.+$/, "");
 import { Checkbox, Eyebrow, Tag } from "./controls";
 
 function Banner({ text }: { text: string }) {
@@ -21,15 +33,23 @@ export function TracksEditor({
   project,
   group,
   onToggleKeep,
+  onNames,
 }: {
   project: Project;
   group: string;
   onToggleKeep: (layout: string, track: string, keep: boolean) => void;
+  /** Change output names and titles: a function from each file to its new names. */
+  onNames: (ids: string[], fn: (s: Source) => Partial<Source>) => void;
 }) {
   const files = project.sources.filter((src) => src.group === group);
   const layouts = project.layouts
     .map((l) => ({ ...l, files: files.filter((f) => f.layout === l.id) }))
-    .filter((l) => l.files.length > 0);
+    .filter((l) => l.files.length > 0)
+    // Numbered before hiding, so a layout keeps its number when others are hidden.
+    .map((l, i) => ({ ...l, number: i + 1 }));
+  // A layout whose files are all unticked is hidden until one is ticked again.
+  const shown = layouts.filter((l) => l.files.some((f) => f.ticked));
+  const hidden = layouts.length - shown.length;
 
   const describe = (tracks: Track[]) => {
     const audio = tracks.filter((t) => t.kind === "Audio").length;
@@ -46,23 +66,32 @@ export function TracksEditor({
             {files.length} file{files.length === 1 ? "" : "s"} in {layouts.length} layout{layouts.length === 1 ? "" : "s"}
             {project.groups.length > 1 && ` · group ${group}`}
           </h2>
+          {hidden > 0 && (
+            <span className="muted">
+              {hidden} layout{hidden === 1 ? "" : "s"} hidden: {hidden === 1 ? "its files are" : "their files are"} all unticked
+            </span>
+          )}
         </div>
       </div>
       <div className="editor-body">
-        <Banner text="Placeholder data. The tracks and names editor arrives in milestone 4. Files whose tracks differ get their own layout below." />
-        {layouts.map((layout, i) => (
+        <Banner text="These are the tracks in your files. Untick a track, the fonts or the chapters to leave them out of the outputs of every file in that layout; reordering and renaming tracks arrive in milestone 4. Output names and titles can be changed in the episode lists; an empty box keeps the source's. Files whose tracks differ get their own layout below." />
+        {shown.length === 0 && layouts.length > 0 && (
+          <p className="muted">Every file is unticked. Tick a file in Sources to see its tracks and names.</p>
+        )}
+        {shown.map((layout) => (
           <section key={layout.id} className="layout-block">
             <div className="layout-head">
-              <Eyebrow>LAYOUT {i + 1}</Eyebrow>
+              <Eyebrow>LAYOUT {layout.number}</Eyebrow>
               <span className="muted">
                 {layout.files.length} file{layout.files.length === 1 ? "" : "s"} · {describe(layout.tracks)}
               </span>
             </div>
-            <div className="editor-grid">
-              <section className="surface">
+            <div className="tracks-grid">
+              <section className="surface tracks-box">
                 <div className="surface-head">
                   <Eyebrow small>TRACKS</Eyebrow>
                 </div>
+                <div className="table-scroll">
                 <table className="table">
                   <thead>
                     <tr>
@@ -89,11 +118,36 @@ export function TracksEditor({
                     ))}
                   </tbody>
                 </table>
-              </section>
-              <section className="surface">
-                <div className="surface-head">
-                  <Eyebrow small>EPISODES</Eyebrow>
                 </div>
+              </section>
+              <section className="surface episodes-box">
+                <div className="surface-head row">
+                  <Eyebrow small>EPISODES</Eyebrow>
+                  <span className="grow" />
+                  <button
+                    className="btn small"
+                    title="Name each output after the file's title"
+                    disabled={!layout.files.some((f) => f.title)}
+                    onClick={() => onNames(layout.files.map((f) => f.id), (f) => (f.title ? { outName: cleanName(f.outTitle || f.title) } : {}))}
+                  >
+                    Names from titles
+                  </button>
+                  <button
+                    className="btn small"
+                    title="Set each output's title to its file name"
+                    onClick={() => onNames(layout.files.map((f) => f.id), (f) => ({ outTitle: f.outName || stem(f.name) }))}
+                  >
+                    Titles from names
+                  </button>
+                  <button
+                    className="btn small"
+                    title="Back to the source's names and titles"
+                    onClick={() => onNames(layout.files.map((f) => f.id), () => ({ outName: undefined, outTitle: undefined }))}
+                  >
+                    Reset
+                  </button>
+                </div>
+                <div className="table-scroll">
                 <table className="table">
                   <thead>
                     <tr>
@@ -103,19 +157,35 @@ export function TracksEditor({
                     </tr>
                   </thead>
                   <tbody>
-                    {layout.files.map((src) => {
-                      const ep = src.name.match(/E(\d+)/)?.[1];
-                      const base = src.name.replace(/\.[^.]+$/, "");
-                      return (
-                        <tr key={src.id}>
-                          <td>{src.name}</td>
-                          <td>{ep ? `Example Show S01E${ep}.mkv` : `Example Show ${base}.mkv`}</td>
-                          <td className="muted">{ep ? `Episode ${Number(ep)}` : base === "NCOP" ? "Opening (creditless)" : "Ending (creditless)"}</td>
-                        </tr>
-                      );
-                    })}
+                    {layout.files.map((src) => (
+                      <tr key={src.id}>
+                        <td className="muted">{src.name}</td>
+                        <td>
+                          <span className="name-cell">
+                            <input
+                              className="input cell-input"
+                              value={src.outName ?? ""}
+                              placeholder={stem(src.name)}
+                              aria-label={`Output name for ${src.name}`}
+                              onChange={(e) => onNames([src.id], () => ({ outName: e.target.value }))}
+                            />
+                            <span className="muted">.mkv</span>
+                          </span>
+                        </td>
+                        <td>
+                          <input
+                            className="input cell-input wide"
+                            value={src.outTitle ?? ""}
+                            placeholder={src.title || "No title"}
+                            aria-label={`Title for ${src.name}`}
+                            onChange={(e) => onNames([src.id], () => ({ outTitle: e.target.value }))}
+                          />
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
+                </div>
               </section>
             </div>
           </section>
@@ -125,7 +195,16 @@ export function TracksEditor({
   );
 }
 
-export function OutputEditor({ recipe }: { recipe: Recipe }) {
+export function OutputEditor({ recipe, onFolder }: { recipe: Recipe; onFolder: (folder: string) => void }) {
+  const { push } = useNotify();
+  const choose = async () => {
+    try {
+      const { path } = await api.pickFolder("Where finished files go", recipe.output.folder);
+      if (path) onFolder(path);
+    } catch (e) {
+      push("warn", "Could not open a folder picker", (e as Error).message);
+    }
+  };
   return (
     <div className="editor">
       <div className="bar">
@@ -135,15 +214,33 @@ export function OutputEditor({ recipe }: { recipe: Recipe }) {
         </div>
       </div>
       <div className="editor-body">
-        <Banner text="Output options arrive in milestone 2. Outputs are written as .partial, verified, then renamed into place." />
-        <section className="surface narrow">
+        <Banner text="Outputs are written as .partial, checked, then renamed into place. The source is never changed. MP4 and video-only output arrive in milestone 2." />
+        <section className="surface">
+          <div className="form-row padded">
+            <label>
+              Folder
+              <span className="help">
+                {recipe.output.folder
+                  ? recipe.output.folder
+                  : "Not set: Settings > General > Output folder, or else an Amberkit folder beside each source."}
+              </span>
+            </label>
+            <div className="row-actions">
+              {recipe.output.folder && (
+                <button className="btn small" onClick={() => onFolder("")}>
+                  Use the default
+                </button>
+              )}
+              <button className="btn small" onClick={choose}>
+                <FolderOpen size={13} /> Choose…
+              </button>
+            </div>
+          </div>
           <dl className="facts">
             <dt>Container</dt>
             <dd>{recipe.output.container}</dd>
-            <dt>Folder</dt>
-            <dd>{recipe.output.folder}</dd>
-            <dt>Video only</dt>
-            <dd>{recipe.output.video_only ? "Yes" : "No"}</dd>
+            <dt>File name</dt>
+            <dd>The source's name (Settings &gt; Defaults &gt; Output file name)</dd>
           </dl>
         </section>
       </div>

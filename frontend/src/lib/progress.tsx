@@ -1,9 +1,10 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { connectEvents } from "./api";
+import type { LogLine, QueueItem } from "./types";
 
-/** Live progress (percent) by queue job id and by source id. */
+/** Live progress by queue job id (percent and a line such as "13.4 fps · 12 min left") and by source id. */
 export interface Progress {
-  jobs: Record<string, number>;
+  jobs: Record<string, { progress: number; detail: string }>;
   sources: Record<string, number>;
 }
 
@@ -11,34 +12,50 @@ const EMPTY: Progress = { jobs: {}, sources: {} };
 const ProgressContext = createContext<Progress>(EMPTY);
 
 /**
- * Owns the event connection to the core and the live progress it reports.
+ * Owns the event connection to the core.
  *
  * Progress ticks often, so it lives here rather than in the project: only the
  * components that show a percentage (useProgress) re-render on a tick, not the
  * whole window. `children` comes from the parent, so React leaves it alone
- * when only this provider's state changes.
+ * when only this provider's state changes. Queue and log changes are rarer and
+ * go to the app through callbacks.
  */
 export function ProgressProvider({
   enabled,
   onConnection,
+  onQueue,
+  onLog,
   children,
 }: {
   enabled: boolean;
   onConnection: (open: boolean) => void;
+  onQueue: (queue: QueueItem[]) => void;
+  onLog: (line: LogLine) => void;
   children: ReactNode;
 }) {
   const [progress, setProgress] = useState<Progress>(EMPTY);
+  // Latest callbacks, so the connection is not reopened when they change.
+  const handlers = useRef({ onConnection, onQueue, onLog });
+  handlers.current = { onConnection, onQueue, onLog };
 
   useEffect(() => {
     if (!enabled) return;
-    return connectEvents((e) => {
-      if (e.type !== "progress") return;
-      setProgress((p) => ({
-        jobs: { ...p.jobs, [e.job]: e.progress },
-        sources: { ...p.sources, [e.source]: e.progress },
-      }));
-    }, onConnection);
-  }, [enabled, onConnection]);
+    return connectEvents(
+      (e) => {
+        if (e.type === "progress") {
+          setProgress((p) => ({
+            jobs: { ...p.jobs, [e.job]: { progress: e.progress, detail: e.detail } },
+            sources: e.source ? { ...p.sources, [e.source]: e.progress } : p.sources,
+          }));
+        } else if (e.type === "queue") {
+          handlers.current.onQueue(e.queue);
+        } else if (e.type === "log") {
+          handlers.current.onLog(e.line);
+        }
+      },
+      (open) => handlers.current.onConnection(open),
+    );
+  }, [enabled]);
 
   return <ProgressContext.Provider value={progress}>{children}</ProgressContext.Provider>;
 }

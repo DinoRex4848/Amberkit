@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, type CSSProperties } from "react";
-import { CheckSquare, Folder, FolderOpen, Link2, ListChecks, Plus, Square, Trash2, Unlink, Users } from "lucide-react";
+import { CheckSquare, Folder, FolderOpen, Link2, ListChecks, Plus, RefreshCw, Square, Trash2, Unlink, Users } from "lucide-react";
 import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
 import { useNotify } from "../lib/notify";
 import { useProgress } from "../lib/progress";
@@ -43,12 +43,15 @@ export const SourcesPanel = memo(function SourcesPanel({
   onSelection,
   onTick,
   onAdd,
+  onRescan,
 }: {
   project: Project;
   selection: SourceSelection;
   onSelection: (s: SourceSelection) => void;
   onTick: (ids: string[], on: boolean) => void;
   onAdd: () => void;
+  /** Read the opened folder again (F5). */
+  onRescan: () => void;
 }) {
   const { notWired } = useNotify();
   const { openMenu } = useMenu();
@@ -136,7 +139,13 @@ export const SourcesPanel = memo(function SourcesPanel({
         <Folder size={13} />
         <span>{project.folder}</span>
       </div>
-      <div className="src-list" role="listbox" aria-label="Source files" aria-multiselectable="true" ref={list} onKeyDown={onKeyDown}>
+      <div className="src-list" role="listbox" aria-label="Source files" aria-multiselectable="true" ref={list} onKeyDown={onKeyDown}
+        onContextMenu={(e) => {
+          // Rows have their own menu; this one is for the empty space around them.
+          if ((e.target as HTMLElement).closest(".src-row")) return;
+          openMenu(e, listMenu());
+        }}
+      >
         {sources.map((s, index) => {
           const group = groupOf(s.group);
           const style = showGroups && group ? ({ "--group": `var(--kind-${group.kind})` } as CSSProperties) : undefined;
@@ -208,6 +217,22 @@ export const SourcesPanel = memo(function SourcesPanel({
       </div>
     </aside>
   );
+
+  function listMenu(): MenuItem[] {
+    const folder = Boolean(project.path);
+    return [
+      { heading: project.folder || "Sources" },
+      {
+        label: folder ? "Refresh files" : "Refresh files (opened folders only)",
+        icon: <RefreshCw size={14} />,
+        keys: "F5",
+        disabled: !folder,
+        onSelect: onRescan,
+      },
+      { label: "Add files or a folder", icon: <Plus size={14} />, onSelect: onAdd },
+      ...(ids.length ? [{ label: "Select all", icon: <ListChecks size={14} />, keys: "Ctrl+A", onSelect: () => onSelection({ ids, focus: selection.focus, anchor: ids[0] }) }] : []),
+    ];
+  }
 
   function menuFor(s: Source): MenuItem[] {
     return [

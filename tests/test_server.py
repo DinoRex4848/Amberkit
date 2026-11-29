@@ -38,8 +38,8 @@ def test_bootstrap(client):
     assert data["themes"]["themes"][0]["id"] == "amber"
     assert data["settings"]["values"]["appearance.theme"] == "amber"
     assert data["shell"]["native"] is False
-    assert len(data["project"]["sources"]) == 8
-    assert {s["layout"] for s in data["project"]["sources"]} == {l["id"] for l in data["project"]["layouts"]}
+    assert data["project"]["sources"] == []  # nothing open yet
+    assert data["queue"] == [] and data["models"]["models"] == []
 
 
 def test_settings_roundtrip(client):
@@ -114,3 +114,174 @@ def test_encode_endpoints(client):
     r = client.post("/api/encode/check", json={"args": "-c:v libx265 -c:a aac"}, headers=HDR)
     assert r.json()["ok"] is False and r.json()["problems"][0]["token"] == "-c:a"
     assert client.get("/api/bootstrap", headers=HDR).json()["encoders"][0]["id"] == "av1"
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="needs FFmpeg")
+def test_encode_job_end_to_end(tmp_path):
+    """Open a folder, check, start a job without layers, and get a verified output."""
+    import shutil
+    import subprocess
+    import time
+
+    videos = tmp_path / "videos"
+    videos.mkdir()
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=24:duration=2",
+                    "-f", "lavfi", "-i", "sine=duration=2", "-c:v", "ffv1", "-c:a", "flac", "-shortest",
+                    str(videos / "Clip 1.mkv")], check=True)
+    c = TestClient(create_app(TOKEN, web_dir=tmp_path / "noweb"), base_url="http://127.0.0.1:1")
+    proj = c.post("/api/project/open", json={"folder": str(videos)}, headers=HDR).json()["project"]
+    assert [s["name"] for s in proj["sources"]] == ["Clip 1.mkv"]
+    recipe = proj["groups"][0]["recipe"]
+    recipe["video"]["enabled"] = False
+    recipe["encode"]["simple"] = {**recipe["encode"]["simple"], "encoder": "ffv1", "depth": 8}
+    body = {"sources": ["s1"], "recipe": recipe}
+    check = c.post("/api/queue/check", json=body, headers=HDR).json()
+    assert check["errors"] == [] and check["existing"] == [] and check["engines"] == []
+    started = c.post("/api/queue/start", json=body, headers=HDR).json()
+    assert started["queued"] == 1
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        job = c.get("/api/bootstrap", headers=HDR).json()["queue"][0]
+        if job["state"] not in ("queued", "running"):
+            break
+        time.sleep(0.2)
+    assert job["state"] == "done", (job, c.get(f"/api/queue/{job['id']}", headers=HDR).json()["log"])
+    out = videos / "Amberkit" / "Clip 1.mkv"
+    assert out.is_file() and not (videos / "Amberkit" / "Clip 1.partial.mkv").exists()
+    details = c.get(f"/api/queue/{job['id']}", headers=HDR).json()
+    assert "ffv1" in details["commands"]
+    # Starting again finds the existing output.
+    assert c.post("/api/queue/check", json=body, headers=HDR).json()["existing"] == ["Clip 1.mkv"]
+    shutil.rmtree(videos)
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="needs FFmpeg")
+def test_two_files_with_the_same_output_name_are_refused(tmp_path):
+    import subprocess
+
+    videos = tmp_path / "v"
+    videos.mkdir()
+    for n in (1, 2):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=1:duration=1",
+                        "-c:v", "ffv1", str(videos / f"C{n}.mkv")], check=True)
+    c = TestClient(create_app(TOKEN, web_dir=tmp_path / "noweb"), base_url="http://127.0.0.1:1")
+    proj = c.post("/api/project/open", json={"folder": str(videos)}, headers=HDR).json()["project"]
+    recipe = proj["groups"][0]["recipe"]
+    recipe["video"]["enabled"] = False
+    ids = [s["id"] for s in proj["sources"]]
+    names = {ids[0]: {"name": "Same"}, ids[1]: {"name": "Same", "title": "T"}}
+    check = c.post("/api/queue/check", json={"sources": ids, "recipe": recipe, "names": names}, headers=HDR).json()
+    assert any("same as" in e["message"] for e in check["errors"])
+
+
+def _clips(folder, names, audio=False, seconds=1):
+    import subprocess
+
+    folder.mkdir()
+    for name in names:
+        extra = ["-f", "lavfi", "-i", f"sine=duration={seconds}", "-c:a", "flac"] if audio else []
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc=size=64x64:rate=4:duration={seconds}",
+                        *extra, "-c:v", "ffv1", str(folder / name)], check=True)
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="needs FFmpeg")
+def test_queued_outputs_and_sources_are_not_queued_twice(tmp_path):
+    """Found in review: a second Start could write the same output, or queue a file again after a rescan."""
+    from amberkit.core.session import Session
+    from amberkit.core.settings import SettingsStore
+
+    _clips(tmp_path / "v", ["A.mkv", "B.mkv"])
+    session = Session(SettingsStore())
+    session.queue._thread = None  # inspect the queue without running it
+    with session.queue._lock:
+        session.queue._stopping = True
+        session.queue._wake.notify_all()
+    proj = session.open_folder(tmp_path / "v")
+    recipe = proj["groups"][0]["recipe"]
+    recipe["video"]["enabled"] = False
+    a, b = (s["id"] for s in proj["sources"])
+    assert session.start([a], recipe, names={a: {"name": "Same"}})["queued"] == 1
+    check = session.check([b], recipe, names={b: {"name": "Same"}})
+    assert any("already writes Same.mkv" in e["message"] for e in check["errors"])
+    assert session.start([b], recipe, names={b: {"name": "Same"}})["queued"] == 0
+    # Rescanning gives the files new ids; A is still recognised as queued.
+    again = session.open_folder(tmp_path / "v")
+    new_a = next(s["id"] for s in again["sources"] if s["name"] == "A.mkv")
+    assert new_a != a
+    assert session.check([new_a], recipe)["errors"][0]["message"] == "Already in the queue."
+    # Malformed names are ignored rather than failing.
+    assert session.check([new_a], recipe, names={new_a: "oops"})["jobs"] == 1
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffprobe"), reason="needs FFmpeg")
+def test_audio_running_past_the_video_is_not_stored_ahead(tmp_path):
+    import shutil
+    import subprocess
+
+    from pathlib import Path
+
+    from amberkit.core.probe import audio_lead
+
+    out = tmp_path / "long audio.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=24:duration=2",
+                    "-f", "lavfi", "-i", "sine=duration=8", "-c:v", "ffv1", "-c:a", "flac", str(out)], check=True)
+    assert audio_lead(out, Path(shutil.which("ffprobe"))) < 1.0
+
+
+def test_failed_engine_build_reports_the_jobs_behind_it():
+    from amberkit.core.queue import Job, Queue
+
+    events = []
+    q = Queue.__new__(Queue)
+    q._emit, q._jobs = events.append, []
+    import threading
+    from collections import deque
+
+    q._lock, q._log = threading.RLock(), deque()
+    q._jobs = [Job(id="j1", kind="engine", name="E", state="failed"),
+               Job(id="j2", kind="video", name="V", depends=["j1"])]
+    assert q._next() is None
+    assert q._jobs[1].state == "failed"
+    assert any(e["type"] == "queue" and e["queue"][1]["state"] == "failed" for e in events)
+
+
+def test_unknown_job_is_404(client):
+    assert client.post("/api/queue/cancel", json={"job": "j99"}, headers=HDR).status_code == 404
+
+
+def test_websocket_sends_the_queue_on_connect(client):
+    with client.websocket_connect(f"/ws?token={TOKEN}", headers={"host": "127.0.0.1:8765"}) as ws:
+        assert ws.receive_json()["type"] == "hello"
+        assert ws.receive_json() == {"type": "queue", "queue": []}
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="needs FFmpeg")
+def test_unticked_subtitles_are_left_out_end_to_end(tmp_path):
+    import subprocess
+    import time
+
+    videos = tmp_path / "v"
+    videos.mkdir()
+    srt = tmp_path / "s.srt"
+    srt.write_text("1\n00:00:00,000 --> 00:00:01,000\nHello\n", encoding="utf-8")
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=8:duration=2",
+                    "-f", "lavfi", "-i", "sine=duration=2", "-i", str(srt), "-map", "0", "-map", "1", "-map", "2",
+                    "-c:v", "ffv1", "-c:a", "flac", "-c:s", "ass", str(videos / "E.mkv")], check=True)
+    c = TestClient(create_app(TOKEN, web_dir=tmp_path / "noweb"), base_url="http://127.0.0.1:1")
+    proj = c.post("/api/project/open", json={"folder": str(videos)}, headers=HDR).json()["project"]
+    assert [t["id"] for t in proj["layouts"][0]["tracks"]] == ["a1", "s1"]
+    recipe = proj["groups"][0]["recipe"]
+    recipe["video"]["enabled"] = False
+    recipe["encode"]["enabled"] = False
+    body = {"sources": ["s1"], "recipe": recipe, "names": {"s1": {"drop": ["s1"]}}}
+    assert c.post("/api/queue/start", json=body, headers=HDR).json()["queued"] == 1
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        job = c.get("/api/bootstrap", headers=HDR).json()["queue"][0]
+        if job["state"] not in ("queued", "running"):
+            break
+        time.sleep(0.2)
+    assert job["state"] == "done", c.get(f"/api/queue/{job['id']}", headers=HDR).json()["log"]
+    kinds = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0",
+                            job["output"]], capture_output=True, text=True).stdout.split()
+    assert kinds == ["video", "audio"]

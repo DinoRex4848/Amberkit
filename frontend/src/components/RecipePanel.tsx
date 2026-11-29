@@ -4,7 +4,9 @@ import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
 import { useNotify } from "../lib/notify";
 import { uiZoom } from "../lib/appearance";
 import { trackPointer } from "../lib/pointer";
-import type { Group, Layer, Recipe } from "../lib/types";
+import { activeBuild, hasEngine, sizeText } from "../lib/engines";
+import { useProgress } from "../lib/progress";
+import type { Group, Layer, Model, ModelsInfo, QueueItem, Recipe, RuntimeStatus } from "../lib/types";
 import { Dot, Eyebrow, Select, Slider, Switch, Tag } from "./controls";
 
 /** The preview, with no layer picked. Video layers and the encoder share the preview. */
@@ -118,7 +120,7 @@ function Card({
   );
 }
 
-/** Memoised: it only re-renders when the recipe, selection or engine change. */
+/** Memoised: it only re-renders when the recipe, selection, models or runtime change. */
 export const RecipePanel = memo(function RecipePanel({
   group,
   groupCount,
@@ -127,7 +129,13 @@ export const RecipePanel = memo(function RecipePanel({
   selection,
   onSelect,
   onChange,
-  engine,
+  models,
+  onAddModel,
+  onBuildEngine,
+  queue,
+  trackSummaries,
+  size,
+  runtime,
 }: {
   group: Group;
   groupCount: number;
@@ -137,7 +145,15 @@ export const RecipePanel = memo(function RecipePanel({
   onSelect: (s: RecipeSel) => void;
   /** Changes are functions of the latest recipe, so two quick edits never undo each other. */
   onChange: (fn: (r: Recipe) => Recipe) => void;
-  engine: { state: string; text: string };
+  models: ModelsInfo;
+  onAddModel: () => Promise<string | null>;
+  onBuildEngine: (model: string, width: number, height: number) => void;
+  queue: QueueItem[];
+  /** Live summaries for the Tracks & names cards, by item id, from what is set in the editor. */
+  trackSummaries?: Record<string, string>;
+  /** Picture size of the selected source, for the engine status. */
+  size?: [number, number];
+  runtime: RuntimeStatus | null;
 }) {
   const { notWired } = useNotify();
   const { openMenu } = useMenu();
@@ -231,9 +247,7 @@ export const RecipePanel = memo(function RecipePanel({
   const editLayer = (layer: Layer) =>
     layer.type === "filter"
       ? notWired(`Edit the ${layer.title} VS filter`, "milestone 2, with the script editor")
-      : layer.type === "model"
-        ? notWired("Choose a model", "milestone 1")
-        : setOpenId(layer.id);
+      : setOpenId(layer.id);
 
   const layerMenu = (layer: Layer, index: number): MenuItem[] => [
     { heading: layer.title },
@@ -312,7 +326,9 @@ export const RecipePanel = memo(function RecipePanel({
             const open = openId === layer.id;
             const isDragged = drag?.moved && drag.id === layer.id;
             const value = layer.settings[0]?.value;
-            const summary = layer.type === "recover" ? String(value) : layer.summary;
+            const chosen = layer.type === "model" ? models.models.find((m) => m.id === layer.model) : undefined;
+            const summary =
+              layer.type === "recover" ? String(value) : layer.type === "model" ? (chosen ? `${chosen.name} · ${chosen.scale}×` : "Choose a model") : layer.summary;
             return (
               <Card
                 key={layer.id}
@@ -358,10 +374,32 @@ export const RecipePanel = memo(function RecipePanel({
                   />
                 ))}
                 {layer.type === "model" && (
-                  <div className="field-row">
-                    <span>Model</span>
-                    <span className="muted">{layer.summary}</span>
+                  <div className="model-pick">
+                    <Select
+                      label="Model"
+                      value={layer.model ?? ""}
+                      options={
+                        models.models.length
+                          ? models.models.map((m) => ({ value: m.id, label: `${m.name} · ${m.scale}×` }))
+                          : [{ value: "", label: "No models yet" }]
+                      }
+                      onChange={(id) => setLayer(layer.id, { model: id })}
+                    />
+                    <button
+                      className="btn icon-only"
+                      title="Add a model (.onnx, .pth or .safetensors)"
+                      aria-label="Add a model"
+                      onClick={async () => {
+                        const id = await onAddModel();
+                        if (id) setLayer(layer.id, { model: id });
+                      }}
+                    >
+                      <Plus size={14} />
+                    </button>
                   </div>
+                )}
+                {layer.type === "model" && chosen && size && (
+                  <EngineStatus model={chosen} size={size} queue={queue} onBuild={() => onBuildEngine(chosen.id, size[0], size[1])} />
                 )}
                 <p className="help">{layer.help}</p>
               </Card>
@@ -419,7 +457,7 @@ export const RecipePanel = memo(function RecipePanel({
               selected={selection.part === "tracks" && selection.id === item.id}
               off={!item.enabled}
               title={item.title}
-              summary={item.summary}
+              summary={trackSummaries?.[item.id] ?? item.summary}
               onClick={() =>
                 onSelect(selection.part === "tracks" && selection.id === item.id ? PREVIEW : { part: "tracks", id: item.id })
               }
@@ -450,16 +488,52 @@ export const RecipePanel = memo(function RecipePanel({
           <Card
             selected={selection.part === "output"}
             title={recipe.output.container}
-            summary={recipe.output.folder}
+            summary={recipe.output.folder ? recipe.output.folder.split(/[\\/]/).slice(-2).join("/") : "Beside the source"}
             onClick={() => onSelect(selection.part === "output" ? PREVIEW : { part: "output" })}
           />
         </section>
       </div>
 
-      <div className="right-foot">
-        <Dot kind={engine.state === "ready" ? "ok" : "warn"} />
-        <span>{engine.text}</span>
+      <div className="right-foot" title={runtime?.problems.join("\n") || undefined}>
+        <Dot kind={!runtime ? "dim" : runtime.problems.length ? "warn" : "ok"} />
+        <span>
+          {!runtime
+            ? "Checking the runtime…"
+            : runtime.problems.length
+              ? runtime.problems[0]
+              : `${runtime.gpu} · TensorRT ${runtime.tensorrt} · VapourSynth ${runtime.vapoursynth}`}
+        </span>
       </div>
     </aside>
   );
 });
+
+/** Whether the chosen model's engine exists for the selected file's size, is being built, or will be. */
+function EngineStatus({ model, size, queue, onBuild }: { model: Model; size: [number, number]; queue: QueueItem[]; onBuild: () => void }) {
+  const live = useProgress();
+  const building = activeBuild(queue, model.id, size);
+  const at = sizeText(size[0], size[1]);
+  if (hasEngine(model, size))
+    return (
+      <div className="engine-status ok">
+        <Dot kind="ok" /> Engine ready for {at}
+      </div>
+    );
+  if (building) {
+    const detail = building.state === "running" ? (live.jobs[building.id]?.detail ?? building.detail) : "Waiting in the queue";
+    return (
+      <div className="engine-status busy">
+        <Dot kind="accent" /> Building the engine for {at}: {detail}
+      </div>
+    );
+  }
+  return (
+    <div className="engine-status">
+      <Dot kind="dim" />
+      <span className="grow">No engine for {at} yet. It is built before the first job, once. That takes a few minutes.</span>
+      <button className="btn small" onClick={onBuild}>
+        Build now
+      </button>
+    </div>
+  );
+}

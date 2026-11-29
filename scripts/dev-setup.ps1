@@ -15,7 +15,7 @@ Need uv "Install it from https://docs.astral.sh/uv/getting-started/installation/
 Need npm "Install Node.js 20 or newer from https://nodejs.org/"
 
 Write-Host "--- Python environment"
-uv sync --extra desktop
+uv sync --extra desktop --extra runtime --extra convert
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "--- Frontend packages"

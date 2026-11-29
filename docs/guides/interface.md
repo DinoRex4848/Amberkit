@@ -28,8 +28,9 @@ The preview and the recipe follow the file you clicked last.
 Right-click (or press the Menu key, or Shift+F10) for actions on what is under the pointer:
 
 - **Sources**: tick, select all, unlink into a new group, move to a group, show in file manager, remove from the project. Right-clicking a file outside the selection selects it first.
+- **Sources, empty space below the files**: **Refresh files** reads the opened folder again (also F5), picking up files added, renamed or removed since it was opened. The recipe, ticks and typed output names and titles of files still there are kept. Loose files added one by one are not refreshed. **Add files or a folder** and **Select all** are there too.
 - **Recipe layers**: edit, turn on or off, move up or down, duplicate, save as a new VS filter, remove.
-- **Queue items**: pause, reorder, show in the log, run again, cancel.
+- **Queue items**: open the output folder, show the job's script and commands, show in the log, cancel, or remove a finished job from the list.
 - **Library items**: open or edit, duplicate, export, delete. Built-in items cannot be deleted; duplicate one to make your own.
 
 ### The recipe
@@ -41,14 +42,25 @@ A recipe has four parts in a fixed order: video layers, encode, tracks & names, 
 
 ### Tracks & names
 
-Click a Tracks & names card to edit tracks and episode names in the middle. Files in the selected file's group whose audio and subtitle tracks match share a **layout**. Each layout gets its own pair of lists, Tracks on the left and Episodes on the right, one layout below the other. A season's episodes might share one layout while the creditless opening and ending, with Japanese audio only, get a second. Tick **Keep** for each track to carry into the output. With many layouts or long lists the panel scrolls. Files in other groups are not shown here, because they follow their own recipe.
+Click a Tracks & names card to edit tracks and episode names in the middle. Files in the selected file's group whose audio and subtitle tracks match share a **layout**. Each layout gets its own pair of lists, Tracks and Episodes (side by side when there is room, otherwise one below the other), one layout below the other. A season's episodes might share one layout while the creditless opening and ending, with Japanese audio only, get a second. With many layouts or long lists the panel scrolls, and a table too wide for its box scrolls sideways. Files in other groups are not shown here, because they follow their own recipe.
+
+The **Keep** ticks choose what goes into the outputs of every file in that layout: untick an audio track or a subtitle to leave it out, **Fonts** to leave out the attachments, or **Chapters** to leave out the chapters. The recipe's **Audio & subtitles** card says how many are left out. The output check then expects exactly what was kept. Reordering tracks, renaming them and changing which is the default arrive in milestone 4.
+
+In **Episodes**, each file has two boxes:
+
+- **Output name**: the finished file's name, without `.mkv`. Empty uses the source's name (or Settings > Defaults > Output naming pattern). Characters Windows does not allow in file names are left out.
+- **Title**: the title stored inside the file, which players show. Empty keeps the source's title, shown greyed in the box.
+
+Three buttons above the list fill them for every file in the layout: **Names from titles** names each output after its file's title (handy when sources are called `JJK_S01E01.mkv` but titled "Jujutsu Kaisen - S01E01 - Ryomen Sukuna"), **Titles from names** sets each title to its output name, and **Reset** empties the boxes. Two files given the same output name are refused when you press Start. A file with its own output name is listed by that name in the queue. Names are kept while Amberkit is open; saving them with the project arrives in milestone 2.
+
+A layout whose files are all unticked in Sources is hidden, and comes back in its place when one of them is ticked again. Layouts keep their numbers either way, so Layout 3 is still Layout 3 when 1 and 2 are hidden.
 
 ### Encoding
 
 Click the Encode card in the recipe to open its settings in the middle. A toggle at the top switches between two modes:
 
-- **Simple**, laid out in two columns: on the left, choose a video encoder (AV1, HEVC, H.264, the NVIDIA hardware encoders, or lossless FFV1), then constant quality or an average bitrate and a speed preset; on the right, the bit depth, a tune where the encoder has them, and whether to keep HDR (not wired yet: the switch remembers its setting, but HDR is not carried until milestone 2). The FFmpeg arguments these choices produce are shown underneath, so you always know exactly what will run. **Edit in Advanced** copies them over as a starting point.
-- **Advanced**: type FFmpeg arguments yourself. **These are for the video stream only.** Audio, subtitles, fonts and chapters are handled in Tracks & names, so options such as `-c:a`, `-c:s`, `-map`, `-an` or `-metadata` are refused, and so are `-i`, `-y` and file names, because Amberkit supplies the input and output. A bare `-c` is refused too because it applies to every stream: write `-c:v`. Problems are listed above the box as you type, and a job cannot start until they are fixed. The check catches the usual mistakes rather than knowing every FFmpeg option, so "no problems found" is not a promise that every option is a video option. The first time you open Advanced, a short explanation of these rules appears; after **I understand** it stays away, and the **Rules** button at the top right shows it again. Settings > Advanced > *Explain the rules when opening Advanced encoding* turns the first-time explanation back on.
+- **Simple**, laid out in two columns: on the left, choose a video encoder (AV1, HEVC, H.264, the NVIDIA hardware encoders, or lossless FFV1), then constant quality or an average bitrate and a speed preset (slowest on the left, fastest on the right); on the right, the bit depth, a tune where the encoder has them, and whether to keep HDR (not wired yet: the switch remembers its setting, but HDR is not carried until milestone 2). The FFmpeg arguments these choices produce are shown underneath, so you always know exactly what will run. **Edit in Advanced** copies them over as a starting point.
+- **Advanced**: type FFmpeg arguments yourself. **These are for the video stream only.** Audio, subtitles, fonts and chapters are handled in Tracks & names, so options such as `-c:a`, `-c:s`, `-map`, `-an` or `-metadata` are refused, and so are `-i`, `-y` and file names, because Amberkit supplies the input and output. A bare `-c` is refused too because it applies to every stream: write `-c:v`. Problems are listed above the box as you type, and a job cannot start until they are fixed. Only video encoding options are allowed: the codec (`-c:v`), each encoder's own quality and speed flags, encoder parameter strings (`-x265-params`, `-svtav1-params` and the like), `-vf` video filters, `-pix_fmt`, rate control (`-b:v`, `-maxrate`, `-bufsize`, `-crf`, `-cq`, `-qp`), GOP settings (`-g`, `-bf`, `-refs`), threads and tiles, and the video colour tags. Any other option is refused by name. Inside parameter strings and filters, anything that reads or writes a file (`stats=`, `pass=`, `movie=`, a path) is refused, and `-c:v copy` is refused because it is not an encode: switch Encode off instead. The first time you open Advanced, a short explanation of these rules appears; after **I understand** it stays away, and the **Rules** button at the top right shows it again. Settings > Advanced > *Explain the rules when opening Advanced encoding* turns the first-time explanation back on.
 
 Turning Encode off in the recipe copies the video as it is, which is only possible when no video layers are on.
 
@@ -65,6 +77,14 @@ The buttons above the preview pick a compare mode:
 **Zoom** with the mouse wheel over the picture, the − and + buttons, or the zoom menu above the preview. The percentage is of the source's real pixels: 100% is one source pixel per screen pixel, and the most is 800%. The farthest out is 100% or **Fit** (the whole frame in view), whichever is smaller, so a large frame in a small panel, such as each half of Side by side, can still be seen whole. Zooming never jumps over Fit or 100%: a scroll that would pass one stops there first, and the next one carries on. The whole panel is the viewing area, so zooming in grows the frame until it fills the panel; in Side by side the two halves become tall crops of the same spot. When the frame is bigger than the panel, drag to move around, or use the middle mouse button; in Source and Result, a quick drag moves while holding still shows the other image. Double-click to go from the farthest-out view to 100% (or 200%) at the pointer, and again to come back. All compare modes share one zoom and position. Shortcuts: Ctrl+= zoom in, Ctrl+- zoom out, Ctrl+0 to 100%.
 
 The queue panel below can be dragged taller or shorter by its top edge, or collapsed to its tabs. It always leaves room for the preview.
+
+### The queue, log and report
+
+- **Queue** lists every job: model conversions and engine builds first, then each file, with its speed and time left while it runs. **Clear finished** removes jobs that are done, failed or cancelled. Double-click a job to open its report.
+- **Log** is the running record of what happened, newest at the bottom.
+- **Report** shows one job: its route, how long it took, where its output went, its last log lines, and the exact VapourSynth script and FFmpeg command (rule 2). Settings > Advanced > Show scripts and commands opens them by default.
+
+How a job runs is described in [the video pipeline](../how-it-works/video-pipeline.md); the [first upscale](first-upscale.md) walkthrough goes through it from start to finish.
 
 ## Library
 

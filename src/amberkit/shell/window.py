@@ -10,7 +10,7 @@ from .. import __version__
 from ..core import paths
 
 try:
-    from PySide6.QtCore import QObject, Qt, QUrl, Signal, Slot
+    from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal, Slot
     from PySide6.QtGui import QColor, QDesktopServices, QIcon
     from PySide6.QtWebEngineCore import (
         QWebEnginePage,
@@ -19,7 +19,7 @@ try:
         QWebEngineUrlRequestInterceptor,
     )
     from PySide6.QtWebEngineWidgets import QWebEngineView
-    from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow
+    from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox
 except ImportError as exc:  # pragma: no cover - depends on the environment
     raise RuntimeError(
         "The Amberkit window needs PySide6. Install it with `uv sync --extra desktop`, "
@@ -50,12 +50,14 @@ class Bridge(QObject):
 
     _pick = Signal(object)
     _reveal = Signal(str)
+    _quit = Signal()
 
     def __init__(self, window: QMainWindow):
         super().__init__()
         self.window = window
         self._pick.connect(self._do_pick, Qt.ConnectionType.QueuedConnection)
         self._reveal.connect(self._do_reveal, Qt.ConnectionType.QueuedConnection)
+        self._quit.connect(self._do_quit, Qt.ConnectionType.QueuedConnection)
 
     # Called from server worker threads.
     def pick_folder(self, title: str, start: str) -> str | None:
@@ -64,14 +66,35 @@ class Bridge(QObject):
         job["done"].wait()
         return job["result"]
 
+    def pick_files(self, title: str, start: str, filter: str) -> list[str]:
+        job = {"title": title, "start": start, "filter": filter, "files": True, "result": [],
+               "done": threading.Event()}
+        self._pick.emit(job)
+        job["done"].wait()
+        return job["result"]
+
     def reveal(self, path: Path) -> None:
         self._reveal.emit(str(path))
+
+    def quit(self) -> None:
+        """The user confirmed closing in the page's own dialog."""
+        self._quit.emit()
+
+    @Slot()
+    def _do_quit(self) -> None:
+        self.window.close_confirmed = True
+        self.window.close()
 
     @Slot(object)
     def _do_pick(self, job: dict) -> None:
         try:
-            chosen = QFileDialog.getExistingDirectory(self.window, job["title"], job["start"] or str(Path.home()))
-            job["result"] = chosen or None
+            start = job["start"] or str(Path.home())
+            if job.get("files"):
+                chosen, _ = QFileDialog.getOpenFileNames(self.window, job["title"], start, job["filter"])
+                job["result"] = chosen
+            else:
+                chosen = QFileDialog.getExistingDirectory(self.window, job["title"], start)
+                job["result"] = chosen or None
         finally:
             job["done"].set()
 
@@ -134,7 +157,42 @@ class Window(QMainWindow):
         self.setCentralWidget(self.view)
         self.view.setUrl(QUrl(f"{server.origin}/?token={token}"))
 
+    close_confirmed = False
+
     def closeEvent(self, event):  # noqa: N802
+        session = self.server.server.config.app.state.session
+        running = [j for j in session.queue.snapshot() if j["state"] == "running"]
+        if running and not self.close_confirmed:
+            # Ask in the page, in Amberkit's own dialog; its answer comes back through /api/shell/quit.
+            # If the page cannot answer (still loading, or stuck), fall back to a system dialog.
+            event.ignore()
+            name = running[0]["name"]
+
+            state = {"done": False}
+
+            def answered(handled) -> None:
+                # Once only: from the page, or from the timer if a crashed page never answers.
+                if state["done"]:
+                    return
+                state["done"] = True
+                if handled is True:
+                    return
+                answer = QMessageBox.question(
+                    self, "A job is running",
+                    f"{name} is still running. Closing Amberkit stops it, and its unfinished output is "
+                    "deleted. Close anyway?",
+                )
+                if answer == QMessageBox.StandardButton.Yes:
+                    self.close_confirmed = True
+                    self.close()
+
+            self.page.runJavaScript(
+                "typeof window.__amberkitAskClose === 'function' ? (window.__amberkitAskClose(), true) : false",
+                0, answered,
+            )
+            QTimer.singleShot(2000, lambda: answered(False))
+            return
+        session.queue.stop()
         self.server.stop()
         super().closeEvent(event)
         # The page must go before its profile, or Qt WebEngine warns at exit.
@@ -161,8 +219,14 @@ def run(port: int = 0) -> int:
         def pick_folder(self, title, start):
             return holder["bridge"].pick_folder(title, start)
 
+        def pick_files(self, title, start, filter):
+            return holder["bridge"].pick_files(title, start, filter)
+
         def reveal(self, path):
             holder["bridge"].reveal(path)
+
+        def quit(self):
+            holder["bridge"].quit()
 
     server = LoopbackServer(create_app(token, shell=LateBridge()), port)
     server.start()

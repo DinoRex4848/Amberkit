@@ -5,7 +5,14 @@ Written as development goes: each milestone adds the pages for what it built.
 ## Using Amberkit
 
 - [Finding your way around](guides/interface.md): selecting files, right-click menus, comparing before and after, Settings
+- [Your first upscale](guides/first-upscale.md): from a folder of videos to finished files
 - [Adding a colour theme](guides/themes.md)
+
+## How it works
+
+- [The video pipeline](how-it-works/video-pipeline.md): routes, colour, outputs, what is carried across
+- [Models and engines](how-it-works/models-and-engines.md): adding models, engine builds, precision
+- [Recover Detail](how-it-works/recover-detail.md)
 
 More arrives with each feature: getting started, use cases, reference and troubleshooting.
 

@@ -209,7 +209,7 @@ export function SettingsPanel(props: Props) {
                     ))}
                     {m.shortcuts.length > 0 && <ShortcutTable shortcuts={m.shortcuts} wired={props.wiredShortcuts} />}
                     {m.prompts.map((p) => (
-                      <PromptRow key={p.id} prompt={p} value={String(values[`prompts.${p.id}`] ?? "ask")} onChange={props.onChange} />
+                      <PromptRow key={p.id} prompt={p} value={String(values[`prompts.${p.id}`] ?? "ask")} onChange={props.onChange} badge={!p.wired} />
                     ))}
                   </section>
                 ))
@@ -252,7 +252,7 @@ function CategoryPage(props: Props & { page: Category }) {
             Amberkit asks before deciding something about your work. Each question can keep asking, or always give one answer. Questions arrive with the features they belong to.
           </p>
           {schema.prompts.map((p) => (
-            <PromptRow key={p.id} prompt={p} value={String(values[`prompts.${p.id}`] ?? "ask")} onChange={props.onChange} badge={false} />
+            <PromptRow key={p.id} prompt={p} value={String(values[`prompts.${p.id}`] ?? "ask")} onChange={props.onChange} badge={!p.wired} />
           ))}
         </>
       )}

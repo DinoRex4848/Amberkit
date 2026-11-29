@@ -29,6 +29,8 @@ icon = "sliders"
     { value = "last", label = "Reopen the last project" },
     { value = "empty", label = "Start with an empty project" },
   ]
+  help = "Reopen the last project opens the folder you had open last time."
+  wired = true
 
   [[category.setting]]
   key = "working_folder"
@@ -36,13 +38,15 @@ icon = "sliders"
   kind = "folder"
   default = ""
   help = "Where Open folder starts browsing. Empty uses your home folder."
+  wired = true
 
   [[category.setting]]
   key = "output_folder"
   label = "Default output folder"
   kind = "folder"
   default = ""
-  help = "Empty writes outputs next to their sources, in a subfolder named by the recipe."
+  help = "Empty writes outputs beside each source, in a folder called Amberkit. A recipe's Output folder overrides this."
+  wired = true
 
   [[category.setting]]
   key = "notify_when_done"
@@ -161,6 +165,8 @@ icon = "file-cog"
     { value = "h264-8bit", label = "H.264 · 8-bit" },
     { value = "ffv1", label = "FFV1 · lossless" },
   ]
+  help = "The encoder a new project's recipe starts with."
+  wired = true
 
   [[category.setting]]
   key = "container"
@@ -177,7 +183,8 @@ icon = "file-cog"
   label = "Output naming pattern"
   kind = "text"
   default = "{name}"
-  help = "{name} is the source file name without its extension."
+  help = "{name} is the source file name without its extension. Outputs are always .mkv for now."
+  wired = true
 
   [[category.setting]]
   key = "existing_output"
@@ -190,6 +197,8 @@ icon = "file-cog"
     { value = "overwrite", label = "Overwrite it" },
     { value = "rename", label = "Write a new file beside it" },
   ]
+  help = "Ask me shows the choice when you press Start."
+  wired = true
 
   [[category.setting]]
   key = "keep_modified_time"
@@ -376,13 +385,16 @@ icon = "box"
   label = "Models folder"
   kind = "folder"
   default = ""
+  help = "Where your .onnx models live. Empty uses the models folder in Amberkit's data folder."
+  wired = true
 
   [[category.setting]]
   key = "engine_cache"
   label = "Engine cache folder"
   kind = "folder"
   default = ""
-  help = "Engines are built from models on your machine and rebuilt when the GPU or runtime changes."
+  help = "Engines are built from models on this computer, and built again when the GPU or TensorRT changes. Empty uses Amberkit's data folder."
+  wired = true
 
   [[category.setting]]
   key = "precision"
@@ -391,9 +403,10 @@ icon = "box"
   default = "fp16"
   options = [
     { value = "fp16", label = "FP16" },
-    { value = "bf16", label = "BF16" },
     { value = "fp32", label = "FP32" },
   ]
+  help = "FP16 is faster and is what most models are made for. Blocks that overflow in 16-bit (Mish activations) stay in 32-bit automatically. Models stored in FP16 always use FP16."
+  wired = true
 
   [[category.setting]]
   key = "engine_shape"
@@ -426,13 +439,16 @@ icon = "wrench"
     { value = "managed", label = "Managed by Amberkit" },
     { value = "system", label = "Use my own" },
   ]
+  help = "Managed FFmpeg arrives with the installer (milestone 6). Until then Amberkit uses the FFmpeg installed on your system."
+  wired = true
 
   [[category.setting]]
   key = "ffmpeg_path"
   label = "FFmpeg folder"
   kind = "folder"
   default = ""
-  help = "Only used with Use my own."
+  help = "Only used with Use my own. Empty uses the FFmpeg on your system."
+  wired = true
 
   [[category.setting]]
   key = "mkvtoolnix"
@@ -473,7 +489,8 @@ icon = "hard-drive"
   label = "Temporary folder"
   kind = "folder"
   default = ""
-  help = "Used for the short-lived file between encode and mux. Pick a fast drive with room for one episode."
+  help = "Job scripts and logs are kept here for a week. Empty uses Amberkit's data folder."
+  wired = true
 
   [[category.setting]]
   key = "log_folder"
@@ -501,6 +518,7 @@ icon = "message-circle-question"
   label = "Questions Amberkit asks"
   kind = "prompts"
   default = ""
+  wired = true
 
 [[category]]
 id = "advanced"
@@ -512,6 +530,8 @@ icon = "flask-conical"
   label = "Show scripts and commands for each job"
   kind = "toggle"
   default = false
+  help = "Opens the Report on each job's VapourSynth script and FFmpeg commands. Right-click a job to see them any time."
+  wired = true
 
   [[category.setting]]
   key = "encode_rules"

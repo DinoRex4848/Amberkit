@@ -1,0 +1,114 @@
+import { useState } from "react";
+import { CircleAlert, Cpu, FileWarning, Play, TriangleAlert } from "lucide-react";
+import type { StartCheck } from "../lib/types";
+import { Checkbox, Eyebrow, Segmented } from "./controls";
+import { Dialog } from "./Dialog";
+
+export type ExistingAnswer = "skip" | "overwrite" | "rename";
+
+/**
+ * What starting the queue involves, confirmed before anything runs. Each part
+ * is a prompt from prompts.toml (rule 16): losing HDR or tracks ("would_lose",
+ * rule 8), outputs that already exist ("output_exists") and engines to build
+ * ("engine_build"). Parts whose answer is remembered in Settings are not shown.
+ */
+export function StartDialog({
+  check,
+  ask,
+  onStart,
+  onClose,
+}: {
+  check: StartCheck;
+  /** Which prompts to show. */
+  ask: { lose: boolean; existing: boolean; engines: boolean };
+  onStart: (existing: ExistingAnswer, remember: boolean) => void;
+  onClose: () => void;
+}) {
+  const [existing, setExisting] = useState<ExistingAnswer>("skip");
+  const [remember, setRemember] = useState(false);
+  const runnable = check.jobs - new Set(check.errors.map((e) => e.file)).size;
+  const askable = (ask.lose && check.warnings.length > 0) || (ask.existing && check.existing.length > 0) || (ask.engines && check.engines.length > 0);
+
+  return (
+    <Dialog
+      title={`Start ${runnable} job${runnable === 1 ? "" : "s"}?`}
+      icon={<Play size={17} className="accent-text" />}
+      onClose={onClose}
+      actions={
+        <>
+          {askable && (
+            <span className="check-label">
+              <Checkbox on={remember} onChange={setRemember} label="Remember my answers" />
+              Remember my answers
+            </span>
+          )}
+          <span className="grow" />
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" disabled={runnable === 0} onClick={() => onStart(existing, remember)}>
+            <Play size={14} /> Start
+          </button>
+        </>
+      }
+    >
+      <div className="start-check">
+        {check.errors.length > 0 && (
+          <section>
+            <Eyebrow small>
+              <CircleAlert size={12} className="danger-text" /> LEFT OUT
+            </Eyebrow>
+            <ul>
+              {check.errors.map((e, i) => (
+                <li key={i}>
+                  {e.file && <strong>{e.file}: </strong>}
+                  {e.message}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {ask.lose && check.warnings.length > 0 && (
+          <section>
+            <Eyebrow small>
+              <TriangleAlert size={12} className="warn-text" /> BEFORE YOU START
+            </Eyebrow>
+            <ul>
+              {check.warnings.map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {ask.existing && check.existing.length > 0 && (
+          <section>
+            <Eyebrow small>
+              <FileWarning size={12} className="warn-text" /> {check.existing.length === 1 ? "1 OUTPUT ALREADY EXISTS" : `${check.existing.length} OUTPUTS ALREADY EXIST`}
+            </Eyebrow>
+            <p className="muted small">{check.existing.slice(0, 4).join(", ")}{check.existing.length > 4 ? ` and ${check.existing.length - 4} more` : ""}</p>
+            <Segmented
+              value={existing}
+              onChange={(v) => setExisting(v as ExistingAnswer)}
+              options={[
+                { value: "skip", label: "Skip them" },
+                { value: "overwrite", label: "Replace them" },
+                { value: "rename", label: "Keep both" },
+              ]}
+            />
+          </section>
+        )}
+        {ask.engines && check.engines.length > 0 && (
+          <section>
+            <Eyebrow small>
+              <Cpu size={12} className="accent-text" /> ENGINE TO BUILD FIRST
+            </Eyebrow>
+            <p className="small">
+              {check.engines.join(", ")}. The model is prepared for this GPU and picture size once, which takes a few minutes. It is queued ahead of
+              the jobs that need it.
+            </p>
+          </section>
+        )}
+      </div>
+    </Dialog>
+  );
+}

@@ -7,7 +7,8 @@ import { RecipePanel, type RecipeSel } from "../components/RecipePanel";
 import { SourcesPanel, type SourceSelection } from "../components/SourcesPanel";
 import { uiZoom } from "../lib/appearance";
 import { trackPointer } from "../lib/pointer";
-import type { EncodePart, Encoder, Project, Recipe } from "../lib/types";
+import { FilePlus2, FolderOpen } from "lucide-react";
+import type { EncodePart, Encoder, ModelsInfo, Project, QueueItem, Recipe, RuntimeStatus } from "../lib/types";
 
 /** The preview keeps at least this much height; the bottom panel gives way first. */
 const PREVIEW_MIN = 260;
@@ -16,7 +17,15 @@ export function WorkView({
   project,
   setProject,
   defaultCompare,
-  onAddSources,
+  onOpenFolder,
+  onAddFiles,
+  onRescan,
+  models,
+  onAddModel,
+  onBuildEngine,
+  runtime,
+  onJob,
+  showCommands,
   selection,
   onSelection,
   onTick,
@@ -27,7 +36,15 @@ export function WorkView({
   project: Project;
   setProject: (fn: (p: Project) => Project) => void;
   defaultCompare: CompareMode;
-  onAddSources: () => void;
+  onOpenFolder: () => void;
+  onAddFiles: () => void;
+  onRescan: () => void;
+  models: ModelsInfo;
+  onAddModel: () => Promise<string | null>;
+  onBuildEngine: (model: string, width: number, height: number) => void;
+  runtime: RuntimeStatus | null;
+  onJob: (action: "cancel" | "remove" | "clear" | "show", job?: QueueItem) => void;
+  showCommands: boolean;
   selection: SourceSelection;
   onSelection: (s: SourceSelection) => void;
   onTick: (ids: string[], on: boolean) => void;
@@ -46,8 +63,17 @@ export function WorkView({
   const [collapsed, setCollapsed] = useState(false);
 
   const source = project.sources.find((s) => s.id === selection.focus) ?? project.sources[0];
-  const group = project.groups.find((g) => g.id === source.group) ?? project.groups[0];
+  const group = project.groups.find((g) => g.id === source?.group) ?? project.groups[0];
   const fileCount = project.sources.filter((s) => s.group === group.id).length;
+  const groupFiles = project.sources.filter((s) => s.group === group.id);
+  const leftOut = project.layouts
+    .filter((l) => groupFiles.some((s) => s.layout === l.id))
+    .reduce((n, l) => n + l.tracks.filter((t) => !t.keep).length, 0);
+  const renamed = groupFiles.filter((s) => s.outName?.trim() || s.outTitle?.trim()).length;
+  const trackSummaries = {
+    t1: leftOut ? `${leftOut} left out` : "All kept",
+    t2: renamed ? `${renamed} renamed` : "Unchanged",
+  };
 
   // Edits are functions of the latest recipe, so a slow reply or two quick
   // clicks never undo one another. Stable, so the memoised panels stay put.
@@ -77,6 +103,9 @@ export function WorkView({
     editor = (
       <TracksEditor
         project={project}
+        onNames={(ids, fn) =>
+          setProject((p) => ({ ...p, sources: p.sources.map((s) => (ids.includes(s.id) ? { ...s, ...fn(s) } : s)) }))
+        }
         group={group.id}
         onToggleKeep={(layout, track, keep) =>
           setProject((p) => ({
@@ -88,7 +117,8 @@ export function WorkView({
         }
       />
     );
-  else if (sel.part === "output") editor = <OutputEditor recipe={group.recipe} />;
+  else if (sel.part === "output")
+    editor = <OutputEditor recipe={group.recipe} onFolder={(folder) => setRecipe((r) => ({ ...r, output: { ...r.output, folder } }))} />;
   else if (sel.part === "encode")
     editor = (
       <EncodeEditor
@@ -99,18 +129,33 @@ export function WorkView({
         onRulesSeen={onEncodeRulesSeen}
       />
     );
+  else if (!source)
+    editor = (
+      <div className="empty-state">
+        <h2>Open a folder of videos to start</h2>
+        <p className="muted">Every video in it is listed on the left. Tick the ones to process, set the recipe on the right, then press Start.</p>
+        <div className="empty-actions">
+          <button className="btn primary" onClick={onOpenFolder}>
+            <FolderOpen size={14} /> Open folder
+          </button>
+          <button className="btn" onClick={onAddFiles}>
+            <FilePlus2 size={14} /> Add files
+          </button>
+        </div>
+      </div>
+    );
   else editor = <PreviewStage preview={project.preview} sourceName={source.name} mode={mode} onMode={setMode} />;
 
   return (
     <div className="work">
-      <SourcesPanel project={project} selection={selection} onSelection={onSelection} onTick={onTick} onAdd={onAddSources} />
+      <SourcesPanel project={project} selection={selection} onSelection={onSelection} onTick={onTick} onAdd={onAddFiles} onRescan={onRescan} />
       <section
         className="centre"
         ref={centre}
         style={{ gridTemplateRows: `minmax(${PREVIEW_MIN}px, 1fr) ${collapsed ? "auto" : `minmax(43px, ${bottomHeight}px)`}` }}
       >
         {editor}
-        <BottomPanel project={project} collapsed={collapsed} onCollapse={setCollapsed} onResizeStart={startResize} />
+        <BottomPanel project={project} collapsed={collapsed} onCollapse={setCollapsed} onResizeStart={startResize} onJob={onJob} showCommands={showCommands} />
       </section>
       <RecipePanel
         group={group}
@@ -120,7 +165,13 @@ export function WorkView({
         selection={sel}
         onSelect={setSel}
         onChange={setRecipe}
-        engine={project.engine}
+        models={models}
+        onAddModel={onAddModel}
+        onBuildEngine={onBuildEngine}
+        queue={project.queue}
+        trackSummaries={trackSummaries}
+        size={source?.size?.[0] ? source.size : undefined}
+        runtime={runtime}
       />
     </div>
   );

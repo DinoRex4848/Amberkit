@@ -6,7 +6,7 @@
 #
 #   quality_flag    the FFmpeg option for constant quality (-crf, -cq, ...)
 #   quality_*       its range and default; lower numbers mean better quality
-#   presets         speed presets, fastest first; preset_flag writes them
+#   presets         speed presets, slowest first (the slider's left end); preset_flag writes them
 #   pix_fmt         pixel format per bit depth
 #   bitrate         whether an average bitrate (-b:v) mode is offered
 
@@ -20,7 +20,7 @@ quality_max = 63
 quality_default = 24
 quality_hint = "18 to 30 suits most video"
 preset_flag = "-preset"
-presets = ["12", "11", "10", "9", "8", "7", "6", "5", "4", "3", "2", "1", "0"]
+presets = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]
 preset_default = "6"
 depths = [8, 10]
 depth_default = 10
@@ -39,7 +39,7 @@ quality_max = 51
 quality_default = 20
 quality_hint = "16 to 24 suits most video"
 preset_flag = "-preset"
-presets = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"]
+presets = ["veryslow", "slower", "slow", "medium", "fast", "faster", "veryfast", "superfast", "ultrafast"]
 preset_default = "slow"
 depths = [8, 10]
 depth_default = 10
@@ -58,7 +58,7 @@ quality_max = 51
 quality_default = 19
 quality_hint = "17 to 23 suits most video"
 preset_flag = "-preset"
-presets = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"]
+presets = ["veryslow", "slower", "slow", "medium", "fast", "faster", "veryfast", "superfast", "ultrafast"]
 preset_default = "slow"
 depths = [8, 10]
 depth_default = 8
@@ -77,7 +77,7 @@ quality_max = 51
 quality_default = 22
 quality_hint = "Fast, on the graphics card. Larger files than x265 at the same quality"
 preset_flag = "-preset"
-presets = ["p1", "p2", "p3", "p4", "p5", "p6", "p7"]
+presets = ["p7", "p6", "p5", "p4", "p3", "p2", "p1"]
 preset_default = "p5"
 depths = [8, 10]
 depth_default = 10
@@ -97,7 +97,7 @@ quality_max = 51
 quality_default = 26
 quality_hint = "Needs an RTX 40-series card or newer"
 preset_flag = "-preset"
-presets = ["p1", "p2", "p3", "p4", "p5", "p6", "p7"]
+presets = ["p7", "p6", "p5", "p4", "p3", "p2", "p1"]
 preset_default = "p5"
 depths = [8, 10]
 depth_default = 10

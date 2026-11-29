@@ -72,6 +72,14 @@ def test_video_args_accepted():
     ("-c:v libx265 out.mka", "out.mka"),
     ("-c:v libx265 -crf 20 whatever", "whatever"),
     ("-c:v libx265 -vstats_file stats.log", "-vstats_file"),
+    # Found in review: options outside the allowlist, and values that write files or skip the encode.
+    ("-c:v libx265 -stats_enc_post /tmp/x", "-stats_enc_post"),
+    ("-c:v libx264 -x264-params stats=/home/u/.bashrc:pass=1", "stats=/home/u/.bashrc"),
+    ("-c:v libx265 -frames:v 10", "-frames:v"),
+    ("-c:v libx265 -fs 1M", "-fs"),
+    ("-c:v libx265 -shortest", "-shortest"),
+    ("-c:v copy", "copy"),
+    ("-c:v libx265 -vf movie=x.png", "movie=x.png"),
 ])
 
 def test_video_args_refused(text, bad):

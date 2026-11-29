@@ -6,9 +6,10 @@ Two modes:
   bitrate, speed, bit depth and tune. :func:`simple_args` writes the FFmpeg
   video arguments for those choices.
 * **Advanced**: the user types FFmpeg video arguments directly.
-  :func:`check_video_args` refuses anything that touches other streams, the
-  inputs or the output, because audio, subtitles and the rest belong to the
-  Tracks & names part and the files belong to Output.
+  :func:`check_video_args` allows only video encoding options (an allowlist),
+  and refuses anything that touches other streams, the inputs, the output or
+  other files, because audio, subtitles and the rest belong to the Tracks &
+  names part and the files belong to Output.
 """
 from __future__ import annotations
 
@@ -164,6 +165,43 @@ _FORBIDDEN_EXACT: dict[str, str] = {
 # Options with a stream specifier (-c:a, -b:s, -codec:d ...). Video (:v / :V) is fine.
 _STREAM_OPTIONS = {"-c", "-codec", "-b", "-q", "-qscale", "-filter", "-disposition", "-tag", "-bsf", "-frames"}
 
+#: Options allowed in Advanced mode besides each encoder's own flags from encoders.toml. Anything else
+#: is refused, so an unknown option cannot write a file, cut the video short or touch another stream.
+ALLOWED_OPTIONS = {
+    # codec, picture format and filters
+    "-c", "-codec", "-vcodec", "-pix_fmt", "-vf", "-filter", "-aspect", "-r", "-fps_mode", "-tag",
+    # rate control
+    "-crf", "-cq", "-qp", "-q", "-qscale", "-qmin", "-qmax", "-b", "-maxrate", "-minrate", "-bufsize", "-rc",
+    "-multipass", "-tune", "-preset", "-profile", "-level", "-tier",
+    # structure
+    "-g", "-keyint_min", "-bf", "-refs", "-sc_threshold", "-rc-lookahead", "-b_ref_mode", "-forced-idr",
+    "-spatial-aq", "-temporal-aq", "-aq-strength", "-aq-mode", "-no-scenecut", "-strict_gop",
+    # encoder parameter strings (their contents are checked below)
+    "-x264-params", "-x264opts", "-x265-params", "-svtav1-params", "-aom-params",
+    # speed and threads
+    "-threads", "-row-mt", "-tiles", "-tile-columns", "-tile-rows", "-cpu-used", "-deadline", "-usage", "-gpu",
+    # FFV1 and other lossless encoders
+    "-slicecrc", "-slices", "-context", "-coder",
+    # colour tags for the video stream
+    "-color_primaries", "-color_trc", "-colorspace", "-color_range", "-chroma_sample_location",
+}
+
+#: Settings inside -x265-params and friends that read or write files.
+_PARAM_FILE_KEYS = {"stats", "pass", "passlog", "passlogfile", "csv", "analysis-save", "analysis-load",
+                    "analysis-reuse-file", "qpfile", "recon", "lambda-file", "scaling-list", "dhdr10-info",
+                    "hdr10plus-json", "fgs-table", "zones-file", "input", "output", "dump"}
+#: Words in a -vf value that mean a filter reading or writing a file.
+_FILTER_FILE_WORDS = ("file", "movie", "result", "/", "\\")
+
+
+@lru_cache(maxsize=1)
+def _allowed() -> frozenset[str]:
+    names = set(ALLOWED_OPTIONS)
+    for enc in encoders():
+        names |= {flag for flag in (enc.get("quality_flag"), enc.get("preset_flag")) if flag}
+        names |= {t for t in enc["extra"] if t.startswith("-")}
+    return frozenset(names)
+
 
 def _option_problem(token: str) -> Problem | None:
     name, _, spec = token.partition(":")
@@ -176,12 +214,33 @@ def _option_problem(token: str) -> Problem | None:
                 return Problem(token, "A bare -c applies to every stream. Write -c:v for the video codec.")
             if name in ("-b", "-q", "-qscale", "-filter"):
                 return Problem(token, f"A bare {name} can apply to every stream. Write {name}:v.")
+            if name == "-frames":
+                return Problem(token, "Trimming is set in the preview's trim points.")
             return None
         stream = spec.split(":")[0]
         if stream and stream[0] not in "vV" and not stream[0].isdigit():
             return Problem(token, _OTHER_STREAMS)
         if stream and stream[0].isdigit():
             return Problem(token, "Numbered streams are not allowed here. Write :v for the video stream.")
+    if name not in _allowed():
+        return Problem(token, "Amberkit does not allow this option in Advanced mode. Encoder settings, -vf video "
+                              "filters, -pix_fmt and rate control are allowed; see docs/guides/interface.md.")
+    return None
+
+
+def _value_problem(option: str, value: str) -> Problem | None:
+    """Values that would make an allowed option read or write files, or skip the encode."""
+    name = option.split(":")[0]
+    if name in ("-c", "-codec", "-vcodec") and value == "copy":
+        return Problem(value, "Copying the video is not an encode. Switch Encode off to keep the video as it is.")
+    if name.endswith("-params") or name == "-x264opts":
+        for item in value.replace(",", ":").split(":"):
+            key, _, setting = item.partition("=")
+            if key.strip().lower() in _PARAM_FILE_KEYS or "/" in setting or "\\" in setting:
+                return Problem(item, "Encoder settings that read or write files are not allowed. Amberkit "
+                                     "chooses every file a job uses.")
+    if name in ("-vf", "-filter") and any(word in value.lower() for word in _FILTER_FILE_WORDS):
+        return Problem(value, "Filters that read or write files are not allowed here. Use a VS filter layer.")
     return None
 
 
@@ -207,9 +266,8 @@ def check_video_args(text: str) -> list[Problem]:
     if not tokens:
         return [Problem("", "Type the FFmpeg video arguments, for example: -c:v libx265 -crf 20 -preset slow")]
 
-    # This is a blocklist of known spellings, not a full FFmpeg parser: it catches
-    # the usual mistakes. See docs/developer/follow-ups.md for the plan to replace
-    # it with an allowlist before Advanced arguments are run (milestone 2).
+    # An allowlist of option names (ALLOWED_OPTIONS plus each encoder's flags), with the
+    # values of parameter strings and filters checked for files.
     def is_option(t: str) -> bool:
         return t.startswith("-") and len(t) > 1 and not t[1].isdigit()
 
@@ -221,6 +279,11 @@ def check_video_args(text: str) -> list[Problem]:
                 problems.append(p)
             continue
         after_value = i == 0 or not is_option(tokens[i - 1])
+        if not after_value:
+            p = _value_problem(tokens[i - 1], token)
+            if p:
+                problems.append(p)
+                continue
         if after_value:
             # Every value follows its option, so a second bare word in a row is
             # what FFmpeg reads as an output file.

@@ -1,0 +1,30 @@
+# Windows checks
+
+Things to try on Windows, collected for one testing session at the end instead of a run per milestone. Whenever a change touches something that behaves differently on Windows (paths, processes, file locking, the window, drivers), add it here in the same change. Tick items off or delete them once they pass; anything that fails becomes a bug to fix.
+
+Setup each time: in the Amberkit folder, `git pull`, then `powershell -ExecutionPolicy Bypass -File scripts\dev-setup.ps1`, then `scripts\run.bat`.
+
+## From milestone 1
+
+Milestone 1 was run on Windows once (a full model upscale worked). These came after that run.
+
+### Cancelling and closing
+
+- [ ] Start a model job and **cancel** it partway. The job says Cancelled and the `.partial` file in the output folder disappears within a few seconds. (Windows keeps open files locked; Amberkit now retries the delete.)
+- [ ] Start a model job and **close Amberkit** mid-job. Amberkit's own dialog appears; choose **Stop it and close**. The window closes and the `.partial` file is gone.
+- [ ] Start a model job and **end Amberkit from Task Manager** (end the `python.exe` running the app). Within a few seconds the worker `python.exe` and `ffmpeg.exe` disappear from Task Manager too, and the GPU goes idle. (The worker watches for its app going away.)
+- [ ] Cancel a job while it says **Checking the output**: it ends as Cancelled, not Done.
+
+### Jobs
+
+- [ ] An **MP4 source with text subtitles** (phone or web video with captions): the job finishes and the subtitles are in the MKV as SRT.
+- [ ] **Untick a subtitle and Fonts** in Tracks & names, run a job, and check the output has neither.
+- [ ] A source path with **spaces and non-English characters**, in the source folder name and the output name.
+- [ ] **FFmpeg installed through a shim** (Scoop or Chocolatey) is found and runs. Amberkit no longer follows the shim to its target.
+- [ ] Convert a **.pth model** (PyTorch on Windows) and build its engine.
+
+### The window
+
+- [ ] **G-Sync** drops the monitor to about 50 Hz while Amberkit is open. Try the two fixes in [follow-ups](follow-ups.md#windows-g-sync-drops-the-monitor-to-about-50-hz-milestone-1), one at a time, and note which keeps the full refresh rate.
+- [ ] **Refresh files** (right-click the empty space in Sources, or F5) picks up a file added in Explorer, and keeps ticks and typed names.
+- [ ] **Models folder** and **Engines folder** buttons in Library open Explorer at the right place.

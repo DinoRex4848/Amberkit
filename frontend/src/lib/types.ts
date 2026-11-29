@@ -50,6 +50,8 @@ export interface PromptDef {
   label: string;
   example: string;
   answers: Option[];
+  /** Amberkit already asks this question. */
+  wired?: boolean;
 }
 
 export interface Schema {
@@ -79,6 +81,25 @@ export interface Layer {
   enabled: boolean;
   settings: LayerSetting[];
   help: string;
+  /** Model layers: the chosen model's id. */
+  model?: string;
+}
+
+export interface Model {
+  id: string;
+  name: string;
+  file: string;
+  scale: number;
+  precision: "fp16" | "fp32";
+  islands: string;
+  /** Engines already built for this model on this computer. */
+  engines?: { width: number; height: number; precision: string; gpu: string; usable?: boolean }[];
+}
+
+export interface ModelsInfo {
+  models: Model[];
+  problems: string[];
+  folder: string;
 }
 
 export interface Encoder {
@@ -153,6 +174,16 @@ export interface Source {
   /** Track layout: files whose audio and subtitle tracks match share one. */
   layout: string;
   info: string;
+  /** Width and height in pixels; 0 when the file could not be read. */
+  size?: [number, number];
+  /** The file's own title tag; "" when it has none. */
+  title?: string;
+  /** Output file name without extension, when the user set one. */
+  outName?: string;
+  /** Title for the output, when the user set one; otherwise the source's title is kept. */
+  outTitle?: string;
+  /** Full path on disk. */
+  path?: string;
 }
 
 export interface Track {
@@ -177,9 +208,50 @@ export interface QueueItem {
   name: string;
   kind: Kind;
   route: string;
-  state: "done" | "running" | "queued" | "failed";
+  state: "done" | "running" | "queued" | "failed" | "cancelled";
   progress: number;
   detail: string;
+  /** An engine build, queued ahead of the jobs that need it. */
+  engine?: boolean;
+  /** Converting model weights to ONNX. */
+  convert?: boolean;
+  /** Engine builds: the model id and picture size. */
+  model?: string;
+  size?: number[];
+  /** Unix seconds; 0 until it starts. */
+  started?: number;
+  finished?: number;
+  fps?: number;
+  /** Where the finished file was saved. */
+  output?: string;
+}
+
+/** What starting jobs involves, for the window to confirm (POST /api/queue/check). */
+export interface StartCheck {
+  jobs: number;
+  errors: { file: string; message: string }[];
+  warnings: string[];
+  existing: string[];
+  engines: string[];
+}
+
+export interface JobDetails {
+  id: string;
+  name: string;
+  route: string;
+  state: string;
+  script: string;
+  commands: string;
+  output: string;
+  log: string[];
+}
+
+export interface RuntimeStatus {
+  ffmpeg: string;
+  vapoursynth: string;
+  tensorrt: string;
+  gpu: string;
+  problems: string[];
 }
 
 export interface LogLine {
@@ -191,6 +263,8 @@ export interface LogLine {
 export interface Project {
   name: string;
   folder: string;
+  /** The opened folder on disk; empty for loose files. */
+  path?: string;
   groups: Group[];
   sources: Source[];
   recipes: string[];
@@ -217,6 +291,9 @@ export interface Bootstrap {
   schema: Schema;
   settings: { values: Values; problems: string[] };
   project: Project;
+  queue: QueueItem[];
+  log: LogLine[];
+  models: ModelsInfo;
   encoders: Encoder[];
   shell: { native: boolean };
   paths: { themes: string; settings: string };
