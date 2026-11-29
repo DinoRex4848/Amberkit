@@ -143,6 +143,12 @@ export const SourcesPanel = memo(function SourcesPanel({
         <span>{project.folder}</span>
       </div>
       <div className="src-list" role="listbox" aria-label="Source files" aria-multiselectable="true" ref={list} onKeyDown={onKeyDown}
+        onMouseDown={(e) => {
+          // A click on the empty space below the files clears the selection. The recipe and preview stay on
+          // the file they were showing.
+          if (e.button === 0 && !(e.target as HTMLElement).closest(".src-row") && selection.ids.length)
+            onSelection({ ids: [], focus: selection.focus, anchor: selection.focus });
+        }}
         onContextMenu={(e) => {
           // Rows have their own menu; this one is for the empty space around them.
           if ((e.target as HTMLElement).closest(".src-row")) return;

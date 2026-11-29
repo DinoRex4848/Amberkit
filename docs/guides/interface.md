@@ -20,6 +20,7 @@ The tick box decides whether a file is included when the queue starts. Selecting
 | Select everything | Ctrl+A in the list |
 | Move through the list | Up and Down arrows, with Shift to extend the selection |
 | Tick or untick the selected files | Space, or click a tick box inside the selection |
+| Clear the selection | Click the empty space below the files |
 
 The preview and the recipe follow the file you clicked last.
 
