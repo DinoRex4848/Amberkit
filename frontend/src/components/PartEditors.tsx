@@ -191,7 +191,15 @@ export function TracksEditor({
   };
 
   return (
-    <div className="editor">
+    <div
+      className="editor"
+      // A click on empty space (not on an episode row or a control) clears the episode selection.
+      onMouseDown={(e) => {
+        const t = e.target as HTMLElement;
+        if (selected.ids.length && !t.closest(".episodes-table tbody tr, button, input, textarea, .select, [role=checkbox]"))
+          setSelected({ ids: [], anchor: "" });
+      }}
+    >
       <div className="bar">
         <div className="bar-title">
           <Eyebrow>TRACKS & NAMES</Eyebrow>
@@ -259,6 +267,7 @@ export function TracksEditor({
               <section
                 className="surface episodes-box"
                 onKeyDown={(e) => {
+                  if (e.key === "Escape" && !(e.target instanceof HTMLInputElement)) setSelected({ ids: [], anchor: "" });
                   if (e.key === "F2") {
                     // Into the first selected episode's name box; with several selected, typing goes into all.
                     e.preventDefault();

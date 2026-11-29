@@ -74,7 +74,7 @@ Three buttons above the list fill them for every file in the layout: **Names fro
 
 **Link** (in an Episodes header) links names and titles for that layout: typing in either box fills both, and the name leaves out characters a file name cannot have. Turning it on copies each typed name into its title. It stays on for the layout while Amberkit is open.
 
-**Typing into many names at once.** Click a file name in the Episodes list to select it; Ctrl+click adds or removes one, Shift+click selects a run, and Ctrl+A selects them all. Then click into one of their name boxes (or press **F2**) or title boxes: every selected box in that column gets its own cursor, shown blinking, starting at the end. Each cursor acts on its own box, as in a file manager's multi-rename:
+**Typing into many names at once.** Click a file name in the Episodes list to select it; Ctrl+click adds or removes one, Shift+click selects a run, and Ctrl+A selects them all; clicking empty space in the editor, or Esc, clears the selection. Then click into one of their name boxes (or press **F2**) or title boxes: every selected box in that column gets its own cursor, shown blinking, starting at the end. Each cursor acts on its own box, as in a file manager's multi-rename:
 
 - Typing, Backspace, Delete and paste happen at every cursor.
 - Left and Right move every cursor by one character, and each stops at the ends of its own name, so in names of different lengths they can end up in different places. Home and End send them all to the start or the end.
