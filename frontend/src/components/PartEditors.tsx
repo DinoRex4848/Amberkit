@@ -45,7 +45,8 @@ export function TracksEditor({
   const [selected, setSelected] = useState<{ ids: string[]; anchor: string }>({ ids: [], anchor: "" });
   // Typing into several selected episodes at once: the column, the box with focus, and a cursor position in
   // each box. Every box keeps its own cursor, clamped to its own text, as in a file manager's multi-rename.
-  const [cursor, setCursor] = useState<{ field: "name" | "title"; focus: string; at: Record<string, number> } | null>(null);
+  // ``tick`` counts cursor changes: the drawn cursors restart their blink together on each one.
+  const [cursor, setCursor] = useState<{ field: "name" | "title"; focus: string; at: Record<string, number>; tick: number } | null>(null);
   const boxes = useRef<Record<string, HTMLInputElement | null>>({});
   const mirroring = cursor?.field ?? null;
   useLayoutEffect(() => {
@@ -113,7 +114,7 @@ export function TracksEditor({
     const chosen = files.filter((f) => selected.ids.includes(f.id));
     if (field === "name") onNames(chosen.filter((f) => !f.outName).map((f) => f.id), (f) => ({ outName: stem(f.name) }));
     else onNames(chosen.filter((f) => !f.outTitle && f.title).map((f) => f.id), (f) => ({ outTitle: f.title }));
-    setCursor({ field, focus: src.id, at: Object.fromEntries(chosen.map((f) => [f.id, textOf(f, field).length])) });
+    setCursor({ field, focus: src.id, at: Object.fromEntries(chosen.map((f) => [f.id, textOf(f, field).length])), tick: 0 });
   };
 
   /** One edit at every cursor: ``fn`` turns a box's text and cursor into new ones. */
@@ -131,7 +132,7 @@ export function TracksEditor({
             : isLinked ? { outTitle: text, outName: cleanName(text) } : { outTitle: text },
         );
     }
-    setCursor({ ...cursor, at });
+    setCursor({ ...cursor, at, tick: cursor.tick + 1 });
   };
 
   /** Keys while several boxes are being typed in: each acts at each box's own cursor. */
@@ -167,7 +168,7 @@ export function TracksEditor({
   const multiClick = (e: React.MouseEvent<HTMLInputElement>, files: Source[], src: Source, field: "name" | "title") => {
     if (!cursor || cursor.field !== field || cursor.focus !== src.id) return;
     const pos = e.currentTarget.selectionStart ?? 0;
-    setCursor({ ...cursor, at: Object.fromEntries(files.filter((f) => selected.ids.includes(f.id)).map((f) => [f.id, Math.min(pos, textOf(f, field).length)])) });
+    setCursor({ ...cursor, tick: cursor.tick + 1, at: Object.fromEntries(files.filter((f) => selected.ids.includes(f.id)).map((f) => [f.id, Math.min(pos, textOf(f, field).length)])) });
   };
 
   const files = project.sources.filter((src) => src.group === group);
@@ -341,8 +342,8 @@ export function TracksEditor({
                                 onMouseUp={(e) => multiClick(e, layout.files, src, "name")}
                                 onChange={(e) => type(layout.files, src, "name", e.target.value, linked.has(layout.id))}
                               />
-                              {cursor?.field === "name" && cursor.focus !== src.id && multi(src.id) && (
-                                <FakeCaret input={boxes.current[`name:${src.id}`]} value={src.outName ?? ""} index={cursor.at[src.id] ?? 0} />
+                              {cursor?.field === "name" && multi(src.id) && (
+                                <FakeCaret key={cursor.tick} input={boxes.current[`name:${src.id}`]} value={src.outName ?? ""} index={cursor.at[src.id] ?? 0} />
                               )}
                             </span>
                             <span className="muted">.{ext}</span>
@@ -365,8 +366,8 @@ export function TracksEditor({
                               onMouseUp={(e) => multiClick(e, layout.files, src, "title")}
                               onChange={(e) => type(layout.files, src, "title", e.target.value, linked.has(layout.id))}
                             />
-                            {cursor?.field === "title" && cursor.focus !== src.id && multi(src.id) && (
-                              <FakeCaret input={boxes.current[`title:${src.id}`]} value={src.outTitle ?? ""} index={cursor.at[src.id] ?? 0} />
+                            {cursor?.field === "title" && multi(src.id) && (
+                              <FakeCaret key={cursor.tick} input={boxes.current[`title:${src.id}`]} value={src.outTitle ?? ""} index={cursor.at[src.id] ?? 0} />
                             )}
                           </span>
                         </td>

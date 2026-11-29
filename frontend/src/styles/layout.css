@@ -1120,3 +1120,7 @@
 @media (prefers-reduced-motion: reduce) {
   .fake-caret { animation: none; }
 }
+/* While typing into several boxes, the real cursor is hidden: a drawn one, blinking with the others, takes its place. */
+.cell-input.mirroring {
+  caret-color: transparent;
+}

@@ -13,8 +13,10 @@ function textWidth(input: HTMLInputElement, text: string): number {
 }
 
 /**
- * A blinking text cursor drawn over a box that does not have focus, at character ``index`` of ``value``:
- * typing into several boxes at once shows where each one's cursor is.
+ * A blinking text cursor drawn over a box at character ``index`` of ``value``: typing into several boxes at
+ * once shows where each one's cursor is. All of them are drawn (the real one is hidden meanwhile), so they
+ * blink together; giving them a new ``key`` on every change restarts the blink, keeping them solid while
+ * the cursors move, as a real cursor does.
  */
 export function FakeCaret({ input, value, index }: { input: HTMLInputElement | null; value: string; index: number }) {
   const [box, setBox] = useState<{ left: number; top: number; height: number } | null>(null);
