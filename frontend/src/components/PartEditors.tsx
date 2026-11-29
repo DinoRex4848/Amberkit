@@ -12,7 +12,7 @@ const cleanName = (text: string) =>
     .replace(/\s+/g, " ")
     .trim()
     .replace(/\.+$/, "");
-import { Checkbox, Eyebrow, Tag } from "./controls";
+import { Checkbox, Eyebrow, Tag, Segmented, Switch } from "./controls";
 
 function Banner({ text }: { text: string }) {
   return (
@@ -195,7 +195,15 @@ export function TracksEditor({
   );
 }
 
-export function OutputEditor({ recipe, onFolder }: { recipe: Recipe; onFolder: (folder: string) => void }) {
+export function OutputEditor({
+  recipe,
+  onFolder,
+  onOutput,
+}: {
+  recipe: Recipe;
+  onFolder: (folder: string) => void;
+  onOutput: (patch: Partial<Recipe["output"]>) => void;
+}) {
   const { push } = useNotify();
   const choose = async () => {
     try {
@@ -214,7 +222,7 @@ export function OutputEditor({ recipe, onFolder }: { recipe: Recipe; onFolder: (
         </div>
       </div>
       <div className="editor-body">
-        <Banner text="Outputs are written as .partial, checked, then renamed into place. The source is never changed. MP4 and video-only output arrive in milestone 2." />
+        <Banner text="Outputs are written as .partial, checked, then renamed into place. The source is never changed." />
         <section className="surface">
           <div className="form-row padded">
             <label>
@@ -236,11 +244,34 @@ export function OutputEditor({ recipe, onFolder }: { recipe: Recipe; onFolder: (
               </button>
             </div>
           </div>
+          <div className="form-row padded">
+            <label>
+              Container
+              <span className="help">
+                {recipe.output.container === "MP4"
+                  ? "MP4 plays on more devices. It cannot hold fonts, picture-based subtitles (PGS, VobSub) or some audio formats (TrueHD, PCM): Amberkit says which before the job starts. ASS subtitles become plain text."
+                  : "MKV holds everything: every audio and subtitle format, fonts and chapters."}
+              </span>
+            </label>
+            <Segmented<string>
+              value={recipe.output.container}
+              onChange={(container) => onOutput({ container })}
+              options={[
+                { value: "MKV", label: "MKV" },
+                { value: "MP4", label: "MP4" },
+              ]}
+            />
+          </div>
+          <div className="form-row padded">
+            <label>
+              Video only
+              <span className="help">Leaves out audio, subtitles, fonts and chapters: the output has the picture alone.</span>
+            </label>
+            <Switch on={recipe.output.video_only} onChange={(video_only) => onOutput({ video_only })} label="Video only" />
+          </div>
           <dl className="facts">
-            <dt>Container</dt>
-            <dd>{recipe.output.container}</dd>
             <dt>File name</dt>
-            <dd>The source's name (Settings &gt; Defaults &gt; Output file name)</dd>
+            <dd>The source's name, or the one typed in Tracks &amp; names (Settings &gt; Defaults &gt; Output naming pattern)</dd>
           </dl>
         </section>
       </div>

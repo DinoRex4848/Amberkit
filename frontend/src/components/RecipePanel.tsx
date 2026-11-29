@@ -607,7 +607,7 @@ export const RecipePanel = memo(function RecipePanel({
           />
           <Card
             selected={selection.part === "output"}
-            title={recipe.output.container}
+            title={recipe.output.video_only ? `${recipe.output.container} · video only` : recipe.output.container}
             summary={recipe.output.folder ? recipe.output.folder.split(/[\\/]/).slice(-2).join("/") : "Beside the source"}
             onClick={() => onSelect(selection.part === "output" ? PREVIEW : { part: "output" })}
           />

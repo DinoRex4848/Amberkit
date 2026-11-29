@@ -29,7 +29,7 @@ export function ProgressProvider({
 }: {
   enabled: boolean;
   onConnection: (open: boolean) => void;
-  onQueue: (queue: QueueItem[]) => void;
+  onQueue: (queue: QueueItem[], paused: boolean) => void;
   onLog: (line: LogLine) => void;
   children: ReactNode;
 }) {
@@ -48,7 +48,7 @@ export function ProgressProvider({
             sources: e.source ? { ...p.sources, [e.source]: e.progress } : p.sources,
           }));
         } else if (e.type === "queue") {
-          handlers.current.onQueue(e.queue);
+          handlers.current.onQueue(e.queue, Boolean(e.paused));
         } else if (e.type === "log") {
           handlers.current.onLog(e.line);
         }

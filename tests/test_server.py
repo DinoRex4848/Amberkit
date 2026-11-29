@@ -237,7 +237,7 @@ def test_failed_engine_build_reports_the_jobs_behind_it():
     import threading
     from collections import deque
 
-    q._lock, q._log = threading.RLock(), deque()
+    q._lock, q._log, q.paused = threading.RLock(), deque(), False
     q._jobs = [Job(id="j1", kind="engine", name="E", state="failed"),
                Job(id="j2", kind="video", name="V", depends=["j1"])]
     assert q._next() is None
@@ -252,7 +252,7 @@ def test_unknown_job_is_404(client):
 def test_websocket_sends_the_queue_on_connect(client):
     with client.websocket_connect(f"/ws?token={TOKEN}", headers={"host": "127.0.0.1:8765"}) as ws:
         assert ws.receive_json()["type"] == "hello"
-        assert ws.receive_json() == {"type": "queue", "queue": []}
+        assert ws.receive_json() == {"type": "queue", "queue": [], "paused": False}
 
 
 @pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="needs FFmpeg")
@@ -285,3 +285,58 @@ def test_unticked_subtitles_are_left_out_end_to_end(tmp_path):
     kinds = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0",
                             job["output"]], capture_output=True, text=True).stdout.split()
     assert kinds == ["video", "audio"]
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="needs FFmpeg")
+def test_keep_hdr_into_mp4_end_to_end(tmp_path):
+    """An HDR10 source with ASS subtitles, encoded to AV1 in MP4: the mastering metadata arrives, the
+    subtitles become MP4 text, the output passes its check."""
+    import json
+    import subprocess
+    import time
+
+    videos = tmp_path / "v"
+    videos.mkdir()
+    ass = tmp_path / "s.ass"
+    ass.write_text("[Script Info]\nScriptType: v4.00+\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize\n"
+                   "Style: Default,Arial,20\n\n[Events]\nFormat: Layer, Start, End, Style, Text\n"
+                   "Dialogue: 0,0:00:00.00,0:00:01.00,Default,Hello\n", encoding="utf-8")
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=12:duration=1",
+                    "-i", str(ass), "-map", "0", "-map", "1",
+                    "-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc",
+                    "-c:v", "libx265", "-x265-params", "log-level=error:hdr10=1:repeat-headers=1:"
+                    "master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50):max-cll=1000,400",
+                    "-c:s", "ass", str(videos / "HDR.mkv")], check=True)
+    c = TestClient(create_app(TOKEN, web_dir=tmp_path / "noweb"), base_url="http://127.0.0.1:1")
+    proj = c.post("/api/project/open", json={"folder": str(videos)}, headers=HDR).json()["project"]
+    assert proj["sources"][0]["badges"] == ["HDR10"]
+    recipe = proj["groups"][0]["recipe"]
+    recipe["video"]["enabled"] = False
+    recipe["encode"]["simple"] = {**recipe["encode"]["simple"], "encoder": "av1", "preset": "12", "quality": 50,
+                                  "depth": 10, "keep_hdr": True}
+    recipe["output"]["container"] = "MP4"
+    body = {"sources": ["s1"], "recipe": recipe}
+    check = c.post("/api/queue/check", json=body, headers=HDR).json()
+    assert check["errors"] == [] and any("styling" in w for w in check["warnings"])
+    assert not any("mastering" in w for w in check["warnings"])
+    assert c.post("/api/queue/start", json=body, headers=HDR).json()["queued"] == 1
+    deadline = time.time() + 90
+    while time.time() < deadline:
+        job = c.get("/api/bootstrap", headers=HDR).json()["queue"][0]
+        if job["state"] not in ("queued", "running"):
+            break
+        time.sleep(0.3)
+    assert job["state"] == "done", c.get(f"/api/queue/{job['id']}", headers=HDR).json()["log"]
+    assert job["output"].endswith("HDR.mp4")
+    streams = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", job["output"]],
+                                        capture_output=True, text=True).stdout)["streams"]
+    assert [(s["codec_type"], s["codec_name"]) for s in streams] == [("video", "av1"), ("subtitle", "mov_text")]
+    assert streams[0]["color_transfer"] == "smpte2084"
+    frame = json.loads(subprocess.run(["ffprobe", "-v", "error", "-read_intervals", "%+#1", "-select_streams", "v",
+                                       "-show_frames", "-of", "json", job["output"]],
+                                      capture_output=True, text=True).stdout)["frames"][0]
+    kinds = {d["side_data_type"]: d for d in frame.get("side_data_list", [])}
+    from fractions import Fraction
+
+    assert Fraction(kinds["Mastering display metadata"]["max_luminance"]) == 1000
+    assert kinds["Content light level metadata"]["max_content"] == 1000

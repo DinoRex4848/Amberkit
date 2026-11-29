@@ -347,6 +347,7 @@ export interface Bootstrap {
   settings: { values: Values; problems: string[] };
   project: Project;
   queue: QueueItem[];
+  queuePaused: boolean;
   log: LogLine[];
   models: ModelsInfo;
   encoders: Encoder[];

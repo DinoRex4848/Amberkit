@@ -117,6 +117,8 @@ export const api = {
     call<{ profiles: Profile[] }>("POST", "/api/profiles/save", { encode, name, description, overwrite }),
   deleteProfile: (id: string) => call<{ profiles: Profile[] }>("POST", "/api/profiles/delete", { id }),
   importProfile: (path: string) => call<{ imported: string; profiles: Profile[] }>("POST", "/api/profiles/import", { path }),
+  pauseQueue: (paused: boolean) => call<{ paused: boolean }>("POST", "/api/queue/pause", { paused }),
+  rerunJob: (job: string) => call<{ queued: number; skipped: string[] }>("POST", "/api/queue/rerun", { job }),
   cancelJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/cancel", { job }),
   removeJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/remove", { job }),
   clearFinished: () => call<{ queue: QueueItem[] }>("POST", "/api/queue/clear", {}),
@@ -126,7 +128,7 @@ export const api = {
 export type CoreEvent =
   | { type: "hello"; version: string }
   | { type: "progress"; job: string; source: string; progress: number; detail: string }
-  | { type: "queue"; queue: QueueItem[] }
+  | { type: "queue"; queue: QueueItem[]; paused?: boolean }
   | { type: "log"; line: LogLine };
 
 /** Keeps a WebSocket to the core open, reconnecting with backoff. Returns a closer. */

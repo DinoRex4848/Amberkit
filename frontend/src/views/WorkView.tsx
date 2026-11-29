@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BottomPanel } from "../components/BottomPanel";
 import { EncodeEditor } from "../components/EncodeEditor";
 import { OutputEditor, TracksEditor } from "../components/PartEditors";
@@ -47,6 +47,7 @@ export function WorkView({
   onUnlink,
   onMoveToGroup,
   onRemove,
+  queuePaused,
 }: {
   project: Project;
   setProject: (fn: (p: Project) => Project) => void;
@@ -58,7 +59,7 @@ export function WorkView({
   onAddModel: () => Promise<string | null>;
   onBuildEngine: (model: string, width: number, height: number) => void;
   runtime: RuntimeStatus | null;
-  onJob: (action: "cancel" | "remove" | "clear" | "show", job?: QueueItem) => void;
+  onJob: (action: "cancel" | "remove" | "clear" | "show" | "rerun" | "pause" | "resume", job?: QueueItem) => void;
   showCommands: boolean;
   selection: SourceSelection;
   onSelection: (s: SourceSelection) => void;
@@ -80,6 +81,7 @@ export function WorkView({
   onUnlink: (ids: string[]) => void;
   onMoveToGroup: (ids: string[], group: string) => void;
   onRemove: (ids: string[]) => void;
+  queuePaused: boolean;
 }) {
   const centre = useRef<HTMLElement>(null);
   // Start on the first switched-on layer with settings, so the recipe shows an open card.
@@ -134,6 +136,29 @@ export function WorkView({
   );
   const scriptLayer = sel.part === "script" ? group.recipe.video.layers.find((l) => l.id === sel.id) : undefined;
 
+  // E, Alt+Up and Alt+Down act on the selected layer (passed on by the app's shortcut handler).
+  const layerId = sel.part === "video" || sel.part === "script" ? sel.id : "";
+  useEffect(() => {
+    const onShortcut = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (!layerId || !["toggle_layer", "layer_up", "layer_down"].includes(id)) return;
+      setRecipe((r) => {
+        const layers = [...r.video.layers];
+        const i = layers.findIndex((l) => l.id === layerId);
+        if (i < 0) return r;
+        if (id === "toggle_layer") layers[i] = { ...layers[i], enabled: !layers[i].enabled };
+        else {
+          const j = i + (id === "layer_up" ? -1 : 1);
+          if (j < 0 || j >= layers.length) return r;
+          [layers[i], layers[j]] = [layers[j], layers[i]];
+        }
+        return { ...r, video: { ...r.video, layers } };
+      });
+    };
+    window.addEventListener("amberkit:shortcut", onShortcut);
+    return () => window.removeEventListener("amberkit:shortcut", onShortcut);
+  }, [layerId, setRecipe]);
+
   let editor;
   if (scriptLayer)
     editor = (
@@ -172,7 +197,13 @@ export function WorkView({
       />
     );
   else if (sel.part === "output")
-    editor = <OutputEditor recipe={group.recipe} onFolder={(folder) => setRecipe((r) => ({ ...r, output: { ...r.output, folder } }))} />;
+    editor = (
+      <OutputEditor
+        recipe={group.recipe}
+        onFolder={(folder) => setRecipe((r) => ({ ...r, output: { ...r.output, folder } }))}
+        onOutput={(patch) => setRecipe((r) => ({ ...r, output: { ...r.output, ...patch } }))}
+      />
+    );
   else if (sel.part === "encode")
     editor = (
       <EncodeEditor
@@ -212,7 +243,7 @@ export function WorkView({
         style={{ gridTemplateRows: `minmax(${PREVIEW_MIN}px, 1fr) ${collapsed ? "auto" : `minmax(43px, ${bottomHeight}px)`}` }}
       >
         {editor}
-        <BottomPanel project={project} collapsed={collapsed} onCollapse={setCollapsed} onResizeStart={startResize} onJob={onJob} showCommands={showCommands} />
+        <BottomPanel project={project} collapsed={collapsed} onCollapse={setCollapsed} onResizeStart={startResize} onJob={onJob} showCommands={showCommands} paused={queuePaused} />
       </section>
       <RecipePanel
         group={group}

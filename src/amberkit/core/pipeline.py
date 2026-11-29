@@ -36,6 +36,10 @@ UNKNOWN = {"", "unknown", "unspecified", "reserved"}
 MATRIX_TAG = {v: k for k, v in MATRIX.items()}
 #: Subtitle formats Matroska cannot hold as they are, and what they become.
 SUBTITLE_CONVERT = {"mov_text": "srt", "tx3g": "srt"}
+#: Subtitle formats that can become MP4's text subtitles (styling is lost).
+MP4_TEXT_SUBS = {"subrip", "srt", "ass", "ssa", "mov_text", "tx3g", "webvtt", "text"}
+#: Audio formats MP4 holds.
+MP4_AUDIO = {"aac", "ac3", "eac3", "mp3", "opus", "flac", "alac", "dts"}
 INTERLACED = {"tt", "bb", "tb", "bt"}
 
 
@@ -95,6 +99,11 @@ def clean_name(name: str) -> str:
     return name.strip().rstrip(".").strip()
 
 
+def container_of(recipe: dict) -> str:
+    """"mkv" or "mp4", from the recipe's Output part."""
+    return "mp4" if str(recipe.get("output", {}).get("container") or "MKV").upper() == "MP4" else "mkv"
+
+
 def output_path(source: Path, recipe: dict, settings: dict, name: str = "") -> Path:
     """Where a job's output goes. ``name`` (without extension) replaces the naming pattern for this file."""
     folder = str(recipe.get("output", {}).get("folder") or settings.get("general.output_folder") or "")
@@ -105,8 +114,9 @@ def output_path(source: Path, recipe: dict, settings: dict, name: str = "") -> P
             name = pattern.format(name=source.stem)
         except (KeyError, IndexError, ValueError):
             name = source.stem
-    name = clean_name(name).removesuffix(".mkv") or source.stem
-    return base / f"{name}.mkv"
+    ext = container_of(recipe)
+    name = clean_name(name).removesuffix(f".{ext}").removesuffix(".mkv") or source.stem
+    return base / f"{name}.{ext}"
 
 
 def partial_of(output: Path) -> Path:
@@ -183,6 +193,78 @@ def _video_args(recipe: dict, problems: list[Problem]) -> tuple[list[str], int]:
     return args, int(simple.get("depth", 10))
 
 
+def hdr_params(info: MediaInfo, style: str) -> str:
+    """HDR10 mastering display and light level, in an encoder's own parameter spelling, or ""."""
+    m, cll = info.mastering, info.light_level
+    if style == "x265":
+        parts = ["hdr10=1", "repeat-headers=1"]
+        if m:
+            c = lambda k: round(m[k] * 50000)  # noqa: E731  (chromaticity in units of 0.00002)
+            parts.append(f"master-display=G({c('green_x')},{c('green_y')})B({c('blue_x')},{c('blue_y')})"
+                         f"R({c('red_x')},{c('red_y')})WP({c('white_point_x')},{c('white_point_y')})"
+                         f"L({round(m['max_luminance'] * 10000)},{round(m['min_luminance'] * 10000)})")
+        if cll:
+            parts.append(f"max-cll={cll[0]},{cll[1]}")
+        return ":".join(parts)
+    if style == "svtav1":
+        parts = ["enable-hdr=1"]
+        if m:
+            f = lambda k: f"{m[k]:.4f}"  # noqa: E731
+            parts.append(f"mastering-display=G({f('green_x')},{f('green_y')})B({f('blue_x')},{f('blue_y')})"
+                         f"R({f('red_x')},{f('red_y')})WP({f('white_point_x')},{f('white_point_y')})"
+                         f"L({m['max_luminance']:.4f},{m['min_luminance']:.4f})")
+        if cll:
+            parts.append(f"content-light={cll[0]},{cll[1]}")
+        return ":".join(parts)
+    return ""
+
+
+def _merge_params(args: list[str], option: str, params: str) -> list[str]:
+    """Add ``params`` to ``option`` (``-x265-params``), joining any already there."""
+    if option in args[:-1]:
+        i = args.index(option) + 1
+        return [*args[:i], f"{args[i]}:{params}", *args[i + 1:]]
+    return [*args, option, params]
+
+
+def _keep_hdr(source: Path, info: MediaInfo, recipe: dict, video_args: list[str], depth: int,
+              problems: list[Problem]) -> list[str]:
+    """Carry an HDR source's metadata into the encode when Keep HDR is on, or say what will be lost (rule 8).
+    Colour tags (PQ or HLG, BT.2020) are always carried; this is the mastering and light-level metadata."""
+    part = recipe.get("encode", {})
+    lost = f"{source.name} is {info.hdr}."
+    if part.get("mode") == "advanced":
+        if info.hdr == "HDR10" and not any("master-display" in a or "mastering-display" in a for a in video_args):
+            problems.append(Problem("warn", f"{lost} Its colour tags are kept, but Advanced arguments carry its "
+                                            "mastering metadata only if you add it (x265: master-display, "
+                                            "SVT-AV1: mastering-display)."))
+        return video_args
+    simple = part.get("simple", {})
+    try:
+        enc = encode.encoder(str(simple.get("encoder", "")))
+    except encode.EncodeError:
+        return video_args
+    if depth == 8:
+        problems.append(Problem("warn", f"{lost} An 8-bit encode will show banding in HDR. Choose 10-bit in Encode."))
+    if not enc["hdr"]:
+        problems.append(Problem("warn", f"{lost} {enc['label']} cannot encode HDR: the colour tags are kept but the "
+                                        "picture is not made for HDR. Choose AV1 or HEVC to keep HDR."))
+        return video_args
+    if not simple.get("keep_hdr", True):
+        problems.append(Problem("warn", f"{lost} Keep HDR is off in Encode, so its mastering and light-level metadata "
+                                        "will be dropped. The colour tags are kept."))
+        return video_args
+    if info.hdr != "HDR10" or not (info.mastering or info.light_level):
+        return video_args  # HLG, or HDR10 without static metadata: the colour tags are all there is
+    style = enc.get("hdr_meta", "")
+    if not style:
+        problems.append(Problem("warn", f"{lost} {enc['label']} cannot write HDR10 mastering metadata: the colour "
+                                        "tags are kept, the mastering and light-level metadata are not."))
+        return video_args
+    return _merge_params(video_args, f"-{style}-params" if style != "x265" else "-x265-params",
+                         hdr_params(info, style))
+
+
 def is_rgb(info: MediaInfo) -> bool:
     return info.color_space == "gbr" or info.pix_fmt.startswith(("gbr", "rgb", "bgr"))
 
@@ -229,7 +311,38 @@ def track_id(kind: str, n: int) -> str:
     return f"{kind[0].lower()}{n}"
 
 
-def _carry_streams(audio: int, other: int, info: MediaInfo | None = None, drop: frozenset[str] = frozenset()) -> list[str]:
+def container_drops(info: MediaInfo, drop: frozenset[str], container: str,
+                    video_only: bool) -> tuple[frozenset[str], list[str]]:
+    """Tracks the output cannot hold, added to ``drop``, with a warning for each kind (rule 8).
+    Video only leaves out everything but the picture, as asked."""
+    every = {track_id(t.kind, t.n) for t in info.tracks} | {"f", "c"}
+    if video_only:
+        return frozenset(every), []
+    if container != "mp4":
+        return drop, []
+    out, warnings = set(drop), []
+    images = [t for t in info.tracks if t.kind == "Subtitles" and t.codec not in MP4_TEXT_SUBS]
+    audio = [t for t in info.tracks if t.kind == "Audio" and t.codec not in MP4_AUDIO]
+    styled = [t for t in info.tracks if t.kind == "Subtitles" and t.codec in ("ass", "ssa")
+              and track_id(t.kind, t.n) not in drop]
+    for tracks, why in ((images, "picture-based subtitles ({})"), (audio, "{} audio")):
+        kept = [t for t in tracks if track_id(t.kind, t.n) not in drop]
+        if kept:
+            out |= {track_id(t.kind, t.n) for t in kept}
+            formats = ", ".join(sorted({t.fmt for t in kept}))
+            warnings.append(f"MP4 cannot hold {why.format(formats)}; {len(kept)} track{'s' if len(kept) != 1 else ''} "
+                            "will be left out. MKV keeps everything.")
+    if info.attachments and "f" not in drop:
+        out.add("f")
+        warnings.append(f"MP4 cannot hold attachments; the {info.attachments} font{'s' if info.attachments != 1 else ''} "
+                        "will be left out, so styled subtitles lose their fonts.")
+    if styled:
+        warnings.append("MP4 subtitles are plain text: the styling of ASS subtitles (fonts, positions, karaoke) is lost.")
+    return frozenset(out), warnings
+
+
+def _carry_streams(audio: int, other: int, info: MediaInfo | None = None, drop: frozenset[str] = frozenset(),
+                   container: str = "mkv") -> list[str]:
     """Everything but the video, copied from the source, less the tracks unticked in Tracks & names.
 
     ``drop`` holds track ids (``a2``, ``s1``), ``f`` for every attachment and ``c`` for chapters.
@@ -239,14 +352,19 @@ def _carry_streams(audio: int, other: int, info: MediaInfo | None = None, drop: 
     args: list[str] = []
     for kind, letter, inp in (("Audio", "a", audio), ("Subtitles", "s", other)):
         mine = [t for t in tracks if t.kind == kind]
+        if info is not None and not mine:
+            continue  # the file has none
         if not any(track_id(kind, t.n) in drop for t in mine):
             args += ["-map", f"{inp}:{letter}?"]
         else:
             args += [a for t in mine if track_id(kind, t.n) not in drop for a in ("-map", f"{inp}:{letter}:{t.n - 1}")]
     if "f" not in drop:
         args += ["-map", f"{other}:t?"]
+    # MP4 holds text subtitles only as its own format, mov_text.
     args += ["-map_chapters", "-1" if "c" in drop else str(other), "-map_metadata", str(other),
-             "-c:a", "copy", "-c:s", "copy", "-c:t", "copy"]
+             "-c:a", "copy", "-c:s", "mov_text" if container == "mp4" else "copy", "-c:t", "copy"]
+    if container == "mp4":
+        return args
     kept_subs = [t for t in tracks if t.kind == "Subtitles" and track_id("Subtitles", t.n) not in drop]
     for n, track in enumerate(kept_subs):
         if track.codec in SUBTITLE_CONVERT:
@@ -285,11 +403,22 @@ def plan_job(
     source's shape, for filters that change the size (``None`` in tests: such filters are an error).
     ``plugins`` are the VapourSynth plugins installed, to check each filter's ``requires``.
     """
-    drop = frozenset(drop)
+    # Tracks & names switched off (the part, or one of its cards): its choices are not used.
+    tracks_part = recipe.get("tracks", {})
+    items = {i.get("id"): i.get("enabled", True) for i in tracks_part.get("items", []) if isinstance(i, dict)}
+    tracks_on = tracks_part.get("enabled", True)
+    if not (tracks_on and items.get("t1", True)):
+        drop = frozenset()
+    if not (tracks_on and items.get("t2", True)):
+        name, title = "", None
+    container = container_of(recipe)
+    drop, container_warnings = container_drops(info, frozenset(drop), container,
+                                               bool(recipe.get("output", {}).get("video_only")))
     output = output_path(source, recipe, settings, name)
     plan = Plan(route=ROUTE_REMUX, output=output, partial=partial_of(output), frames=info.frames,
                 keeps=_keeps(info, drop))
     problems = plan.problems
+    problems += [Problem("warn", w) for w in container_warnings]
     if output.resolve() == source.resolve():
         problems.append(Problem("error", "The output would replace the source. Choose another output folder."))
 
@@ -298,6 +427,8 @@ def plan_job(
     if layers and not encode_on:
         problems.append(Problem("error", "Video layers change the picture, so Encode must be on."))
     video_args, depth = _video_args(recipe, problems) if encode_on else (["-c:v", "copy"], 0)
+    if info.hdr and encode_on:
+        video_args = _keep_hdr(source, info, recipe, video_args, depth, problems)
     precision = "fp32" if settings.get("models.precision") == "fp32" else "fp16"
 
     head = [str(ffmpeg), "-hide_banner", "-nostdin", "-loglevel", "warning", "-y"]
@@ -305,15 +436,12 @@ def plan_job(
     if title is not None:
         # The file's title, which players show. After -map_metadata, so it replaces the source's.
         rest += ["-metadata", f"title={title}"]
-    rest += ["-max_interleave_delta", INTERLEAVE_DELTA, "-f", "matroska", str(plan.partial)]
+    muxer = ["-f", "mp4", "-movflags", "+faststart"] if container == "mp4" else ["-f", "matroska"]
+    rest += ["-max_interleave_delta", INTERLEAVE_DELTA, *muxer, str(plan.partial)]
     tail = [*_colour_tags(info, video_args), *rest] if encode_on else rest
 
     if info.covers:
         problems.append(Problem("warn", f"{source.name} has a cover picture, which is not carried into the output."))
-    if info.hdr and encode_on:
-        problems.append(Problem("warn", f"{source.name} is {info.hdr}. Its colour tags are kept, but the mastering "
-                                        "and brightness metadata are not carried yet (Keep HDR arrives in "
-                                        "milestone 2)."))
     for kind in info.dynamic_hdr if encode_on else []:
         problems.append(Problem("warn", f"{source.name} has {kind} metadata, which will be dropped. The HDR10 "
                                         "base picture is kept where the file has one."))
@@ -323,7 +451,7 @@ def plan_job(
         plan.size = None if resizes else (info.width, info.height)
         plan.route = ROUTE_FFMPEG if encode_on else ROUTE_REMUX
         plan.ffmpeg = [*head, "-progress", "pipe:1", "-i", str(source), *_source_inputs(source),
-                       "-map", f"0:{info.video_index}", *_carry_streams(1, 2, info, drop), *video_args, *tail]
+                       "-map", f"0:{info.video_index}", *_carry_streams(1, 2, info, drop, container), *video_args, *tail]
         return plan
 
     plan.route = ROUTE_VS
@@ -491,6 +619,6 @@ def plan_job(
         dar = info.sar * info.width / info.height
         aspect = ["-aspect", f"{dar.numerator}:{dar.denominator}"]
     plan.ffmpeg = [*head, *offset, "-f", "yuv4mpegpipe", "-i", "-", *_source_inputs(source), "-map", "0:v:0",
-                   *_carry_streams(1, 2, info, drop), *video_args, *aspect,
+                   *_carry_streams(1, 2, info, drop, container), *video_args, *aspect,
                    *_colour_tags(info, video_args, matrix), *rest]
     return plan

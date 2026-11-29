@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { BookOpen, CircleAlert, CircleCheck, Info, Save, SquarePen, TriangleAlert } from "lucide-react";
 import { api } from "../lib/api";
-import { useNotify } from "../lib/notify";
 import type { ArgProblem, EncodePart, EncodeSimple, Encoder, Profile } from "../lib/types";
 import { Eyebrow, Segmented, Select, Slider, Switch } from "./controls";
 import { Dialog } from "./Dialog";
@@ -34,7 +33,6 @@ export function EncodeEditor({
   onProfile: (id: string) => void;
   onSaveProfile: () => void;
 }) {
-  const { notWired } = useNotify();
   const [rulesOpen, setRulesOpen] = useState(false);
   const [generated, setGenerated] = useState<{ text: string; problems: ArgProblem[] }>({ text: "", problems: [] });
   const [advancedProblems, setAdvancedProblems] = useState<ArgProblem[]>([]);
@@ -252,16 +250,15 @@ export function EncodeEditor({
               <div className="form-row">
                 <label>
                   Keep HDR
-                  <span className="help">Carries HDR10 colour and brightness information from the source to the output. Not wired yet.</span>
+                  <span className="help">
+                    Carries an HDR source's mastering display and light-level metadata into the encode, so players show it as it was graded. Colour
+                    tags are kept either way.
+                  </span>
                 </label>
                 <Switch
                   on={enc.hdr && simple.keep_hdr}
                   disabled={!enc.hdr}
-                  onChange={(keep_hdr) => {
-                    setSimple({ keep_hdr });
-                    // The switch remembers its state, but the arguments do not carry HDR yet.
-                    notWired("Keeping HDR", "milestone 2");
-                  }}
+                  onChange={(keep_hdr) => setSimple({ keep_hdr })}
                   label="Keep HDR"
                 />
               </div>

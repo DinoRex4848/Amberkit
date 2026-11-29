@@ -175,6 +175,8 @@ icon = "file-cog"
   label = "Keep the source's modified time on outputs"
   kind = "toggle"
   default = false
+  help = "Gives each finished output the date and time its source was last changed, so the two sort together."
+  wired = true
 
 [[category]]
 id = "tracks"

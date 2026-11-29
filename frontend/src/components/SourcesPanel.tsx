@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, type CSSProperties } from "react";
 import { CheckSquare, Folder, FolderOpen, Link2, ListChecks, Plus, RefreshCw, Square, Trash2, Unlink, Users } from "lucide-react";
 import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
+import { api } from "../lib/api";
 import { useNotify } from "../lib/notify";
 import { useProgress } from "../lib/progress";
 import type { Group, Project, Source } from "../lib/types";
@@ -61,7 +62,7 @@ export const SourcesPanel = memo(function SourcesPanel({
   /** Take files out of the project (the files are not touched). */
   onRemove: (ids: string[]) => void;
 }) {
-  const { notWired } = useNotify();
+  const notify = useNotify();
   const { openMenu } = useMenu();
   const list = useRef<HTMLDivElement>(null);
   const drag = useRef<{ start: number; moved: boolean } | null>(null);
@@ -125,7 +126,7 @@ export const SourcesPanel = memo(function SourcesPanel({
     { separator: true },
     ...groupItems(selection.ids),
     { separator: true },
-    { label: "Show in file manager", icon: <FolderOpen size={14} />, onSelect: () => notWired("Show in file manager", "a later milestone") },
+    { label: "Show in file manager", icon: <FolderOpen size={14} />, onSelect: () => showFile(sources.find((x) => x.id === selection.focus)) },
     { label: "Remove from project", icon: <Trash2 size={14} />, keys: "Delete", danger: true, onSelect: () => onRemove(selection.ids) },
   ];
 
@@ -241,6 +242,14 @@ export const SourcesPanel = memo(function SourcesPanel({
     ];
   }
 
+  function showFile(s: Source | undefined) {
+    if (!s?.path) return;
+    api
+      .showFile(s.path)
+      .then((r) => !r.opened && notify.push("info", "The file is in", r.path))
+      .catch((e: Error) => notify.push("danger", "Could not open the folder", e.message));
+  }
+
   /** Unlink, move to another group, link back: for the files a menu is about. */
   function groupItems(ids: string[]): MenuItem[] {
     const own = new Set(sources.filter((s) => ids.includes(s.id)).map((s) => s.group));
@@ -264,7 +273,7 @@ export const SourcesPanel = memo(function SourcesPanel({
       { separator: true },
       ...groupItems([s.id]),
       { separator: true },
-      { label: "Show in file manager", icon: <FolderOpen size={14} />, onSelect: () => notWired("Show in file manager", "a later milestone") },
+      { label: "Show in file manager", icon: <FolderOpen size={14} />, onSelect: () => showFile(s) },
       { label: "Remove from project", icon: <Trash2 size={14} />, keys: "Delete", danger: true, onSelect: () => onRemove([s.id]) },
     ];
   }

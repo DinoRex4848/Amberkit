@@ -557,6 +557,21 @@ class Session:
             return f"A job in the queue already writes {plan.output.name}. Give this file another output name."
         return ""
 
+    def rerun(self, job_id: str) -> dict[str, Any]:
+        """Queue a finished, failed or cancelled job again, with the recipe and names it had."""
+        job = self.queue.job(job_id)
+        if job.kind != "video" or job.recipe is None or job.path is None:
+            raise SessionError("Only file jobs can be run again. Engine builds and conversions are queued when needed.")
+        if job.state in ("queued", "running"):
+            raise SessionError("That job is already in the queue.")
+        src = next((s for s in self.project.sources if s.path == job.path and not s.removed), None)
+        if src is None:
+            raise SessionError(f"{job.path.name} is not in the open project any more. Open its folder again.")
+        names = {src.id: {"name": job.out_name, "title": job.out_title, "drop": job.drop}}
+        # It was asked for by name, so an output it wrote last time is replaced.
+        return self.start(batches=[{"sources": [src.id], "recipe": job.recipe, "names": names}],
+                          existing="overwrite" if job.state == "done" else job.existing)
+
     def check(self, source_ids: list[str] | None = None, recipe: dict | None = None, names: dict | None = None,
               *, batches: list[dict] | None = None) -> dict[str, Any]:
         """What starting these jobs involves, for the window to confirm: problems, existing outputs, engines.

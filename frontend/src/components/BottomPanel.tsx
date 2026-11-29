@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { Box, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Cpu, FileCode, FolderOpen, Pause, RotateCcw, ScrollText, X } from "lucide-react";
+import { Box, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Cpu, FileCode, FolderOpen, Pause, Play, RotateCcw, ScrollText, X } from "lucide-react";
 import { api } from "../lib/api";
 import { clock } from "../lib/engines";
 import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
-import { useNotify } from "../lib/notify";
 import { useProgress } from "../lib/progress";
 import type { JobDetails, Project, QueueItem } from "../lib/types";
 import { Dot, Eyebrow } from "./controls";
 
 type Tab = "queue" | "log" | "report";
 
-type JobAction = "cancel" | "remove" | "clear" | "show";
+type JobAction = "cancel" | "remove" | "clear" | "show" | "rerun" | "pause" | "resume";
 
 export function BottomPanel({
   project,
@@ -19,6 +18,7 @@ export function BottomPanel({
   onResizeStart,
   onJob,
   showCommands,
+  paused,
 }: {
   project: Project;
   collapsed: boolean;
@@ -27,11 +27,12 @@ export function BottomPanel({
   onJob: (action: JobAction, job?: QueueItem) => void;
   /** Settings > Advanced: open the report on a job's script and commands. */
   showCommands: boolean;
+  /** The queue is paused: the running job finishes, the rest wait. */
+  paused: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("queue");
   const [reportOn, setReportOn] = useState<string | null>(null);
   const { openMenu } = useMenu();
-  const { notWired } = useNotify();
   const logEnd = useRef<HTMLDivElement>(null);
 
   const report = (q: QueueItem) => {
@@ -46,9 +47,15 @@ export function BottomPanel({
       ...(q.state === "done" && q.output ? [{ label: "Open output folder", icon: <FolderOpen size={14} />, onSelect: () => onJob("show", q) }] : []),
       { label: "Script and commands", icon: <FileCode size={14} />, onSelect: () => report(q) },
       { label: "Show in log", icon: <ScrollText size={14} />, onSelect: () => pick("log") },
-      ...(q.state === "running" ? [{ label: "Pause", icon: <Pause size={14} />, onSelect: () => notWired("Pause a job", "milestone 2") }] : []),
-      ...(q.state === "failed" || q.state === "cancelled" || q.state === "done"
-        ? [{ label: "Run again", icon: <RotateCcw size={14} />, onSelect: () => notWired("Run a job again", "milestone 2. Tick the file and press Start") }]
+      ...(active
+        ? [
+            paused
+              ? { label: "Resume the queue", icon: <Play size={14} />, onSelect: () => onJob("resume") }
+              : { label: "Pause the queue after this job", icon: <Pause size={14} />, onSelect: () => onJob("pause") },
+          ]
+        : []),
+      ...((q.state === "failed" || q.state === "cancelled" || q.state === "done") && !q.engine && !q.convert
+        ? [{ label: "Run again", icon: <RotateCcw size={14} />, onSelect: () => onJob("rerun", q) }]
         : []),
       { separator: true },
       active
@@ -87,6 +94,11 @@ export function BottomPanel({
           </button>
         ))}
         <span className="grow" />
+        {paused && (
+          <button className="btn small" onClick={() => onJob("resume")} title="The running job finishes; the rest wait until you resume">
+            <Play size={13} /> Paused · Resume
+          </button>
+        )}
         {tab === "queue" && finished && !collapsed && (
           <button className="btn small" onClick={() => onJob("clear")}>
             Clear finished

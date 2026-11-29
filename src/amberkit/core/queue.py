@@ -140,6 +140,8 @@ class Queue:
         self._cancelled: set[str] = set()
         self._ids = itertools.count(1)
         self._stopping = False
+        #: Paused: the running job finishes, the next one waits until resumed.
+        self.paused = False
         self._session = time.strftime("%Y%m%d-%H%M%S")
         self._thread = threading.Thread(target=self._run, name="amberkit-queue", daemon=True)
         self._thread.start()
@@ -251,7 +253,18 @@ class Queue:
     def changed(self) -> None:
         with self._lock:
             self._wake.notify_all()
-        self._emit({"type": "queue", "queue": self.snapshot()})
+        self._emit({"type": "queue", "queue": self.snapshot(), "paused": self.paused})
+
+    def pause(self, paused: bool) -> None:
+        """Pause or resume the queue. Pausing lets the running job finish and starts nothing after it."""
+        with self._lock:
+            self.paused = paused
+        self.log("Queue paused: the running job finishes, the rest wait." if paused else "Queue resumed.")
+        self.changed()
+
+    def job(self, job_id: str) -> Job:
+        with self._lock:
+            return self._get(job_id)
 
     def cancel(self, job_id: str) -> None:
         with self._lock:
@@ -304,6 +317,8 @@ class Queue:
     # ------------------------------------------------------------ running
 
     def _next(self) -> Job | None:
+        if self.paused:
+            return None
         by_id = {j.id: j for j in self._jobs}
         found, failed = None, False
         for job in self._jobs:
@@ -428,6 +443,12 @@ class Queue:
         if final.exists() and job.existing == "rename":
             final = free_name(final)
         os.replace(plan.partial, final)
+        if ctx.settings.get("defaults.keep_modified_time"):
+            try:
+                source_time = job.path.stat().st_mtime
+                os.utime(final, (final.stat().st_atime, source_time))
+            except OSError:
+                pass  # a convenience: the output is fine without it
         job.output = str(final)
         job.state, job.progress = "done", 100
         job.detail = f"Finished in {_duration(time.time() - job.started)}"

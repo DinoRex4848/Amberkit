@@ -121,6 +121,7 @@ def create_app(
             "profiles": session.profile_list(),
             "filters": session.filter_list(),
             "queue": session.queue.snapshot(),
+            "queuePaused": session.queue.paused,
             "log": session.queue.log_lines(),
             "models": session.list_models(),
             "encoders": list(encode.encoders()),
@@ -213,8 +214,9 @@ def create_app(
     def show_file(path: str = Body(..., embed=True)) -> dict:
         """Open the folder holding a finished output. Only outputs of this session's jobs."""
         outputs = {j["output"] for j in session.queue.snapshot() if j["output"]}
-        if path not in outputs:
-            raise HTTPException(400, "Amberkit only opens folders of outputs it wrote.")
+        sources = {str(s.path) for s in session.project.sources}
+        if path not in outputs and path not in sources:
+            raise HTTPException(400, "Amberkit only opens folders of outputs it wrote and of files in the project.")
         folder = Path(path).parent
         if shell is None:
             return {"opened": False, "path": str(folder)}
@@ -341,6 +343,15 @@ def create_app(
               batches: list[dict[str, Any]] | None = Body(None, embed=True)) -> dict:
         return plain(lambda: session.start(sources, recipe, existing, names, batches=batches))
 
+    @app.post("/api/queue/pause")
+    def pause_queue(paused: bool = Body(..., embed=True)) -> dict:
+        session.queue.pause(paused)
+        return {"paused": session.queue.paused}
+
+    @app.post("/api/queue/rerun")
+    def rerun(job: str = Body(..., embed=True)) -> dict:
+        return plain(session.rerun, job)
+
     @app.post("/api/queue/cancel")
     def cancel(job: str = Body(..., embed=True)) -> dict:
         plain(session.queue.cancel, job)
@@ -375,7 +386,7 @@ def create_app(
         await ws.send_json({"type": "hello", "version": __version__})
         # The queue as it is now: events sent while the window was connecting, or while a dropped
         # connection was coming back, would otherwise be missed.
-        await ws.send_json({"type": "queue", "queue": session.queue.snapshot()})
+        await ws.send_json({"type": "queue", "queue": session.queue.snapshot(), "paused": session.queue.paused})
 
         async def sender() -> None:
             while True:

@@ -79,21 +79,19 @@ interface NameAsk {
 }
 
 /** Shortcuts that already do something in milestone 0. */
-const WIRED_SHORTCUTS = new Set(["section_work", "section_library", "settings", "open_folder", "start_queue", "toggle_sources", "zoom_in", "zoom_out", "zoom_reset", "rescan", "save_recipe", "remove_selected"]);
+const WIRED_SHORTCUTS = new Set(["section_work", "section_library", "settings", "open_folder", "start_queue", "toggle_sources", "zoom_in", "zoom_out", "zoom_reset", "rescan", "save_recipe", "remove_selected", "undo", "redo", "toggle_layer", "layer_up", "layer_down"]);
 
 /** Keys a focused button, switch or slider uses itself; other plain keys still reach shortcuts. */
 const CONTROL_KEYS = new Set([" ", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
 
 /** Shortcuts handled inside a view: passed on as an "amberkit:shortcut" event. */
-const VIEW_SHORTCUTS = new Set(["zoom_in", "zoom_out", "zoom_reset"]);
+const VIEW_SHORTCUTS = new Set(["zoom_in", "zoom_out", "zoom_reset", "toggle_layer", "layer_up", "layer_down"]);
+
+/** What Undo and Redo cover: every group's recipe, and which group each file is in. */
+const undoState = (p: Project) => JSON.stringify({ groups: p.groups, membership: Object.fromEntries(p.sources.map((s) => [s.id, s.group])) });
 
 /** When each unwired shortcut's feature arrives, for the "not wired" message. */
 const SHORTCUT_MILESTONE: Record<string, string> = {
-  undo: "milestone 2",
-  redo: "milestone 2",
-  toggle_layer: "milestone 2",
-  layer_up: "milestone 2",
-  layer_down: "milestone 2",
   frame_back: "milestone 3",
   frame_forward: "milestone 3",
   trim_start: "milestone 3",
@@ -115,6 +113,7 @@ export function App() {
   const [selection, setSelection] = useState<SourceSelection>({ ids: [], focus: "", anchor: "" });
   const [connected, setConnected] = useState(true);
   const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [queuePaused, setQueuePaused] = useState(false);
   const [log, setLog] = useState<LogLine[]>([]);
   const [models, setModels] = useState<ModelsInfo>({ models: [], problems: [], folder: "" });
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
@@ -131,6 +130,8 @@ export function App() {
   useEffect(() => setRemember(false), [confirm]);
   // The project as last saved (or opened), so opening a folder writes nothing until something changes.
   const savedState = useRef("");
+  // Undo and redo: snapshots of recipes and groups. Quick runs of changes (a slider drag) are one step.
+  const history = useRef<{ past: string[]; future: string[]; last: string; burst?: number; applying: boolean }>({ past: [], future: [], last: "", applying: false });
 
   // The window asks here before closing while a job runs (see shell/window.py).
   useEffect(() => {
@@ -155,6 +156,7 @@ export function App() {
         setFilters(b.filters.filters);
         if (b.project.filterUpdates?.length) window.setTimeout(() => offerFilterUpdates.current(b.project.filterUpdates!, b.filters.filters, b.settings.values), 0);
         setQueue(b.queue);
+        setQueuePaused(b.queuePaused);
         b.queue.filter((j) => j.state === "done").forEach((j) => modelJobsDone.current.add(j.id));
         setLog(b.log);
         setModels(b.models);
@@ -197,8 +199,9 @@ export function App() {
 
   // When a conversion or engine build finishes, the model list (with its engines) is read again.
   const onQueue = useCallback(
-    (q: QueueItem[]) => {
+    (q: QueueItem[], paused: boolean) => {
       setQueue(q);
+      setQueuePaused(paused);
       const finished = q.filter((j) => (j.convert || j.engine) && j.state === "done" && !modelJobsDone.current.has(j.id));
       if (!finished.length) return;
       finished.forEach((j) => modelJobsDone.current.add(j.id));
@@ -313,6 +316,7 @@ export function App() {
 
   const showProject = useCallback((p: Project, lines: LogLine[]) => {
     savedState.current = JSON.stringify(projectState(p));
+    history.current = { past: [], future: [], last: "", applying: false };
     setRecipes(p.recipes);
     if (p.filterUpdates?.length)
       void api.filters().then((f) => {
@@ -417,6 +421,45 @@ export function App() {
     const t = window.setTimeout(() => void saveProject(project), 700);
     return () => window.clearTimeout(t);
   }, [project, saveProject]);
+
+  // ---------------------------------------------------------------- undo and redo
+
+  useEffect(() => {
+    if (!project) return;
+    const h = history.current;
+    const now = undoState(project);
+    if (now === h.last) return;
+    if (!h.last || h.applying) {
+      h.last = now;
+      h.applying = false;
+      return;
+    }
+    if (h.burst === undefined) h.past.push(h.last);
+    else window.clearTimeout(h.burst);
+    h.burst = window.setTimeout(() => (h.burst = undefined), 600);
+    if (h.past.length > 200) h.past.shift();
+    h.future = [];
+    h.last = now;
+  }, [project]);
+
+  const step = useCallback(
+    (back: boolean) => {
+      const h = history.current;
+      const from = back ? h.past : h.future;
+      const target = from.pop();
+      if (!target) {
+        notify.push("info", back ? "Nothing to undo" : "Nothing to redo", "Undo covers changes to recipes and groups.");
+        return;
+      }
+      (back ? h.future : h.past).push(h.last);
+      if (h.burst !== undefined) window.clearTimeout(h.burst);
+      h.burst = undefined;
+      h.applying = true;
+      const { groups, membership } = JSON.parse(target) as { groups: Project["groups"]; membership: Record<string, string> };
+      setProject((p) => ({ ...p, groups, sources: p.sources.map((s) => ({ ...s, group: membership[s.id] ?? s.group })) }));
+    },
+    [setProject, notify],
+  );
 
   // ---------------------------------------------------------------- recipes and encoder profiles
 
@@ -868,12 +911,18 @@ export function App() {
   }, [project, selection, notify, saveProject]);
 
   const jobAction = useCallback(
-    (action: "cancel" | "remove" | "clear" | "show", job?: QueueItem) => {
+    (action: "cancel" | "remove" | "clear" | "show" | "rerun" | "pause" | "resume", job?: QueueItem) => {
       const done = () => undefined; // the change arrives over the event connection
       const fail = (e: ApiError) => notify.push("danger", "Could not do that", e.message);
       if (action === "cancel" && job) api.cancelJob(job.id).then(done).catch(fail);
       else if (action === "remove" && job) api.removeJob(job.id).then(done).catch(fail);
       else if (action === "clear") api.clearFinished().then(done).catch(fail);
+      else if (action === "pause" || action === "resume") api.pauseQueue(action === "pause").then(done).catch(fail);
+      else if (action === "rerun" && job)
+        api
+          .rerunJob(job.id)
+          .then((r) => (r.queued ? undefined : notify.push("info", "Not queued again", "The log says why.")))
+          .catch(fail);
       else if (action === "show" && job?.output)
         api
           .showFile(job.output)
@@ -897,6 +946,8 @@ export function App() {
       // button or switch, arrows move a slider, and so on.
       if (!modified && (isTyping(e.target) || (isControl(e.target) && CONTROL_KEYS.has(e.key)))) return;
       if (settingsOpen && sc.id !== "settings") return;
+      // In a text box, Ctrl+Z and Ctrl+Shift+Z undo typing, as they always do.
+      if ((sc.id === "undo" || sc.id === "redo") && isTyping(e.target)) return;
       e.preventDefault();
       if (sc.id === "settings") setSettingsOpen((o) => !o);
       else if (sc.id === "section_work") setSection("work");
@@ -906,6 +957,8 @@ export function App() {
       else if (sc.id === "rescan") void rescan();
       else if (sc.id === "save_recipe" && section === "work") saveRecipe(focusGroup, false);
       else if (sc.id === "remove_selected" && section === "work") removeSources(selection.ids);
+      else if (sc.id === "undo") step(true);
+      else if (sc.id === "redo") step(false);
       else if (VIEW_SHORTCUTS.has(sc.id)) window.dispatchEvent(new CustomEvent("amberkit:shortcut", { detail: sc.id }));
       else if (sc.id === "toggle_sources" && section === "work" && project) {
         const chosen = project.sources.filter((s) => selection.ids.includes(s.id));
@@ -915,7 +968,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [shortcuts, settingsOpen, openFolder, start, rescan, notify, section, project, selection, tick, saveRecipe, focusGroup, removeSources]);
+  }, [shortcuts, settingsOpen, openFolder, start, rescan, notify, section, project, selection, tick, saveRecipe, focusGroup, removeSources, step]);
 
   const defaultCompare = useMemo(() => (values["preview.compare_mode"] as CompareMode) ?? "split", [values]);
 
@@ -973,6 +1026,7 @@ export function App() {
             onUnlink={unlink}
             onMoveToGroup={moveToGroup}
             onRemove={removeSources}
+            queuePaused={queuePaused}
           />
         )}
         {section === "library" && (

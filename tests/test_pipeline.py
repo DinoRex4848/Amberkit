@@ -77,13 +77,77 @@ def test_problems(change, message):
     assert any(message in e.message for e in plan(recipe).errors)
 
 
+MASTERING = {"red_x": 0.68, "red_y": 0.32, "green_x": 0.265, "green_y": 0.69, "blue_x": 0.15, "blue_y": 0.06,
+             "white_point_x": 0.3127, "white_point_y": 0.329, "min_luminance": 0.005, "max_luminance": 1000.0}
+
+
+def hdr_info(**kw):
+    return info(hdr="HDR10", color_transfer="smpte2084", color_primaries="bt2020", color_space="bt2020nc",
+                mastering=MASTERING, light_level=(1000, 400), **kw)
+
+
 def test_hdr_warns_before_start():
-    p = plan(project.new_recipe(model="m"), media=info(hdr="HDR10", color_transfer="smpte2084",
-                                                        dynamic_hdr=["Dolby Vision"]))
+    p = plan(project.new_recipe(model="m"), media=hdr_info(dynamic_hdr=["Dolby Vision"]))
     warnings = [w.message for w in p.problems if w.level == "warn"]
-    assert any("mastering" in w for w in warnings) and any("Dolby Vision" in w for w in warnings)
+    assert not any("mastering" in w for w in warnings) and any("Dolby Vision" in w for w in warnings)
     assert any("experimental" in w for w in warnings)
     assert p.ffmpeg[p.ffmpeg.index("-color_trc") + 1] == "smpte2084"
+
+
+def test_keep_hdr_writes_mastering_metadata():
+    recipe = project.new_recipe(model="m")  # AV1 (SVT-AV1), Keep HDR on
+    params = plan(recipe, hdr_info()).ffmpeg
+    svt = params[params.index("-svtav1-params") + 1]
+    assert svt == ("enable-hdr=1:mastering-display=G(0.2650,0.6900)B(0.1500,0.0600)R(0.6800,0.3200)"
+                   "WP(0.3127,0.3290)L(1000.0000,0.0050):content-light=1000,400")
+    recipe["encode"]["simple"] = {**recipe["encode"]["simple"], "encoder": "hevc", "preset": "slow"}
+    cmd = plan(recipe, hdr_info()).ffmpeg
+    assert cmd[cmd.index("-x265-params") + 1] == ("hdr10=1:repeat-headers=1:master-display=G(13250,34500)"
+                                                   "B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50):"
+                                                   "max-cll=1000,400")
+
+
+@pytest.mark.parametrize("simple,says", [
+    ({"keep_hdr": False}, "Keep HDR is off"),
+    ({"encoder": "h264", "preset": "slow", "depth": 10}, "cannot encode HDR"),
+    ({"encoder": "hevc_nvenc", "preset": "p5"}, "cannot write HDR10 mastering metadata"),
+    ({"depth": 8}, "banding"),
+])
+def test_hdr_loss_is_said(simple, says):
+    recipe = project.new_recipe(model="m")
+    recipe["encode"]["simple"] = {**recipe["encode"]["simple"], **simple}
+    assert any(says in w.message for w in plan(recipe, hdr_info()).problems)
+
+
+def test_mp4_output():
+    from amberkit.core.probe import Track
+
+    tracks = [Track(1, "Audio", 1, "Japanese", "FLAC 2.0", "", True, codec="flac"),
+              Track(2, "Audio", 2, "English", "TrueHD 7.1", "", False, codec="truehd"),
+              Track(3, "Subtitles", 1, "English", "ASS", "", True, codec="ass"),
+              Track(4, "Subtitles", 2, "English", "PGS", "", False, codec="hdmv_pgs_subtitle")]
+    recipe = project.new_recipe(model="m")
+    recipe["output"]["container"] = "MP4"
+    p = plan(recipe, info(tracks=tracks, attachments=5, chapters=3))
+    assert p.output.suffix == ".mp4" and p.partial.name == "E01.partial.mp4"
+    cmd = p.ffmpeg
+    assert cmd[cmd.index("-f", cmd.index("-max_interleave_delta")) + 1] == "mp4" and "+faststart" in cmd
+    maps = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-map"]
+    assert maps == ["0:v:0", "1:a:0", "2:s:0"] and cmd[cmd.index("-c:s") + 1] == "mov_text"
+    warnings = " ".join(w.message for w in p.problems)
+    assert "TrueHD" in warnings and "PGS" in warnings and "5 fonts" in warnings and "styling" in warnings
+    assert p.keeps == {"Audio": 1, "Subtitles": 1, "attachments": 0, "chapters": 1}
+
+
+def test_video_only_output():
+    from amberkit.core.probe import Track
+
+    recipe = project.new_recipe(model="m")
+    recipe["output"]["video_only"] = True
+    p = plan(recipe, info(tracks=[Track(1, "Audio", 1, "Japanese", "FLAC", "", True, codec="flac")], chapters=2))
+    maps = [p.ffmpeg[i + 1] for i, a in enumerate(p.ffmpeg) if a == "-map"]
+    assert maps == ["0:v:0"] and p.ffmpeg[p.ffmpeg.index("-map_chapters") + 1] == "-1"
+    assert p.keeps == {"Audio": 0, "Subtitles": 0, "attachments": 0, "chapters": 0} and not p.problems
 
 
 def test_output_folder_and_name_settings():
@@ -113,8 +177,12 @@ def test_rgb_source_becomes_bt709_yuv():
 
 def test_audio_and_subtitles_come_from_their_own_inputs():
     """Seeking keeps working only if audio is muxed close to its video (see pipeline._source_inputs)."""
+    from amberkit.core.probe import Track
+
+    media = info(tracks=[Track(1, "Audio", 1, "Japanese", "FLAC", "", True, codec="flac"),
+                         Track(2, "Subtitles", 1, "English", "ASS", "", True, codec="ass")], attachments=2)
     for recipe in (project.new_recipe(model="m"), {**project.new_recipe(model="m"), "video": {"enabled": False}}):
-        cmd = plan(recipe).ffmpeg
+        cmd = plan(recipe, media).ffmpeg
         assert cmd.count("/videos/E01.mkv") == 2 + (cmd.count("-progress") == 1)
         assert cmd[cmd.index("-max_interleave_delta") + 1] == "1000000"
         assert "1:a?" in cmd and "2:s?" in cmd and "2:t?" in cmd
@@ -204,3 +272,25 @@ def test_unticked_tracks_are_left_out():
     # The text subtitle is now the first kept one.
     assert cmd[cmd.index("-c:s:0") + 1] == "srt"
     assert p.keeps == {"Audio": 1, "Subtitles": 1, "attachments": 0, "chapters": 0}
+
+
+def test_tracks_and_names_switched_off_are_not_used():
+    from amberkit.core.probe import Track
+
+    media = info(tracks=[Track(1, "Audio", 1, "Japanese", "FLAC", "", True, codec="flac"),
+                         Track(2, "Subtitles", 1, "English", "ASS", "", True, codec="ass")])
+    recipe = project.new_recipe(model="m")
+
+    def run(r):
+        return pipeline.plan_job(Path("/videos/E01.mkv"), media, r, {}, ffmpeg=Path("/bin/ffmpeg"),
+                                 find_model=lambda i: MODEL, engine_path=lambda *a: Path("/e"),
+                                 name="Pilot", title="The pilot", drop=["s1"])
+
+    on = run(recipe)
+    assert on.output.name == "Pilot.mkv" and on.keeps["Subtitles"] == 0 and "title=The pilot" in on.ffmpeg
+    recipe["tracks"]["items"][0]["enabled"] = False  # Audio & subtitles off: every track kept
+    p = run(recipe)
+    assert p.keeps["Subtitles"] == 1 and p.output.name == "Pilot.mkv"
+    recipe["tracks"]["enabled"] = False  # the whole part off: names too
+    p = run(recipe)
+    assert p.output.name == "E01.mkv" and "-metadata" not in p.ffmpeg

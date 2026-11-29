@@ -9,11 +9,15 @@
 #   presets         speed presets, slowest first (the slider's left end); preset_flag writes them
 #   pix_fmt         pixel format per bit depth
 #   bitrate         whether an average bitrate (-b:v) mode is offered
+#   hdr             whether it can encode HDR (10-bit, the source's colour tags)
+#   hdr_meta        how it writes HDR10 mastering and light-level metadata: "x265" (-x265-params),
+#                   "svtav1" (-svtav1-params), or absent when it cannot
 
 [[encoder]]
 id = "av1"
 label = "AV1 (SVT-AV1)"
 ffmpeg = "libsvtav1"
+hdr_meta = "svtav1"
 quality_flag = "-crf"
 quality_min = 1
 quality_max = 63
@@ -33,6 +37,7 @@ hdr = true
 id = "hevc"
 label = "HEVC (x265)"
 ffmpeg = "libx265"
+hdr_meta = "x265"
 quality_flag = "-crf"
 quality_min = 0
 quality_max = 51

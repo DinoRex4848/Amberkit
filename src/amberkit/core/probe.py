@@ -74,6 +74,10 @@ class MediaInfo:
     covers: int = 0
     #: "progressive", "tt", "bb" ... or "" when the file does not say.
     field_order: str = ""
+    #: HDR10 mastering display: primaries and white point (CIE x, y) and luminance (cd/m²), or None.
+    mastering: dict[str, float] | None = None
+    #: HDR10 content light level: (MaxCLL, MaxFALL) in cd/m², or None.
+    light_level: tuple[int, int] | None = None
 
     @property
     def fps_text(self) -> str:
@@ -155,6 +159,22 @@ def _fraction(text: str | None) -> Fraction:
     return value
 
 
+def _hdr_metadata(side_data: list[dict]) -> tuple[dict[str, float] | None, tuple[int, int] | None]:
+    mastering = light = None
+    for d in side_data:
+        kind = d.get("side_data_type", "")
+        if kind == "Mastering display metadata" and d.get("max_luminance"):
+            try:
+                mastering = {k: float(_fraction(str(d[k]))) for k in (
+                    "red_x", "red_y", "green_x", "green_y", "blue_x", "blue_y", "white_point_x", "white_point_y",
+                    "min_luminance", "max_luminance")}
+            except KeyError:
+                mastering = None
+        elif kind == "Content light level metadata":
+            light = (int(d.get("max_content") or 0), int(d.get("max_average") or 0))
+    return mastering, light
+
+
 def probe(path: Path, ffprobe: Path) -> MediaInfo:
     result = tools.run(
         [ffprobe, "-v", "error", "-show_streams", "-show_format", "-show_chapters", "-of", "json", path],
@@ -166,7 +186,18 @@ def probe(path: Path, ffprobe: Path) -> MediaInfo:
         data = json.loads(result.stdout)
     except json.JSONDecodeError as exc:
         raise ProbeError(f"Could not read {path.name}: ffprobe gave no usable answer.") from exc
-    return parse(path, data)
+    info = parse(path, data)
+    if info.hdr == "HDR10" and info.mastering is None and info.light_level is None:
+        # Most files keep this metadata in the first frame, not in the stream header.
+        first = tools.run([ffprobe, "-v", "error", "-select_streams", f"{info.video_index}", "-read_intervals", "%+#1",
+                           "-show_frames", "-show_entries", "frame=side_data_list", "-of", "json", path], timeout=60)
+        try:
+            frames = json.loads(first.stdout).get("frames", [])
+        except json.JSONDecodeError:
+            frames = []
+        if frames:
+            info.mastering, info.light_level = _hdr_metadata(frames[0].get("side_data_list", []))
+    return info
 
 
 def parse(path: Path, data: dict) -> MediaInfo:
@@ -264,4 +295,6 @@ def parse(path: Path, data: dict) -> MediaInfo:
         covers=sum(1 for st in streams if st.get("codec_type") == "video"
                    and st.get("disposition", {}).get("attached_pic")),
         field_order=str(video.get("field_order") or ""),
+        mastering=_hdr_metadata(video.get("side_data_list", []))[0],
+        light_level=_hdr_metadata(video.get("side_data_list", []))[1],
     )
