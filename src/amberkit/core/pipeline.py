@@ -22,13 +22,15 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, Callable
 
-from . import encode, filters, library, tracks
+from . import encode, filters, library, outputs, tracks
 from .models import Model
 from .probe import MediaInfo
 
 ROUTE_VS = "VapourSynth → encode → mux"
 ROUTE_FFMPEG = "Encode → mux"
 ROUTE_REMUX = "Remux"
+#: The video copied from an output made before (its fingerprint matches), the tracks from the source.
+ROUTE_REUSE = "Remux, video kept"
 
 #: ffprobe colour names → zimg (VapourSynth resize) names.
 MATRIX = {"bt709": "709", "bt470bg": "470bg", "smpte170m": "170m", "smpte240m": "240m", "bt2020nc": "2020ncl",
@@ -87,6 +89,12 @@ class Plan:
     #: For Preview Encode: the line that turns the picture into what the encoder gets, the encoder's FFmpeg
     #: arguments, and how to show its YUV as RGB. None when Encode is off.
     encode_preview: dict | None = None
+    #: The output's fingerprint (see core/outputs.py): "video", what makes its picture, and "tracks", which
+    #: tracks it carries. Written into the output as tags, so a later run can tell what it can keep.
+    fingerprint: dict[str, str] = field(default_factory=dict)
+    #: What the output's names and flags should be: "title", and for each audio and subtitle track kept, in
+    #: order, its "kind", "name", "lang", "default" and "forced". Compared with an existing output.
+    expected: dict[str, Any] = field(default_factory=dict)
     problems: list[Problem] = field(default_factory=list)
 
     @property
@@ -479,6 +487,7 @@ def plan_job(
     trim: tuple[int, int] | list[int] | None = None,
     preview: bool = False,
     keyframe: Callable[[Path, int, float], float] | None = None,
+    reuse_from: Path | None = None,
 ) -> Plan:
     """Plan one job.
 
@@ -493,6 +502,8 @@ def plan_job(
     ``trim`` is the first and last frame to keep (both kept); ``None`` keeps the whole file.
     ``keyframe(path, stream, seconds)`` finds the last keyframe at or before a time, for a trim with the
     video copied, which starts there (``None`` in tests: the trim start is taken as a keyframe).
+    ``reuse_from`` is an output made before whose picture is the one wanted (see core/outputs.py): the job
+    copies its video and takes the tracks from the source, instead of making the picture again.
     ``preview`` plans for the preview: a model whose engine is not built is stood in by a plain
     enlargement (named in ``plan.stand_ins``) instead of needing a build.
     """
@@ -565,8 +576,13 @@ def plan_job(
     if title is not None:
         # The file's title, which players show. After -map_metadata, so it replaces the source's.
         rest += ["-metadata", f"title={title}"]
-    muxer = ["-f", "mp4", "-movflags", "+faststart"] if container == "mp4" else ["-f", "matroska"]
-    if seek and encode_on:
+    plan.fingerprint = outputs.fingerprint(info, layers, video_args, precision if layers else "",
+                                           [first, last] if seek else None, arrangement, drop, container)
+    plan.expected = outputs.expected(info, arrangement, drop, title)
+    rest += outputs.tag_args(plan.fingerprint)
+    muxer = (["-f", "mp4", "-movflags", "+faststart+use_metadata_tags"] if container == "mp4"
+             else ["-f", "matroska"])
+    if seek and (encode_on or reuse_from is not None):
         # The copied audio and subtitles start at the trim too, not at the keyframe before it as a copy
         # otherwise would (the encoded picture starts on the exact frame). -t leaves out chapters after
         # the end. (Not -frames:v: with it FFmpeg lets copied audio run seconds ahead of a slow encoder.)
@@ -588,6 +604,16 @@ def plan_job(
                                         "base picture is kept where the file has one."))
 
     resizes = any(a.split(":")[0] in ("-vf", "-filter") for a in video_args)
+    if reuse_from is not None:
+        # The picture is already made: copied from the earlier output, whose timing it keeps (a trim is in
+        # it already, so only the source's tracks are cut).
+        plan.route = ROUTE_REUSE
+        plan.size = None
+        plan.script = ""
+        plan.ffmpeg = [*head, "-progress", "pipe:1", "-i", str(reuse_from), *_source_inputs(source, seek),
+                       "-map", "0:v:0", *_carry_streams(1, 2, info, drop, container, arrangement), "-c:v", "copy",
+                       *rest]
+        return plan
     if not layers:
         if encode_on:
             rgb = is_rgb(info)

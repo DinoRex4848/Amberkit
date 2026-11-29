@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CircleAlert, Cpu, FileWarning, Play, TriangleAlert } from "lucide-react";
+import { CircleAlert, Cpu, FileWarning, Play, Recycle, TriangleAlert } from "lucide-react";
 import type { StartCheck } from "../lib/types";
 import { Checkbox, Eyebrow, Segmented } from "./controls";
 import { Dialog } from "./Dialog";
@@ -95,6 +95,31 @@ export function StartDialog({
                 { value: "rename", label: "Keep both" },
               ]}
             />
+          </section>
+        )}
+        {(check.kept?.length ?? 0) > 0 && (
+          <section>
+            <Eyebrow small>
+              <Recycle size={12} className="accent-text" /> {check.kept!.length === 1 ? "1 OUTPUT IS KEPT" : `${check.kept!.length} OUTPUTS ARE KEPT`}
+            </Eyebrow>
+            <p className="muted small">Made before with the same picture, so the picture is not made again:</p>
+            <ul className="kept-list small">
+              {check.kept!.slice(0, 6).map((k) => (
+                <li key={k.file}>
+                  <span>{k.output}</span>
+                  <span className="muted">
+                    {k.route === "done"
+                      ? "already up to date: skipped"
+                      : k.route === "rename"
+                        ? "renamed"
+                        : k.route === "names"
+                          ? "names and flags updated in place"
+                          : "tracks remuxed around its picture"}
+                  </span>
+                </li>
+              ))}
+              {check.kept!.length > 6 && <li className="muted">and {check.kept!.length - 6} more</li>}
+            </ul>
           </section>
         )}
         {ask.engines && check.engines.length > 0 && (

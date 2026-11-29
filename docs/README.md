@@ -17,6 +17,7 @@ Written as development goes: each milestone adds the pages for what it built.
 - [VS filters](how-it-works/vs-filters.md): the built-in filters, the script editor, saving your own
 - [Recipes, profiles and project files](how-it-works/recipes.md): saving and sharing recipes, what a project remembers
 - [The preview](how-it-works/preview.md): where frames come from, background indexing, trims
+- [Existing outputs and the fingerprint](how-it-works/existing-outputs.md): renaming or retagging finished files without making the picture again
 
 More arrives with each feature: getting started, use cases, reference and troubleshooting.
 

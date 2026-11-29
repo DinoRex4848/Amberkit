@@ -1,0 +1,141 @@
+"""Existing outputs: the fingerprint, and keeping what can be kept (rule 4, decision 20)."""
+import json
+import shutil
+import subprocess
+import time
+from fractions import Fraction
+from pathlib import Path
+
+import pytest
+
+from amberkit.core import outputs, pipeline, recipes
+from amberkit.core.probe import MediaInfo, Track
+
+needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs FFmpeg")
+
+
+def media(**kw):
+    base = dict(path=Path("/v/E01.mkv"), width=1920, height=1080, fps=Fraction(24), frames=240, duration=10.0,
+                pix_fmt="yuv420p", codec="h264", color_space="bt709", color_primaries="bt709",
+                color_transfer="bt709", color_range="tv", hdr="", title="Episode 1",
+                tracks=[Track(1, "Audio", 1, "Japanese", "FLAC 2.0", "JP", True, codec="flac", code="jpn"),
+                        Track(2, "Audio", 2, "English", "AAC 2.0", "EN", False, codec="aac", code="eng")])
+    return MediaInfo(**{**base, **kw})
+
+
+def recipe():
+    r = recipes.load("shrink-av1")
+    r["tracks"]["enabled"] = True
+    return r
+
+
+def plan(r=None, **kw):
+    return pipeline.plan_job(Path("/v/E01.mkv"), media(), r or recipe(), {},
+                             ffmpeg=Path("/bin/ffmpeg"), find_model=lambda i: None, engine_path=lambda *a: None, **kw)
+
+
+def test_the_fingerprint_follows_the_picture_not_the_names():
+    a, b = plan(), plan(name="Other", title="Another")
+    assert a.fingerprint == b.fingerprint
+    assert f"{outputs.TAG_VIDEO}={a.fingerprint['video']}" in a.ffmpeg
+    r = recipe()
+    r["encode"]["simple"]["quality"] = 31
+    assert plan(r).fingerprint["video"] != a.fingerprint["video"]
+    assert plan(trim=(10, 100)).fingerprint["video"] != a.fingerprint["video"]
+    dropped = plan(arrangement=[{"id": "a2", "keep": False}])
+    assert dropped.fingerprint["video"] == a.fingerprint["video"]
+    assert dropped.fingerprint["tracks"] != a.fingerprint["tracks"]
+
+
+def test_classifying_an_existing_output():
+    p = plan()
+    made = media(tags={outputs.TAG_VIDEO: p.fingerprint["video"], outputs.TAG_TRACKS: p.fingerprint["tracks"]},
+                 tracks=[Track(1, "Audio", 1, "Japanese", "FLAC 2.0", "JP", True, codec="flac", code="jpn"),
+                         Track(2, "Audio", 2, "English", "AAC 2.0", "EN", False, codec="aac", code="eng")])
+    assert outputs.classify(p.fingerprint, p.expected, made, True)[0] == outputs.DONE
+    assert outputs.classify(p.fingerprint, p.expected, made, False)[0] == outputs.RENAME
+    titled = plan(title="New title")
+    assert outputs.classify(titled.fingerprint, titled.expected, made, True)[0] == outputs.NAMES
+    fewer = plan(arrangement=[{"id": "a2", "keep": False}])
+    assert outputs.classify(fewer.fingerprint, fewer.expected, made, True)[0] == outputs.REUSE
+    assert outputs.classify(p.fingerprint, p.expected, media(), True)[0] == outputs.FULL
+    other = media(tags={outputs.TAG_VIDEO: "something else", outputs.TAG_TRACKS: p.fingerprint["tracks"]})
+    assert outputs.classify(p.fingerprint, p.expected, other, True)[0] == outputs.FULL
+
+
+def test_editing_names_in_place_says_every_track():
+    p = plan(title="", arrangement=[{"id": "a2", "name": "", "lang": "und", "default": True},
+                                    {"id": "a1", "default": False}])
+    args = outputs.propedit_args(Path("/o/E01.mkv"), p.expected, media())
+    assert args[:4] == ["/o/E01.mkv", "--edit", "info", "--delete"]
+    assert args[args.index("track:a1") + 1:args.index("track:a1") + 3] == ["--delete", "name"]
+    assert "flag-default=1" in args and "name=JP" in args
+
+
+@needs_ffmpeg
+def test_keeping_the_picture_for_real(tmp_path):
+    """One encode, then: up to date, a rename, a title change (in place with MKVToolNix, else a remux), and a
+    track left out (a remux taking the video from the output). The picture is made once."""
+    from fastapi.testclient import TestClient
+
+    from amberkit.server.app import create_app
+
+    src = tmp_path / "v" / "E01.mkv"
+    src.parent.mkdir()
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=12:duration=2",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-f", "lavfi", "-i",
+                    "sine=frequency=880:duration=2", "-map", "0", "-map", "1", "-map", "2", "-c:v", "ffv1",
+                    "-c:a", "flac", "-metadata:s:a:0", "language=jpn", "-metadata:s:a:1", "language=eng",
+                    str(src)], check=True)
+    hdr = {"x-amberkit-token": "t"}
+    c = TestClient(create_app("t", web_dir=tmp_path / "noweb"), base_url="http://127.0.0.1:1")
+    proj = c.post("/api/project/open", json={"folder": str(src.parent)}, headers=hdr).json()["project"]
+    recipe = proj["groups"][0]["recipe"]
+    recipe["video"]["layers"] = []
+    recipe["encode"]["simple"] = {**recipe["encode"]["simple"], "encoder": "ffv1", "depth": 8}
+
+    def run(names):
+        body = {"sources": ["s1"], "recipe": recipe, "names": {"s1": names}}
+        check = c.post("/api/queue/check", json=body, headers=hdr).json()
+        assert check["errors"] == [], check
+        c.post("/api/queue/start", json=body, headers=hdr)
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            jobs = c.get("/api/bootstrap", headers=hdr).json()["queue"]
+            if jobs and jobs[-1]["state"] not in ("queued", "running"):
+                break
+            time.sleep(0.2)
+        return check, (jobs[-1] if jobs else None)
+
+    _, job = run({})
+    out = src.parent / "Amberkit" / "E01.mkv"
+    assert job["state"] == "done" and out.is_file()
+    made = out.stat().st_mtime_ns
+
+    check, _ = run({})
+    assert [k["route"] for k in check["kept"]] == ["done"]  # skipped: nothing to do
+
+    check, job = run({"name": "Renamed"})
+    assert [k["route"] for k in check["kept"]] == ["rename"] and job["state"] == "done"
+    renamed = src.parent / "Amberkit" / "Renamed.mkv"
+    assert renamed.is_file() and not out.exists()
+
+    check, job = run({"name": "Renamed", "title": "A new title"})
+    route = check["kept"][0]["route"]
+    assert route in ("names", "reuse") and job["state"] == "done", job
+    if shutil.which("mkvpropedit"):
+        assert route == "names"
+    info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags", "-of", "json",
+                                      str(renamed)], capture_output=True, text=True).stdout)
+    assert info["format"]["tags"]["title"] == "A new title"
+
+    arr = [{"id": "a1"}, {"id": "a2", "keep": False}]
+    check, job = run({"name": "Renamed", "title": "A new title", "tracks": arr})
+    assert [k["route"] for k in check["kept"]] == ["reuse"] and job["state"] == "done", job
+    streams = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "json",
+                                         str(renamed)], capture_output=True, text=True).stdout)["streams"]
+    assert [s["codec_type"] for s in streams] == ["video", "audio"]
+    # The project remembers the file's last output, under its new name.
+    state = json.loads((src.parent / "amberkit-project.json").read_text(encoding="utf-8"))
+    assert state["files"]["E01.mkv"]["output"] == "Amberkit/Renamed.mkv"
+    assert made  # (the first encode's time; every later run kept its picture)

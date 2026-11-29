@@ -103,6 +103,8 @@ class MediaInfo:
     chapters: int = 0
     #: The file's own title tag, which players show; "" when it has none.
     title: str = ""
+    #: The file's own tags (its title, an Amberkit fingerprint...), names in capitals.
+    tags: dict[str, str] = field(default_factory=dict)
     #: The video stream's index in the file (cover pictures can come before it).
     video_index: int = 0
     #: Seconds the video starts after the file's earliest stream (often audio), as players line them up.
@@ -377,6 +379,7 @@ def parse(path: Path, data: dict) -> MediaInfo:
         attachments=attachments,
         chapters=len(data.get("chapters", [])),
         title=str(fmt.get("tags", {}).get("title") or fmt.get("tags", {}).get("TITLE") or ""),
+        tags={str(k).upper(): str(v) for k, v in (fmt.get("tags") or {}).items()},
         video_index=int(video.get("index", 0)),
         video_start=round(video_start, 6),
         b_frames=int(video.get("has_b_frames") or 0) > 0,

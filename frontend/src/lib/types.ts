@@ -349,6 +349,9 @@ export interface StartCheck {
   warnings: string[];
   existing: string[];
   engines: string[];
+  /** Outputs made before whose picture is kept (core/outputs.py): "done" (skipped), "rename", "names"
+   *  (edited in place) or "reuse" (a remux taking the video from it). */
+  kept?: { file: string; output: string; route: "done" | "rename" | "names" | "reuse"; why: string }[];
 }
 
 export interface JobDetails {

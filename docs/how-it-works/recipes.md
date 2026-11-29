@@ -73,7 +73,7 @@ A built-in file may also have `order`, its place in the list. A profile file hol
 Opening a folder makes it a project. Its choices are saved a moment after each change, in `amberkit-project.json`:
 
 - its groups and each group's recipe (with a note of which saved recipe it came from);
-- for each file, by its file name: its group, whether it is ticked, the output name and title typed in Tracks & names, its trim, and its track arrangement (`tracks`: one entry per track in output order, with `keep`, `name`, `lang`, `default` and `forced`; see [Tracks and names](../guides/tracks-and-names.md)). Files saved before milestone 4 listed unticked tracks as `drop`, which is still read.
+- for each file, by its file name: its group, whether it is ticked, the output name and title typed in Tracks & names, its trim, and its track arrangement (`tracks`: one entry per track in output order, with `keep`, `name`, `lang`, `default` and `forced`; see [Tracks and names](../guides/tracks-and-names.md)). Files saved before milestone 4 listed unticked tracks as `drop`, which is still read. `output` is where the file's last output went, relative to the folder, so a renamed output keeps its picture (see [Existing outputs](existing-outputs.md)).
 
 Opening the folder again brings all of this back. Refreshing it (F5) keeps the groups and choices in the window as they are, even when project files are off, and keeps files added from other folders. Files added since get the defaults; files that are gone are ignored. Opening a folder writes nothing until you change something, and the last change is saved when you open another folder or close Amberkit.
 

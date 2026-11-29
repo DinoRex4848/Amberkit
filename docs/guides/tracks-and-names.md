@@ -92,3 +92,7 @@ Anything else is kept as typed. Some examples, for three selected files:
 The boxes show each title found in amber; files with no match keep theirs. Enter (or **Rename**) applies. To name the files after the titles too, apply the titles first, then rename names with a pattern such as `Jujutsu Kaisen S02E## - {title}` (`{title}` is the title typed or looked up, else the source's).
 
 Names are made safe for file names (characters Windows does not allow are left out). If two files would get the same name, the bar says so; Start refuses outputs that would overwrite each other.
+
+## Changing a finished file
+
+Changing names, titles or tracks after an output is made does not make its picture again: Start renames the file, edits its names in place, or remuxes its tracks around the existing picture, whichever is lightest. See [Existing outputs and the fingerprint](../how-it-works/existing-outputs.md).

@@ -458,12 +458,16 @@ icon = "wrench"
     { value = "managed", label = "Managed by Amberkit" },
     { value = "system", label = "Use my own" },
   ]
+  help = "MKVToolNix edits an output's names, languages and flags in place, in seconds, when nothing else about it changes. Managed MKVToolNix arrives with the installer; until then the one installed on your system is used (on Windows, also the usual Program Files folder). Without it, Amberkit remuxes instead, still keeping the picture."
+  wired = true
 
   [[category.setting]]
   key = "mkvtoolnix_path"
   label = "MKVToolNix folder"
   kind = "folder"
   default = ""
+  help = "Only used with Use my own: the folder holding mkvpropedit."
+  wired = true
 
   [[category.setting]]
   key = "portable"

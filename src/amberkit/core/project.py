@@ -70,6 +70,8 @@ class SourceFile:
     removed: bool = False
     #: The first and last frame to keep (both kept), set in the preview; None keeps the whole file.
     trim: list[int] | None = None
+    #: Where its last output went (relative to the project's folder): renaming it later can keep its picture.
+    last_output: str = ""
 
 
 def trim_of(value: Any) -> list[int] | None:
@@ -268,6 +270,8 @@ def apply_state(project: Project, state: dict[str, Any], normalize: Any) -> None
         src.tracks = tracks_of(saved.get("tracks"))
         src.removed = bool(saved.get("removed", False))
         src.trim = trim_of(saved.get("trim"))
+        out = saved.get("output")
+        src.last_output = out if isinstance(out, str) and not Path(out).is_absolute() else ""
 
 
 def _relative_output(recipe: dict[str, Any], folder: Path | None) -> dict[str, Any]:
@@ -305,7 +309,8 @@ def state_of(project: Project, compact: Any) -> dict[str, Any]:
                                 **({"title": s.out_title} if s.out_title is not None else {}),
                                 **({"tracks": s.tracks} if s.tracks else {"drop": s.drop} if s.drop else {}),
                                 **({"removed": True} if s.removed else {}),
-                                **({"trim": s.trim} if s.trim else {})}
+                                **({"trim": s.trim} if s.trim else {}),
+                                **({"output": s.last_output} if s.last_output else {})}
                   for s in project.sources},
     }
 

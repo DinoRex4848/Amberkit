@@ -11,10 +11,11 @@ from pathlib import Path
 from typing import Any, Callable
 
 import hashlib
+import os
 import subprocess
 import sys
 
-from . import convert, engines, filters, models, paths, pipeline, probe, profiles, project, recipes, titles, tools, tracks
+from . import convert, engines, filters, models, outputs, paths, pipeline, probe, profiles, project, recipes, titles, tools, tracks
 from .models import Model
 from .indexer import Indexer
 from .preview import FrameCache, PreviewBusy, PreviewError, PreviewWorker, script_key
@@ -104,6 +105,7 @@ class Session:
         # A model's engine needs a lot of GPU memory, and the preview worker keeps its own loaded: it is
         # stopped when a job starts, and the preview shows models as plain enlargements until the job ends.
         self.queue.before_gpu = self.preview_worker.stop
+        self.queue.after_output = self._note_output
         # A model is not loaded while a job has the GPU, even by a frame planned just before it started.
         self.preview_worker.gate = lambda script: not ("= model(" in script and self.queue.running_gpu())
         self._frames = FrameCache(int(self.settings().get("preview.cache_mb") or 1024) * 1024 * 1024)
@@ -135,12 +137,29 @@ class Session:
         folder = str(values.get("runtime.ffmpeg_path") or "") if values.get("runtime.ffmpeg") == "system" else ""
         return tools.find(name, folder or None)
 
+    def mkvpropedit(self) -> Path | None:
+        """MKVToolNix's mkvpropedit, for editing an output's names in place; None when it cannot be found
+        (Amberkit then remuxes instead, keeping the picture)."""
+        values = self.settings()
+        folder = str(values.get("runtime.mkvtoolnix_path") or "") if values.get("runtime.mkvtoolnix") == "system" else ""
+        try:
+            return tools.find("mkvpropedit", folder or None)
+        except tools.ToolError:
+            pass
+        if sys.platform == "win32" and not folder:
+            for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
+                candidate = Path(base or "") / "MKVToolNix" / "mkvpropedit.exe"
+                if base and candidate.is_file():
+                    return candidate
+        return None
+
     def context(self) -> Context:
         return Context(
             settings=self.settings(), ffmpeg=self.tool("ffmpeg"), ffprobe=self.tool("ffprobe"),
             find_model=lambda model_id: models.find(self.models_folder(), model_id),
             engine_path=self.engine_path, engine_cache=self.engine_cache(), jobs_dir=self.jobs_dir(),
             models_folder=self.models_folder(), measure=self.measure, plugins=self.plugins(),
+            mkvpropedit=self.mkvpropedit(),
         )
 
     # ------------------------------------------------------------ running VapourSynth scripts for answers
@@ -968,6 +987,50 @@ class Session:
         return self.start(batches=[{"sources": [src.id], "recipe": job.recipe, "names": names}],
                           existing="overwrite" if job.state == "done" else job.existing)
 
+    def _earlier(self, src: project.SourceFile, plan: pipeline.Plan) -> tuple[str, str, Path] | None:
+        """An output made before for this file (where this job writes, or the file's last output under the
+        name it had), and what can be kept of it (see core/outputs.py): (route, why, its path)."""
+        old = plan.output if plan.output.is_file() else self._last_output(src)
+        if old is None or not old.is_file():
+            return None
+        try:
+            existing = probe.probe(old, self.tool("ffprobe"))
+        except (probe.ProbeError, tools.ToolError, subprocess.TimeoutExpired):
+            return None
+        route, why = outputs.classify(plan.fingerprint, plan.expected, existing, old.resolve() == plan.output.resolve())
+        if route == outputs.NAMES and (plan.output.suffix.lower() != ".mkv" or self.mkvpropedit() is None):
+            route, why = outputs.REUSE, "only names or flags change: a remux keeps the picture"
+        return route, why, old
+
+    def _last_output(self, src: project.SourceFile) -> Path | None:
+        if not src.last_output:
+            return None
+        path = Path(src.last_output)
+        if not path.is_absolute() and self.project.folder is not None:
+            path = self.project.folder / path
+        return path if path.is_file() else None
+
+    def _note_output(self, job: Any) -> None:
+        """A file job wrote its output: remember it for the file, so renaming it later can keep its picture."""
+        if not job.output or job.path is None:
+            return
+        src = next((s for s in self.project.sources if s.path == job.path), None)
+        if src is None:
+            return
+        out = Path(job.output)
+        if self.project.folder is not None:
+            try:
+                out = Path(os.path.relpath(out, self.project.folder))
+            except ValueError:
+                return  # another drive (Windows): not kept, since saved paths are never absolute (rule 10)
+        src.last_output = out.as_posix()
+        target = self._project_file()
+        if target is not None and not self._save_blocked and self.project.folder is not None:
+            try:
+                project.write_state(target, project.state_of(self.project, recipes.compact))
+            except OSError:
+                pass
+
     def check(self, source_ids: list[str] | None = None, recipe: dict | None = None, names: dict | None = None,
               *, batches: list[dict] | None = None) -> dict[str, Any]:
         """What starting these jobs involves, for the window to confirm: problems, existing outputs, engines.
@@ -975,6 +1038,7 @@ class Session:
         runtime = self.runtime()
         plans = self._plans(self._batches(source_ids, recipe, names, batches))
         errors, warnings, existing, engines_needed = [], [], [], {}
+        kept: list[dict[str, str]] = []
         for src, plan, _, _ in plans:
             problem = self._busy(src, plan)
             if problem:
@@ -984,6 +1048,10 @@ class Session:
             for p in plan.problems:
                 if p.level == "warn" and p.message not in warnings:
                     warnings.append(p.message)
+            earlier = self._earlier(src, plan)
+            if earlier and earlier[0] != outputs.FULL:
+                kept.append({"file": src.path.name, "output": earlier[2].name, "route": earlier[0], "why": earlier[1]})
+                continue  # nothing to build or ask: the picture is kept
             if plan.output.exists():
                 existing.append(plan.output.name)
             for need in plan.engines:
@@ -993,7 +1061,7 @@ class Session:
             for problem in runtime["problems"]:
                 errors.insert(0, {"file": "", "message": problem})
         return {"jobs": len(plans), "errors": errors, "warnings": warnings, "existing": existing,
-                "engines": list(engines_needed.values())}
+                "engines": list(engines_needed.values()), "kept": kept}
 
     def start(self, source_ids: list[str] | None = None, recipe: dict | None = None, existing: str = "overwrite",
               names: dict | None = None, *, batches: list[dict] | None = None) -> dict[str, Any]:
@@ -1011,14 +1079,21 @@ class Session:
                 skipped.append(src.path.name)
                 self.queue.log(f"{src.path.name}: not queued. {plan.errors[0].message}", "warn")
                 continue
-            if plan.output.exists() and existing == "skip":
+            earlier = self._earlier(src, plan)
+            if earlier and earlier[0] == outputs.DONE:
+                skipped.append(src.path.name)
+                self.queue.log(f"{src.path.name}: skipped, its output {earlier[2].name} is already up to date.")
+                continue
+            reuse = {"from": str(earlier[2]), "route": earlier[0]} if earlier and earlier[0] != outputs.FULL else None
+            if reuse is None and plan.output.exists() and existing == "skip":
                 skipped.append(src.path.name)
                 self.queue.log(f"{src.path.name}: skipped, its output already exists.")
                 continue
-            depends = [self.queue.add_engine(need) for need in plan.engines]
+            depends = [] if reuse else [self.queue.add_engine(need) for need in plan.engines]
+            # A kept output is replaced by its update; ``existing`` still holds if it must be made again.
             self.queue.add_video(src.id, src.path, src.info, recipe, plan.route, depends, existing,
                                  out_name=given["name"], out_title=given["title"], trim=given["trim"],
-                                 target=plan.output, drop=given["drop"], tracks=given["tracks"])
+                                 target=plan.output, drop=given["drop"], tracks=given["tracks"], reuse=reuse)
             queued += 1
         self.queue.changed()
         return {"queued": queued, "skipped": skipped, "queue": self.queue.snapshot()}
