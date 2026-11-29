@@ -84,6 +84,9 @@ class Plan:
     display_lines: list[str] = field(default_factory=list)
     #: Models stood in for by a plain enlargement because their engine is not built (preview only).
     stand_ins: list[str] = field(default_factory=list)
+    #: For Preview Encode: the line that turns the picture into what the encoder gets, the encoder's FFmpeg
+    #: arguments, and how to show its YUV as RGB. None when Encode is off.
+    encode_preview: dict | None = None
     problems: list[Problem] = field(default_factory=list)
 
     @property
@@ -302,6 +305,15 @@ def _keep_hdr(source: Path, info: MediaInfo, recipe: dict, video_args: list[str]
         return video_args
     return _merge_params(video_args, f"-{style}-params" if style != "x265" else "-x265-params",
                          hdr_params(info, style))
+
+
+def _encode_preview(video_args: list[str], depth: int, matrix: str, rng: str, rgb: bool) -> dict:
+    """What Preview Encode needs: the picture in the encoder's format, and the encoder's own arguments."""
+    fmt = {8: "YUV420P8", 12: "YUV420P12"}.get(depth, "YUV420P10")
+    left = f", matrix_s={matrix!r}" if rgb else ""
+    return {"to_encoder": f"clip = core.resize.Bicubic(clip, format=vs.{fmt}, range_s={rng!r}{left}, "
+                          "dither_type='error_diffusion')",
+            "video_args": list(video_args), "format": fmt, "matrix": matrix, "range": rng}
 
 
 def display_source_line(info: MediaInfo) -> str:
@@ -533,6 +545,10 @@ def plan_job(
 
     resizes = any(a.split(":")[0] in ("-vf", "-filter") for a in video_args)
     if not layers:
+        if encode_on:
+            rgb = is_rgb(info)
+            rng = "full" if info.color_range == "pc" and not rgb else "limited"
+            plan.encode_preview = _encode_preview(video_args, depth, matrix_of(info), rng, rgb)
         plan.size = None if resizes else (info.width, info.height)
         plan.route = ROUTE_FFMPEG if encode_on else ROUTE_REMUX
         if seek and not encode_on:
@@ -737,6 +753,7 @@ def plan_job(
     plan.display_lines = [to_encoder, f"clip = core.resize.Bicubic(clip, format=vs.RGB24, matrix_in_s={matrix!r}, "
                                       f"range_in_s={rng!r}, dither_type='error_diffusion')"]
     lines += ["", "# To the encoder", to_encoder, "clip.set_output()", ""]
+    plan.encode_preview = _encode_preview(video_args, depth, matrix, rng, clip_rgb)
     plan.size = None if resizes else (width, height)
     plan.script = "\n".join(lines)
     # The picture from VapourSynth starts at 0. Where the source's video starts after its audio, it is

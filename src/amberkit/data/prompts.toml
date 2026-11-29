@@ -58,3 +58,12 @@ example = "The video in S01E02.mkv was made with different settings and will be 
 answers = [
   { value = "redo", label = "Always redo the video" },
 ]
+
+[[prompt]]
+id = "encode_preview"
+wired = true
+label = "Turning on Preview Encode slows the preview down"
+example = "Each frame the preview shows is then encoded with these settings. This makes the preview slower to respond."
+answers = [
+  { value = "on", label = "Always turn it on without asking" },
+]

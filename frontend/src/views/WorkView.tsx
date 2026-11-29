@@ -50,6 +50,8 @@ export function WorkView({
   onMoveToGroup,
   onRemove,
   queuePaused,
+  encodePreview,
+  onEncodePreview,
 }: {
   project: Project;
   setProject: (fn: (p: Project) => Project) => void;
@@ -84,6 +86,9 @@ export function WorkView({
   onMoveToGroup: (ids: string[], group: string) => void;
   onRemove: (ids: string[]) => void;
   queuePaused: boolean;
+  /** Preview Encode (asked about in App, which owns the prompts). */
+  encodePreview: boolean;
+  onEncodePreview: (on: boolean) => void;
 }) {
   const notify = useNotify();
   const centre = useRef<HTMLElement>(null);
@@ -290,6 +295,7 @@ export function WorkView({
         mode={mode}
         onMode={setMode}
         gpuBusy={project.queue.some((q) => q.state === "running" && !q.convert)}
+        encodePreview={encodePreview}
       />
     );
 
@@ -305,6 +311,8 @@ export function WorkView({
         <BottomPanel project={project} collapsed={collapsed} onCollapse={setCollapsed} onResizeStart={startResize} onJob={onJob} showCommands={showCommands} paused={queuePaused} />
       </section>
       <RecipePanel
+        encodePreview={encodePreview}
+        onEncodePreview={onEncodePreview}
         group={group}
         groupCount={project.groups.length}
         fileCount={fileCount}

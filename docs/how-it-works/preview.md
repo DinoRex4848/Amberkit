@@ -17,6 +17,17 @@ Settings > Preview > **Preview resolution** sends half- or quarter-size pictures
 
 HDR sources are shown as their numbers say, without tone mapping, so they look flat and washed out on a standard screen. The output is not affected.
 
+## Preview Encode
+
+The **Preview Encode** switch, right under the Encode card, shows what the encoder will make of the picture: compression artefacts, banding, smeared grain, and how many bits it takes. Turning it on asks first, because it makes the preview slower to respond (Settings > Prompts can remember the answer). It stays on until you turn it off or close Amberkit.
+
+With it on, each frame is shown as usual first, then, once you have stopped on it for a moment, Amberkit encodes about a second around it with the recipe's own encoder settings (the same arguments a job uses, Keep HDR included), decodes it back, and shows that frame. A second is enough for the encoder to work as it does in a whole file: the frame in the middle gets the quality a frame there would really get, not the extra quality of the first frame after a cut.
+
+- **Split** and **Side by side** compare the result before encoding (**RESULT**) with the encoded one (**ENCODED**); the compare buttons read *Result* and *Encoded*, and holding on the picture switches between them.
+- The **ENCODED** caption shows that second's bitrate, and the note at the bottom how big the whole file would be at that rate. Quiet scenes take far fewer bits than busy ones, so try a few places; with a target bitrate (instead of a quality value) the encoder spreads bits over the whole file, so one second says little.
+- Each encoded frame takes about as long as the encoder needs for a second of video: about 2 seconds with HEVC on a 1080p episode, 3 to 4 with AV1, more on slower presets and larger results. Scrubbing stays quick; the encoded frame follows when you stop.
+- With Encode off (the video copied), there is nothing to encode, so the switch is hidden.
+
 ## Indexing
 
 To go to an exact frame, the VapourSynth source (BestSource) first reads the whole file once and keeps an **index** of where each frame is. That takes about half a minute for a 24-minute 1080p episode. It is kept in Amberkit's cache folder (`index`), so it happens once per file, and the first job on the file uses it too.

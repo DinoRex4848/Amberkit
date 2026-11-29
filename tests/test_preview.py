@@ -220,3 +220,30 @@ def test_a_gpu_job_frees_the_preview_first(tmp_path):
         assert freed == [True]
     finally:
         session.close()
+
+
+@needs_ffmpeg
+def test_preview_encode_shows_the_encoded_frame(tmp_path):
+    pytest.importorskip("vapoursynth")
+    from amberkit.core.session import Session
+    from amberkit.core.settings import SettingsStore
+
+    _clip(tmp_path / "v" / "A.mkv")
+    session = Session(SettingsStore())
+    session.queue._stopping = True
+    try:
+        proj = session.open_folder(tmp_path / "v")
+        sid = proj["sources"][0]["id"]
+        recipe = recipes.load("shrink-av1")
+        recipe["encode"]["simple"] = {**recipe["encode"]["simple"], "encoder": "ffv1", "depth": 8}
+        got = session.preview_frame(sid, 20, recipe, encode=True)
+        assert set(got["frames"]) == {"result", "encoded"}, got["message"]
+        enc = got["frames"]["encoded"]
+        assert (enc["width"], enc["height"], len(enc["data"])) == (320, 240, 320 * 240 * 3)
+        assert got["encodeStats"]["kbps"] > 0 and got["encodeStats"]["estimate"] > 0
+        # Encode off: nothing to encode, so nothing extra is sent.
+        recipe["encode"]["enabled"] = False
+        off = session.preview_frame(sid, 20, recipe, encode=True)
+        assert "encoded" not in off["frames"] and off["encodeStats"] is None
+    finally:
+        session.close()

@@ -329,6 +329,26 @@ export function App() {
 
   // The project file: saved a moment after each change, for opened folders (Settings > Storage > Project files).
   const saveWarned = useRef(false);
+
+  // Preview Encode: on for this session only. Turning it on says first that the preview gets slower
+  // (prompt "encode_preview", rule 16).
+  const [encodePreview, setEncodePreview] = useState(false);
+  const askEncodePreview = useCallback(
+    (on: boolean) => {
+      if (!on || String(valuesRef.current["prompts.encode_preview"] ?? "ask") === "on") {
+        setEncodePreview(on);
+        return;
+      }
+      setConfirm({
+        title: "Preview the encode?",
+        body: "Each frame the preview shows is then encoded with these settings and decoded back, so you see what the output will look like and roughly how big it will be. This makes the preview slower to respond: a second or two with HEVC, several with slow AV1 presets, more on large results. Scrubbing stays quick; the encoded frame follows once you stop.",
+        action: "Turn it on",
+        run: () => setEncodePreview(true),
+        remember: { key: "prompts.encode_preview", yes: "on", no: "ask" },
+      });
+    },
+    [],
+  );
   const saveProject = useCallback((p: Project) => {
     const state = projectState(p);
     const text = JSON.stringify(state);
@@ -1097,6 +1117,8 @@ export function App() {
             onMoveToGroup={moveToGroup}
             onRemove={removeSources}
             queuePaused={queuePaused}
+            encodePreview={encodePreview}
+            onEncodePreview={askEncodePreview}
           />
         )}
         {section === "library" && (

@@ -302,12 +302,13 @@ def create_app(
 
     @app.post("/api/preview/frame")
     def preview_frame(source: str = Body(..., embed=True), frame: int = Body(0, embed=True),
-                      recipe: dict[str, Any] = Body(..., embed=True)) -> Response:
+                      recipe: dict[str, Any] = Body(..., embed=True),
+                      encode: bool = Body(False, embed=True)) -> Response:
         """One preview frame: the pictures as plain RGB bytes one after another, and what they are in the
         X-Amberkit-Preview header (JSON). 204 when a newer request overtook this one."""
         ticket = session.preview_worker.ticket()
         try:
-            got = session.preview_frame(source, frame, recipe, ticket)
+            got = session.preview_frame(source, frame, recipe, ticket, encode)
         except (SessionError, tools.ToolError, OSError, ValueError) as exc:
             raise HTTPException(400, str(exc)) from exc
         if got is None:

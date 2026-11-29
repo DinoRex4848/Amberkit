@@ -774,3 +774,17 @@ body.dragging-layer * {
 .card-row.off .card-summary {
   opacity: 0.5;
 }
+
+/* Preview Encode: a switch under the Encode card. */
+.encode-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  font-size: var(--fs-12);
+  color: var(--label);
+}

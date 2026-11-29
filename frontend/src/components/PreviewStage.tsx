@@ -104,6 +104,12 @@ function snap(from: number, to: number, g: Geometry): number {
 
 const dims = ([w, h]: [number, number]) => `${w}×${h}`;
 
+/** A size in bytes as people read it: 850 MB, 1.2 GB. */
+function formatBytes(n: number): string {
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GB`;
+  return `${Math.round(n / 1e6)} MB`;
+}
+
 /**
  * The frame preview: the selected file's source picture and the recipe's result, as the encoder would get
  * it, with zoom, compare modes, a scrub bar and the trim. Frames come from the core's preview worker.
@@ -118,8 +124,11 @@ export const PreviewStage = memo(function PreviewStage({
   mode,
   onMode,
   gpuBusy = false,
+  encodePreview = false,
 }: {
   gpuBusy?: boolean;
+  /** Preview Encode: compare the result before encoding with the encoded one. */
+  encodePreview?: boolean;
   source: Source;
   recipe: Recipe;
   frame: number;
@@ -135,7 +144,8 @@ export const PreviewStage = memo(function PreviewStage({
   const indexed = live.index[source.id] ?? source.index ?? -1;
   // Once the file is indexed, the frame is asked for again: exact now, not found by time.
   // Asked again when the file has been indexed (exact now), and when a GPU job ends (models come back).
-  const { shown, error, busy } = usePreview(source.id, at, recipe, true, (indexed >= 100 ? 1 : 0) + (gpuBusy ? 2 : 0));
+  const encodeOn = encodePreview && recipe.encode.enabled;
+  const { shown, error, busy, encoding } = usePreview(source.id, at, recipe, true, (indexed >= 100 ? 1 : 0) + (gpuBusy ? 2 : 0), encodeOn);
   // Only show a frame of this file: switching files keeps the old picture until the new one is ready.
   const current = shown && shown.sourceId === source.id ? shown : null;
   const meta = current?.meta;
@@ -156,6 +166,20 @@ export const PreviewStage = memo(function PreviewStage({
     ? [current.result.width * scale, current.result.height * scale]
     : [srcW, srcH];
   const sourceSize: [number, number] = [srcW, srcH];
+  // The two pictures compared: source and result, or with Preview Encode, the result before and after the
+  // encoder (the result stands in until the encoded frame arrives).
+  const stats = current?.encodeStats;
+  const before = encodeOn ? current?.result : current?.source;
+  const after = encodeOn ? (current?.encoded ?? current?.result) : current?.result;
+  const beforeSize = encodeOn ? resultSize : sourceSize;
+  const beforeLabel = encodeOn ? "RESULT" : "SOURCE";
+  const afterLabel = !encodeOn
+    ? "RESULT"
+    : current?.encoded && stats
+      ? `ENCODED · ${(stats.kbps / 1000).toFixed(1)} Mb/s`
+      : encoding || busy
+        ? "ENCODING…"
+        : "NOT ENCODED YET";
 
   useEffect(() => {
     const el = stage.current;
@@ -378,8 +402,8 @@ export const PreviewStage = memo(function PreviewStage({
           options={[
             { value: "split", label: "Split", icon: <SquareSplitHorizontal size={13} /> },
             { value: "side", label: "Side by side", icon: <Columns2 size={13} /> },
-            { value: "source", label: "Source", icon: <Image size={13} /> },
-            { value: "result", label: "Result", icon: <ImageUpscale size={13} /> },
+            { value: "source", label: encodeOn ? "Result" : "Source", icon: <Image size={13} /> },
+            { value: "result", label: encodeOn ? "Encoded" : "Result", icon: <ImageUpscale size={13} /> },
           ]}
         />
       </div>
@@ -394,25 +418,29 @@ export const PreviewStage = memo(function PreviewStage({
         {mode === "split" && (
           <div className="vp">
             <div className="clip" style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}>
-              {zoomed(<FrameCanvas bitmap={current?.source} />)}
+              {zoomed(<FrameCanvas bitmap={before} />)}
             </div>
             <div className="clip" style={{ clipPath: `inset(0 0 0 ${split}%)` }}>
-              {zoomed(<FrameCanvas bitmap={current?.result} />)}
+              {zoomed(<FrameCanvas bitmap={after} />)}
             </div>
             <div className="split-line" style={{ left: `${split}%` }} onPointerDown={dragSplit} role="separator" aria-label="Drag to compare">
               <span className="split-knob">↔</span>
             </div>
-            <span className="cap cap-l">SOURCE · {dims(sourceSize)}</span>
-            <span className="cap cap-r">RESULT · {dims(resultSize)}</span>
+            <span className="cap cap-l">
+              {beforeLabel} · {dims(beforeSize)}
+            </span>
+            <span className="cap cap-r">
+              {afterLabel} · {dims(resultSize)}
+            </span>
           </div>
         )}
         {mode === "side" && (
           <div className="side-by-side">
             {(["source", "result"] as const).map((which) => (
               <div className="vp" key={which}>
-                {zoomed(<FrameCanvas bitmap={which === "source" ? current?.source : current?.result} />)}
+                {zoomed(<FrameCanvas bitmap={which === "source" ? before : after} />)}
                 <span className="cap cap-l">
-                  {which.toUpperCase()} · {dims(which === "source" ? sourceSize : resultSize)}
+                  {which === "source" ? beforeLabel : afterLabel} · {dims(which === "source" ? beforeSize : resultSize)}
                 </span>
               </div>
             ))}
@@ -420,9 +448,9 @@ export const PreviewStage = memo(function PreviewStage({
         )}
         {holdable && (
           <div className="vp">
-            {zoomed(<FrameCanvas bitmap={showing === "source" ? current?.source : current?.result} />)}
+            {zoomed(<FrameCanvas bitmap={showing === "source" ? before : after} />)}
             <span className={held ? "cap cap-l cap-held" : "cap cap-l"}>
-              {showing.toUpperCase()} · {dims(showing === "source" ? sourceSize : resultSize)}
+              {showing === "source" ? beforeLabel : afterLabel} · {dims(showing === "source" ? beforeSize : resultSize)}
               {held && " · HOLDING"}
             </span>
           </div>
@@ -446,7 +474,12 @@ export const PreviewStage = memo(function PreviewStage({
           </span>
         )}
         <span className="stage-note">
-          {holdable ? `Hold to see the ${mode === "source" ? "result" : "source"} · ` : ""}
+          {encodeOn && stats && current?.encoded && (
+            <span title="From the encoded second around this frame. Quiet and busy scenes compress very differently, so this is a rough guide.">
+              About {formatBytes(stats.estimate)} for the whole file at this rate ·{" "}
+            </span>
+          )}
+          {holdable ? `Hold to see the ${encodeOn ? (mode === "source" ? "encoded" : "result") : mode === "source" ? "result" : "source"} · ` : ""}
           Scroll to zoom{canPanAtAll ? " · drag to move" : ""}
           {meta?.approx && (
             <span title="Until the file is indexed, frames are found by time: quick, but now and then one frame off the number a job uses. Trims set now still work.">

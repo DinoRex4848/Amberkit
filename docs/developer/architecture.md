@@ -108,7 +108,7 @@ A FastAPI app (`app.py`), run by Uvicorn in a background thread (`runner.py`).
 | `GET /api/filters`, `POST /api/filters/save`, `/delete`, `/import`, `/test` | VS filters; `/test` runs one on the selected file |
 | `POST /api/queue/update-filter` | Give waiting jobs a filter's new version |
 | `POST /api/queue/preview` | The script and commands a job would run for one file, without queueing it |
-| `POST /api/preview/frame` | A preview frame: `{"source", "frame", "recipe"}`. The answer is the pictures as raw RGB bytes, one after another, described by the `X-Amberkit-Preview` header (JSON: sizes, offsets, whether it is exact, stand-ins, a layer's problem). 204 when a newer request overtook it. |
+| `POST /api/preview/frame` | A preview frame: `{"source", "frame", "recipe", "encode"}` (`encode`: Preview Encode, which adds an `encoded` picture and the bitrate). The answer is the pictures as raw RGB bytes, one after another, described by the `X-Amberkit-Preview` header (JSON: sizes, offsets, whether it is exact, stand-ins, a layer's problem). 204 when a newer request overtook it. |
 | `POST /api/library/rename` | Rename the user's own recipe, VS filter, encoder profile or model (`kind`, `id`, `name`, `description`) |
 | `GET /api/queue/{job}` | A job's script, commands, output and log (rule 2) |
 | `POST /api/shell/pick-files`, `/show-file` | Native file picker; open the folder of a finished output (window only) |

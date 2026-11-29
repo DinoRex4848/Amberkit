@@ -99,6 +99,8 @@ Turning Encode off in the recipe copies the video as it is, which is only possib
 
 The preview shows the selected file: its source, and the result of its group's recipe, as a job would make it. Moving a slider renders the frame again a moment after you let go. A file is indexed in the background after the folder opens (Sources shows **Indexing 45%**). The preview does not wait for it: until then frames are found by time, quick but now and then one frame off, and the note at the bottom of the picture says so. A model whose engine is not built yet is shown as a plain enlargement. See [The preview](../how-it-works/preview.md).
 
+**Preview Encode.** The switch under the Encode card shows each frame after the encoder too, with its bitrate and the file size that would make, so you can tell whether the quality setting is enough. It asks first, since it makes the preview slower to respond. See [Preview Encode](../how-it-works/preview.md#preview-encode).
+
 **Moving around.** Click or drag on the scrub bar below the picture. Left and Right step one frame, Shift+Left and Shift+Right one second. The bar above the picture shows the frame number, and the times beside the scrub bar the position and the length.
 
 **Trim.** **I** (or the **In** button) starts the output at the frame shown, **O** (or **Out**) ends it there; the kept part is shaded on the scrub bar. **Shift+X**, or the × beside the buttons, keeps the whole file again. Each file has its own trim, kept in the project file, and Ctrl+Z undoes it.

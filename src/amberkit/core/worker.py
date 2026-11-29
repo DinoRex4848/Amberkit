@@ -244,7 +244,8 @@ def run_preview(folder: Path) -> int:
                 gc.collect()
                 namespace: dict = {"__name__": "__vapoursynth__"}
                 exec(compile(script, "<preview>", "exec"), namespace)
-                outs = {k: v for k, v in namespace.items() if k in ("source", "result") and isinstance(v, vs.VideoNode)}
+                outs = {k: v for k, v in namespace.items()
+                        if k in ("source", "result", "encoder_input") and isinstance(v, vs.VideoNode)}
                 opened[script] = outs
             else:
                 opened.move_to_end(script)
@@ -262,7 +263,10 @@ def run_preview(folder: Path) -> int:
                 path = folder / f"{name}.rgb"
                 rgb.tofile(path)
                 frames[name] = {"path": str(path), "width": clip.width, "height": clip.height}
-            emit("frame", id=rid, frames=frames, num_frames=total)
+            stats = None
+            if req.get("encode") and outs.get("encoder_input") is not None:
+                frames["encoded"], stats = _preview_encode(outs["encoder_input"], req["encode"], folder, rid)
+            emit("frame", id=rid, frames=frames, num_frames=total, encode=stats)
         except Exception as exc:  # the script's own mistake, or a plugin's: say which line
             opened.pop(script, None)
             lines = [f.lineno for f in traceback.extract_tb(exc.__traceback__) if f.filename == "<preview>"]
@@ -271,6 +275,49 @@ def run_preview(folder: Path) -> int:
             text = str(exc).strip().splitlines()[-1] if str(exc).strip() else type(exc).__name__
             emit("error", id=rid, text=text, line=lines[-1] if lines else 0)
     os._exit(0)  # stdin closed: the app is gone
+
+
+def _preview_encode(clip, enc: dict, folder: Path, rid: int) -> tuple[dict, dict]:
+    """Preview Encode: encode a short stretch of the picture with the job's encoder settings, decode it
+    back, and give the frame wanted as RGB, with the stretch's size for a bitrate estimate."""
+    import numpy as np
+    import vapoursynth as vs
+
+    core = vs.core
+    for old in folder.glob("encoded-*"):
+        old.unlink(missing_ok=True)
+    out = folder / f"encoded-{rid}.mkv"
+    start, end = int(enc["start"]), int(enc["end"])
+    cmd = [str(out) if a == "{out}" else a for a in enc["cmd"]]
+    errors: deque[str] = deque(maxlen=20)
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                            creationflags=CREATE_FLAGS)
+    reader = threading.Thread(target=_drain, args=(proc.stderr, errors), daemon=True)
+    reader.start()
+    try:
+        clip[start:end].output(proc.stdin, y4m=True)
+        proc.stdin.close()
+    except (BrokenPipeError, OSError):
+        pass
+    code = proc.wait()
+    reader.join(timeout=5)
+    if code != 0 or not out.is_file():
+        raise RuntimeError("The encoder failed: " + (errors[-1] if errors else f"FFmpeg ended with code {code}"))
+    decoded = core.bs.VideoSource(str(out), cachepath=str(folder / "encoded-index"))
+    shown = core.resize.Bicubic(decoded, format=vs.RGB24, matrix_in_s=enc["matrix"], range_in_s=enc["range"],
+                                dither_type="error_diffusion")
+    scale = int(enc.get("scale") or 1)
+    if scale > 1:
+        shown = core.resize.Bicubic(shown, width=max(2, shown.width // scale), height=max(2, shown.height // scale))
+    n = min(max(0, int(enc["target"]) - start), shown.num_frames - 1)
+    f = shown.get_frame(n)
+    rgb = np.empty((shown.height, shown.width, 3), dtype=np.uint8)
+    for p in range(3):
+        rgb[:, :, p] = np.asarray(f[p])
+    path = folder / "encoded.rgb"
+    rgb.tofile(path)
+    return ({"path": str(path), "width": shown.width, "height": shown.height},
+            {"bytes": out.stat().st_size, "frames": decoded.num_frames})
 
 
 def run_runtime(job: dict) -> int:

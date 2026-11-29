@@ -578,13 +578,16 @@ class Session:
     PREVIEW_MARGIN = 4
 
     def preview_frame(self, source_id: str, frame: int, recipe: dict[str, Any],
-                      ticket: int | None = None) -> dict[str, Any] | None:
+                      ticket: int | None = None, encode: bool = False) -> dict[str, Any] | None:
         """One frame of a file as the preview shows it: the source, and the result of ``recipe`` (what the
         encoder would get), as 8-bit RGB. None when a newer request overtook this one.
 
         A file already indexed is opened as a job opens it, so the frame is exact. Until then FFmpeg decodes
         a block of frames around it straight into the preview worker (a fraction of a second; ``approx``: found
-        by time, a frame can be one off), and the file is moved to the front of the indexing."""
+        by time, a frame can be one off), and the file is moved to the front of the indexing.
+
+        ``encode`` (Preview Encode) also encodes about a second around the frame with the recipe's encoder
+        settings and adds the decoded frame as "encoded", with the stretch's bitrate (``encodeStats``)."""
         try:
             src = self.project.find(source_id)
         except KeyError:
@@ -600,19 +603,27 @@ class Session:
         if not exact:
             self.indexer.first(source_id)
 
-        # The script's opening: the real file, or the block cut out around the frame.
+        # The script's opening: the real file, or a block decoded around the frame. Preview Encode needs
+        # about half a second on each side of the frame, so the encoder works as it does in a whole file.
+        fps = info.fps or 24
+        half = max(1, round(float(fps) / 2))
         if exact:
             opening, at = [pipeline.source_line(src.path, str(paths.index_dir()))], frame
+            stretch = (max(0, frame - half), min(total, frame + half + 1))
         else:
-            start = max(0, (frame // self.PREVIEW_BLOCK) * self.PREVIEW_BLOCK - self.PREVIEW_MARGIN)
-            fps = info.fps or 24
+            if encode:
+                start, count = max(0, frame - half), 2 * half + 1
+            else:
+                start = max(0, (frame // self.PREVIEW_BLOCK) * self.PREVIEW_BLOCK - self.PREVIEW_MARGIN)
+                count = self.PREVIEW_BLOCK + 2 * self.PREVIEW_MARGIN
             opening = [f"clip = ffmpeg_frames({str(self.tool('ffmpeg'))!r}, {str(src.path)!r}, "
-                       f"{float(info.video_start + start / fps):.6f}, {self.PREVIEW_BLOCK + 2 * self.PREVIEW_MARGIN}, "
+                       f"{float(info.video_start + start / fps):.6f}, {count}, "
                        f"{info.video_index}, {info.width}, {info.height}, {pipeline.vs_format(info.pix_fmt)!r}, "
                        f"{fps.numerator}, {fps.denominator})"]
             at = frame - start
+            stretch = (0, count)
 
-        message, stand_ins, layers, display = "", [], [], []
+        message, stand_ins, layers, display, enc = "", [], [], [], None
         gpu_busy = self.queue.running_gpu()
         try:
             self._refuse_untrusted(recipe)
@@ -626,6 +637,8 @@ class Session:
                 message = problems[0]
             elif plan.route == pipeline.ROUTE_VS:
                 layers, display, stand_ins = plan.script_layers, plan.display_lines, plan.stand_ins
+            if encode and not problems:
+                enc = plan.encode_preview
         except SessionError as exc:
             message = str(exc)
 
@@ -633,7 +646,14 @@ class Session:
             lines = ["import vapoursynth as vs",
                      "from amberkit.core.vs_layers import ffmpeg_frames, model, recover_detail, to_16bit",
                      "core = vs.core", *opening, "source = clip"]
-            if with_layers:
+            if with_layers and enc:
+                # What the encoder gets, kept before it is turned into RGB for the screen.
+                if not layers:
+                    lines.append("clip = source")
+                lines += [*layers, enc["to_encoder"], "encoder_input = clip"]
+                if layers:
+                    lines += [*display[1:], "result = clip"]
+            elif with_layers:
                 lines += [*layers, *display, "result = clip"]
             lines.append(pipeline.display_source_line(info))
             if not with_layers or not layers:
@@ -645,8 +665,14 @@ class Session:
             return "\n".join(lines) + "\n"
 
         text = script(not message)
+        request = None
+        if enc:
+            request = {"start": stretch[0], "end": stretch[1], "target": at, "scale": scale,
+                       "matrix": enc["matrix"], "range": enc["range"],
+                       "cmd": [str(self.tool("ffmpeg")), "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+                               "-f", "yuv4mpegpipe", "-i", "-", *enc["video_args"], "-an", "-f", "matroska", "{out}"]}
         try:
-            rendered = self._render(text, at, ticket)
+            rendered = self._render(text, at, ticket, request)
         except PreviewError as exc:
             if message or not layers:
                 raise SessionError(str(exc)) from None
@@ -655,19 +681,24 @@ class Session:
             rendered = self._render(text, at, ticket)
         if rendered is None:
             return None
+        stats = None
+        if rendered.get("encode"):
+            seconds = rendered["encode"]["frames"] / float(fps)
+            kbps = rendered["encode"]["bytes"] * 8 / 1000 / max(seconds, 1e-6)
+            stats = {"kbps": round(kbps), "estimate": round(kbps * 1000 / 8 * total / float(fps))}
         return {"frames": rendered["frames"], "frame": frame, "total": total, "approx": not exact,
+                "encodeStats": stats,
                 "message": message, "standIns": stand_ins, "index": self.indexer.state.get(source_id, -1),
                 "scale": scale, "gpuBusy": gpu_busy and bool(stand_ins)}
 
-    def _render(self, script: str, frame: int, ticket: int | None) -> dict | None:
-        key = (script_key(script), frame)
+    def _render(self, script: str, frame: int, ticket: int | None, encode: dict | None = None) -> dict | None:
+        key = (script_key(script), frame, json.dumps(encode, sort_keys=True) if encode else "")
         cached = self._frames.get(key)
         if cached is not None:
             return cached
-        try:
-            rendered = self.preview_worker.render(script, frame, ["source", "result"], 1, ticket)
-        except PreviewError:
-            raise
+        # With Preview Encode, the result before encoding stands beside the encoded one; the source is not sent.
+        outputs = ["result"] if encode else ["source", "result"]
+        rendered = self.preview_worker.render(script, frame, outputs, 1, ticket, encode=encode)
         if rendered is not None:
             self._frames.limit = int(self.settings().get("preview.cache_mb") or 1024) * 1024 * 1024
             self._frames.put(key, rendered)

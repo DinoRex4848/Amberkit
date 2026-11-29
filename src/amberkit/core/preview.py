@@ -89,14 +89,19 @@ class PreviewWorker:
             return self._ticket
 
     def render(self, script: str, frame: int, outputs: list[str], scale: int, ticket: int | None = None,
-               timeout: float = 120) -> dict | None:
+               timeout: float = 120, encode: dict | None = None) -> dict | None:
         """Render ``frame`` of the script's ``outputs`` ("source", "result"). Returns {"frames": {name:
-        {"width", "height", "data"}}, "num_frames"}, or None if a newer request came first."""
+        {"width", "height", "data"}}, "num_frames", "encode"}, or None if a newer request came first.
+
+        ``encode`` (Preview Encode) also encodes frames ``start`` to ``end`` of the script's
+        ``encoder_input`` with the FFmpeg command ``cmd`` and adds the decoded ``target`` frame as "encoded";
+        "encode" in the answer then holds the encoded stretch's size in bytes and its frames."""
         with self._lock:
             if ticket is not None and ticket != self._ticket:
                 return None
             self._ids += 1
-            request = {"id": self._ids, "script": script, "frame": frame, "outputs": outputs, "scale": scale}
+            request = {"id": self._ids, "script": script, "frame": frame, "outputs": outputs, "scale": scale,
+                       **({"encode": encode} if encode else {})}
             for attempt in (1, 2):
                 proc = self._start()
                 assert proc.stdin and proc.stdout
@@ -117,7 +122,7 @@ class PreviewWorker:
             for name, info in (answer.get("frames") or {}).items():
                 path = Path(info["path"])
                 frames[name] = {"width": int(info["width"]), "height": int(info["height"]), "data": path.read_bytes()}
-            return {"frames": frames, "num_frames": int(answer.get("num_frames") or 0)}
+            return {"frames": frames, "num_frames": int(answer.get("num_frames") or 0), "encode": answer.get("encode")}
 
     @staticmethod
     def _read(proc: subprocess.Popen, request_id: int, timeout: float) -> dict:

@@ -255,7 +255,7 @@ export interface Source {
 
 /** One picture of a preview frame: plain RGB, three bytes a pixel. */
 export interface PreviewPicture {
-  name: "source" | "result";
+  name: "source" | "result" | "encoded";
   width: number;
   height: number;
   data: Uint8Array;
@@ -276,6 +276,8 @@ export interface PreviewFrame {
   scale: number;
   /** A job is using the GPU, so models are shown as plain enlargements until it ends. */
   gpuBusy?: boolean;
+  /** Preview Encode: the encoded stretch's bitrate (kb/s) and a whole file's size at that rate (bytes). */
+  encodeStats?: { kbps: number; estimate: number } | null;
   pictures: PreviewPicture[];
 }
 

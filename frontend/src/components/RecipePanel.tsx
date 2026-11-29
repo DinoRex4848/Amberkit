@@ -164,7 +164,12 @@ export const RecipePanel = memo(function RecipePanel({
   trackSummaries,
   size,
   runtime,
+  encodePreview = false,
+  onEncodePreview,
 }: {
+  /** Preview Encode: whether the preview shows frames after the encoder. */
+  encodePreview?: boolean;
+  onEncodePreview?: (on: boolean) => void;
   group: Group;
   groupCount: number;
   fileCount: number;
@@ -564,6 +569,12 @@ export const RecipePanel = memo(function RecipePanel({
             summary={recipe.encode.enabled ? recipe.encode.summary : undefined}
             onClick={() => onSelect(selection.part === "encode" ? PREVIEW : { part: "encode" })}
           />
+          {recipe.encode.enabled && onEncodePreview && (
+            <div className="encode-preview" title="Show frames in the preview after the encoder, with its bitrate. Each frame is encoded with these settings, which takes a moment.">
+              <span>Preview Encode</span>
+              <Switch on={encodePreview} onChange={onEncodePreview} label="Preview Encode" />
+            </div>
+          )}
           {copyBlocked && (
             <div className="msg msg-warn">
               <CircleAlert size={14} />

@@ -1,6 +1,6 @@
 import type {
   ArgProblem, Bootstrap, EncodePart, EncodeSimple, JobDetails, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe,
-  RecipeEntry, RuntimeStatus, StartCheck, Theme, Values, FilterEntry, FilterTest, Layer, CommandPreview, PreviewFrame,
+  RecipeEntry, RuntimeStatus, StartCheck, Theme, Values, FilterEntry, FilterTest, Layer, CommandPreview, PreviewFrame, PreviewPicture,
 } from "./types";
 
 const TOKEN_KEY = "amberkit-token";
@@ -114,13 +114,13 @@ export const api = {
   importFilter: (path: string) => call<{ imported: string; filters: FilterEntry[] }>("POST", "/api/filters/import", { path }),
   trustScript: (code: string) => call<{ trusted: boolean }>("POST", "/api/filters/trust", { code }),
   /** One preview frame, or null when a newer request overtook it. */
-  previewFrame: async (source: string, frame: number, recipe: Recipe): Promise<PreviewFrame | null> => {
+  previewFrame: async (source: string, frame: number, recipe: Recipe, encode = false): Promise<PreviewFrame | null> => {
     let response: Response;
     try {
       response = await fetch("/api/preview/frame", {
         method: "POST",
         headers: { "x-amberkit-token": token, "content-type": "application/json" },
-        body: JSON.stringify({ source, frame, recipe }),
+        body: JSON.stringify({ source, frame, recipe, encode }),
       });
     } catch {
       throw new ApiError("Could not reach the Amberkit core.", 0);
@@ -136,7 +136,7 @@ export const api = {
       throw new ApiError(message, response.status);
     }
     const meta = JSON.parse(response.headers.get("x-amberkit-preview") ?? "{}") as Omit<PreviewFrame, "pictures"> & {
-      pictures: { name: "source" | "result"; width: number; height: number; offset: number; length: number }[];
+      pictures: { name: PreviewPicture["name"]; width: number; height: number; offset: number; length: number }[];
     };
     const bytes = new Uint8Array(await response.arrayBuffer());
     return { ...meta, pictures: meta.pictures.map((p) => ({ name: p.name, width: p.width, height: p.height, data: bytes.subarray(p.offset, p.offset + p.length) })) };
