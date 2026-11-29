@@ -1102,25 +1102,27 @@ class Session:
         if existing not in ("skip", "overwrite", "rename"):
             raise SessionError("Choose skip, overwrite or rename for outputs that already exist.")
         queued, skipped = 0, []
+
+        def skip(why: str, level: str = "info") -> None:
+            # Said in the window as it is, and in the log.
+            skipped.append({"file": src.path.name, "why": why})
+            self.queue.log(f"{src.path.name}: not started. {why}", level)
+
         for src, plan, recipe, given in self._plans(self._batches(source_ids, recipe, names, batches)):
             problem = self._busy(src, plan)
             if problem:
-                skipped.append(src.path.name)
-                self.queue.log(f"{src.path.name}: not queued. {problem}", "warn")
+                skip(problem, "warn")
                 continue
             if plan.errors:
-                skipped.append(src.path.name)
-                self.queue.log(f"{src.path.name}: not queued. {plan.errors[0].message}", "warn")
+                skip(plan.errors[0].message, "warn")
                 continue
             earlier = None if plan.route == pipeline.ROUTE_IN_PLACE else self._earlier(src, plan)
             if earlier and earlier[0] == outputs.DONE:
-                skipped.append(src.path.name)
-                self.queue.log(f"{src.path.name}: skipped, its output {earlier[2].name} is already up to date.")
+                skip(f"Nothing changed: its output {earlier[2].name} is already up to date.")
                 continue
             reuse = {"from": str(earlier[2]), "route": earlier[0]} if earlier and earlier[0] != outputs.FULL else None
             if reuse is None and plan.route != pipeline.ROUTE_IN_PLACE and plan.output.exists() and existing == "skip":
-                skipped.append(src.path.name)
-                self.queue.log(f"{src.path.name}: skipped, its output already exists.")
+                skip(f"Its output {plan.output.name} already exists, and existing outputs are skipped.")
                 continue
             depends = [] if reuse else [self.queue.add_engine(need) for need in plan.engines]
             # A kept output is replaced by its update; ``existing`` still holds if it must be made again.

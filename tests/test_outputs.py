@@ -114,6 +114,10 @@ def test_keeping_the_picture_for_real(tmp_path):
 
     check, _ = run({})
     assert [k["route"] for k in check["kept"]] == ["done"]  # skipped: nothing to do
+    started = c.post("/api/queue/start", json={"sources": ["s1"], "recipe": recipe, "names": {"s1": {}}},
+                     headers=hdr).json()
+    assert started["queued"] == 0 and started["skipped"][0]["file"] == "E01.mkv"
+    assert "Nothing changed" in started["skipped"][0]["why"]
 
     check, job = run({"name": "Renamed"})
     assert [k["route"] for k in check["kept"]] == ["rename"] and job["state"] == "done"

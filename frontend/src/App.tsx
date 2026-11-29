@@ -15,7 +15,7 @@ import { ProgressProvider } from "./lib/progress";
 import { findShortcut, isControl, isTextEntry, isTyping } from "./lib/shortcuts";
 import { isChanged, savedOf } from "./lib/recipes";
 import { namesOf, tracksChanged } from "./lib/names";
-import type { Bootstrap, FilterEntry, FilterUpdate, Layer, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus, StartCheck, Theme, TrackChoice, Values } from "./lib/types";
+import type { Bootstrap, FilterEntry, FilterUpdate, Layer, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus, Skipped, StartCheck, Theme, TrackChoice, Values } from "./lib/types";
 import { LibraryView } from "./views/LibraryView";
 import { WorkView } from "./views/WorkView";
 
@@ -856,6 +856,22 @@ export function App() {
   );
   const jobs = startable.length;
 
+  // Files Start left out, with the reason: one file says it outright; several are grouped by reason.
+  const tellSkipped = useCallback(
+    (skipped: Skipped[]) => {
+      if (!skipped.length) return;
+      if (skipped.length === 1) {
+        notify.push("info", `${skipped[0].file}: not started`, skipped[0].why);
+        return;
+      }
+      const byWhy = new Map<string, string[]>();
+      for (const s of skipped) byWhy.set(s.why, [...(byWhy.get(s.why) ?? []), s.file]);
+      const lines = [...byWhy].map(([why, files]) => `${files.length > 3 ? `${files.slice(0, 3).join(", ")} and ${files.length - 3} more` : files.join(", ")}: ${why}`);
+      notify.push("info", `${skipped.length} files not started`, lines.join("\n"));
+    },
+    [notify],
+  );
+
   const runStart = useCallback(
     (batches: StartBatch[], existing: ExistingAnswer) =>
       api
@@ -863,10 +879,10 @@ export function App() {
         .then((r) => {
           // The queue itself arrives over the event connection, which is always newest; a reply
           // can be older than an event that overtook it.
-          if (r.skipped.length) notify.push("info", `${r.skipped.length} file${r.skipped.length === 1 ? "" : "s"} left out`, "The log says why.");
+          tellSkipped(r.skipped);
         })
         .catch((e: ApiError) => notify.push("danger", "Could not start", e.message)),
-    [notify],
+    [notify, tellSkipped],
   );
 
   // Start: every group's ticked files, each group with its own recipe, checked together.
@@ -1051,7 +1067,7 @@ export function App() {
       else if (action === "rerun" && job)
         api
           .rerunJob(job.id)
-          .then((r) => (r.queued ? undefined : notify.push("info", "Not queued again", "The log says why.")))
+          .then((r) => tellSkipped(r.skipped))
           .catch(fail);
       else if (action === "show" && job?.output)
         api
@@ -1059,7 +1075,7 @@ export function App() {
           .then((r) => !r.opened && notify.push("info", "The output is in", r.path))
           .catch(fail);
     },
-    [notify],
+    [notify, tellSkipped],
   );
 
   // Keyboard shortcuts, read from shortcuts.toml.

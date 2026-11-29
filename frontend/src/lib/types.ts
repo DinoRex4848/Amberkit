@@ -464,3 +464,9 @@ export interface TitleEpisode {
   episode: number;
   title: string;
 }
+
+/** A file Start left out, and why, in words for the window. */
+export interface Skipped {
+  file: string;
+  why: string;
+}
