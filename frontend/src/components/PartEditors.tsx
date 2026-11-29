@@ -47,8 +47,11 @@ export function TracksEditor({
     .filter((l) => l.files.length > 0)
     // Numbered before hiding, so a layout keeps its number when others are hidden.
     .map((l, i) => ({ ...l, number: i + 1 }));
-  // A layout whose files are all unticked is hidden until one is ticked again.
-  const shown = layouts.filter((l) => l.files.some((f) => f.ticked));
+  // Unticked files are left out of the episode lists, and a layout whose files are all unticked is hidden,
+  // until one is ticked again. The name buttons work on the files shown.
+  const shown = layouts
+    .map((l) => ({ ...l, total: l.files.length, files: l.files.filter((f) => f.ticked) }))
+    .filter((l) => l.files.length > 0);
   const hidden = layouts.length - shown.length;
 
   const describe = (tracks: Track[]) => {
@@ -83,7 +86,10 @@ export function TracksEditor({
             <div className="layout-head">
               <Eyebrow>LAYOUT {layout.number}</Eyebrow>
               <span className="muted">
-                {layout.files.length} file{layout.files.length === 1 ? "" : "s"} · {describe(layout.tracks)}
+                {layout.files.length === layout.total
+                  ? `${layout.files.length} file${layout.files.length === 1 ? "" : "s"}`
+                  : `${layout.files.length} of ${layout.total} files ticked`}{" "}
+                · {describe(layout.tracks)}
               </span>
             </div>
             <div className="tracks-grid">
