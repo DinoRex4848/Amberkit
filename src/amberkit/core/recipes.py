@@ -77,8 +77,7 @@ def normalize(raw: dict[str, Any], *, name: str = "") -> dict[str, Any]:
     tracks = raw.get("tracks") or {}
     output = raw.get("output") or {}
 
-    simple = {**encode.default_simple(str((enc.get("simple") or {}).get("encoder") or "av1")),
-              **(enc.get("simple") or {})}
+    simple, _ = encode.simple_from(enc.get("simple"))
     try:
         title, summary = encode.summary(simple)
     except encode.EncodeError:
@@ -146,9 +145,9 @@ def load(recipe_id: str) -> dict[str, Any]:
     return recipe
 
 
-def save(recipe: dict[str, Any], name: str, *, overwrite: bool = False) -> library.Item:
-    """Save ``recipe`` as the user's recipe called ``name``."""
-    return store.write(name, compact({**recipe, "name": name.strip()}), overwrite=overwrite)
+def save(recipe: dict[str, Any], name: str, *, overwrite: bool = False, item_id: str = "") -> library.Item:
+    """Save ``recipe`` as the user's recipe called ``name``; with ``item_id``, over that recipe of theirs."""
+    return store.write(name, compact({**recipe, "name": name.strip()}), overwrite=overwrite, item_id=item_id)
 
 
 def delete(recipe_id: str) -> None:

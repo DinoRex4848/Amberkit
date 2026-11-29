@@ -318,13 +318,34 @@ export function App() {
     setSelection({ ids: first ? [first] : [], focus: first, anchor: first });
   }, []);
 
+  // The project file: saved a moment after each change, for opened folders (Settings > Storage > Project files).
+  const saveWarned = useRef(false);
+  const saveProject = useCallback((p: Project) => {
+    const state = projectState(p);
+    const text = JSON.stringify(state);
+    if (!p.path || text === savedState.current) return Promise.resolve();
+    return api
+      .saveProject(state.groups, state.files)
+      .then((r) => {
+        savedState.current = text;
+        if (r.message && !saveWarned.current) {
+          saveWarned.current = true; // once per session: it would repeat on every change
+          notify.push("warn", "The project is not being saved", r.message);
+        }
+      })
+      .catch(() => undefined);
+  }, [notify]);
+
   const openPath = useCallback(
-    (path: string) =>
-      api
+    async (path: string) => {
+      // The last change to the open project is saved first, even if it came inside the autosave's wait.
+      if (project?.path) await saveProject(project);
+      return api
         .openProject(path)
         .then((r) => showProject(r.project, r.log))
-        .catch((e: ApiError) => notify.push("danger", "Could not open that folder", e.message)),
-    [showProject, notify],
+        .catch((e: ApiError) => notify.push("danger", "Could not open that folder", e.message));
+    },
+    [showProject, notify, project, saveProject],
   );
 
   const openFolder = useCallback(async () => {
@@ -336,6 +357,12 @@ export function App() {
     try {
       const { paths } = await api.pickFiles("Add videos", "videos", String(values["general.working_folder"] ?? ""));
       if (!paths.length) return;
+      // The core only knows the window's choices once they are saved, which loose files never are: send them
+      // first, or the reply would bring back the starting recipe, ticks and names.
+      if (project) {
+        const state = projectState(project);
+        await api.saveProject(state.groups, state.files);
+      }
       const r = await api.addFiles(paths);
       savedState.current = JSON.stringify(projectState(r.project));
       setProjectState(r.project);
@@ -343,7 +370,7 @@ export function App() {
     } catch (e) {
       notify.push("danger", "Could not add those files", (e as ApiError).message);
     }
-  }, [values, notify]);
+  }, [values, notify, project]);
 
   const addModel = useCallback(async (): Promise<string | null> => {
     try {
@@ -388,27 +415,19 @@ export function App() {
       .catch((e: ApiError) => notify.push("danger", "Could not create a theme", e.message));
   }, [values, changeSetting, notify, openThemes]);
 
-  // The project file: saved a moment after each change, for opened folders (Settings > Storage > Project files).
-  const saveWarned = useRef(false);
-  const saveProject = useCallback((p: Project) => {
-    const state = projectState(p);
-    const text = JSON.stringify(state);
-    if (!p.path || text === savedState.current) return Promise.resolve();
-    return api
-      .saveProject(state.groups, state.files)
-      .then((r) => {
-        savedState.current = text;
-        if (r.message && !saveWarned.current) {
-          saveWarned.current = true; // once per session: it would repeat on every change
-          notify.push("warn", "The project is not being saved", r.message);
-        }
-      })
-      .catch(() => undefined);
-  }, [notify]);
   useEffect(() => {
     if (!project?.path) return;
     const t = window.setTimeout(() => void saveProject(project), 700);
-    return () => window.clearTimeout(t);
+    // Closing the window inside the wait would lose the last change: send it as the page goes.
+    const flush = () => {
+      const state = projectState(project);
+      if (JSON.stringify(state) !== savedState.current) void api.saveProject(state.groups, state.files, true).catch(() => undefined);
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("pagehide", flush);
+    };
   }, [project, saveProject]);
 
   // ---------------------------------------------------------------- undo and redo
@@ -417,7 +436,10 @@ export function App() {
     if (!project) return;
     const h = history.current;
     const now = undoState(project);
-    if (now === h.last) return;
+    if (now === h.last) {
+      h.applying = false; // an undo that changed nothing must not swallow the next edit
+      return;
+    }
     if (!h.last || h.applying) {
       h.last = now;
       h.applying = false;
@@ -445,7 +467,16 @@ export function App() {
       h.burst = undefined;
       h.applying = true;
       const { groups, membership } = JSON.parse(target) as { groups: Project["groups"]; membership: Record<string, string> };
-      setProject((p) => ({ ...p, groups, sources: p.sources.map((s) => ({ ...s, group: membership[s.id] ?? s.group })) }));
+      // A file never points at a group that no longer exists, or Start would leave it out.
+      const ids = new Set(groups.map((g) => g.id));
+      setProject((p) => ({
+        ...p,
+        groups,
+        sources: p.sources.map((s) => {
+          const group = membership[s.id] ?? s.group;
+          return { ...s, group: ids.has(group) ? group : groups[0].id };
+        }),
+      }));
     },
     [setProject, notify],
   );
@@ -491,7 +522,7 @@ export function App() {
         notify.push("ok", `Saved the recipe “${r.recipe.name}”`);
       };
       if (!saveAs && saved && !saved.builtin) {
-        api.saveRecipe(recipe, saved.name, true).then(done).catch((e: ApiError) => notify.push("danger", "Could not save the recipe", e.message));
+        api.saveRecipe(recipe, saved.name, saved.id).then(done).catch((e: ApiError) => notify.push("danger", "Could not save the recipe", e.message));
         return;
       }
       setNameAsk({
@@ -895,13 +926,23 @@ export function App() {
     }
     try {
       await saveProject(old);
-      const r = await api.openProject(old.path);
+      let r = await api.openProject(old.path);
+      // Files added from other folders are not in the folder's listing: add them again (ones that are gone
+      // from the disk are skipped by the core).
+      const listed = new Set(r.project.sources.map((s) => s.path ?? s.name));
+      const extra = old.sources.map((s) => s.path ?? "").filter((p) => p && !listed.has(p));
+      if (extra.length) r = await api.addFiles(extra);
       const before = new Map(old.sources.map((s) => [s.path ?? s.name, s]));
+      // The window's groups stay as they are (the project file may be off, or not writable), and each file
+      // that is still there stays in its group.
+      const groups = old.groups;
+      const groupIds = new Set(groups.map((g) => g.id));
       const sources = r.project.sources.map((s) => {
         const was = before.get(s.path ?? s.name);
-        return was ? { ...s, ticked: s.ticked && was.ticked, outName: was.outName, outTitle: was.outTitle } : s;
+        return was
+          ? { ...s, ticked: s.ticked && was.ticked, outName: was.outName, outTitle: was.outTitle, group: groupIds.has(was.group) ? was.group : groups[0].id }
+          : { ...s, group: groupIds.has(s.group) ? s.group : groups[0].id };
       });
-      const groups = r.project.groups.map((g, i) => ({ ...g, recipe: old.groups[i]?.recipe ?? g.recipe }));
       // Unticked tracks carry over to the layout the same files are in now.
       const layouts = r.project.layouts.map((l) => {
         const file = sources.find((s) => s.layout === l.id);
@@ -910,6 +951,8 @@ export function App() {
         if (!oldLayout) return l;
         return { ...l, tracks: l.tracks.map((t) => ({ ...t, keep: oldLayout.tracks.find((x) => x.id === t.id)?.keep ?? t.keep })) };
       });
+      // Files have new ids now, so earlier undo steps would point at nothing.
+      history.current = { past: [], future: [], last: "", applying: false };
       setProjectState({ ...r.project, sources, groups, layouts });
       setLog(r.log);
       // Keep the selection on the same files, under their new ids.

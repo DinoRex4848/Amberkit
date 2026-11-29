@@ -59,6 +59,17 @@ def default_simple(encoder_id: str = "av1") -> dict[str, Any]:
     }
 
 
+def simple_from(raw: Any) -> tuple[dict[str, Any], str]:
+    """Complete Simple-mode settings from a file, and a problem if they had to be replaced. An encoder this
+    Amberkit does not have (a newer version's, or a typo) falls back to the default one instead of failing."""
+    raw = raw if isinstance(raw, dict) else {}
+    try:
+        return {**default_simple(str(raw.get("encoder") or "av1")), **raw}, ""
+    except EncodeError:
+        return default_simple(), (f"The encoder {raw.get('encoder')!r} is not one this Amberkit has, so the "
+                                  f"default encoder is used instead.")
+
+
 def simple_args(settings: dict[str, Any]) -> list[str]:
     """FFmpeg video arguments for Simple-mode settings. Raises EncodeError if invalid."""
     enc = encoder(str(settings.get("encoder", "")))

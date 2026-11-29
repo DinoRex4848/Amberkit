@@ -35,8 +35,14 @@ class Item:
         return {"id": self.id, "name": self.name, "description": self.description, "builtin": self.builtin}
 
 
+#: Names Windows keeps for devices: a file called ``nul.toml`` cannot be made there.
+WINDOWS_DEVICES = {"con", "prn", "aux", "nul", *(f"com{n}" for n in range(1, 10)), *(f"lpt{n}" for n in range(1, 10))}
+
+
 def slug(text: str, fallback: str = "item") -> str:
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60] or fallback
+    """A file name for an item: letters (in any script) and digits, joined by dashes."""
+    out = re.sub(r"[\W_]+", "-", text.lower()).strip("-")[:60].strip("-") or fallback
+    return f"{out}-{fallback}" if out in WINDOWS_DEVICES else out
 
 
 def _clean(value: Any) -> Any:
@@ -95,13 +101,38 @@ class Store:
                 return item
         raise LibraryError(f"There is no {self.kind} called {item_id!r}.")
 
+    def _stored_name(self, path: Path) -> str:
+        try:
+            return str(self.read_file(path).get("name") or path.stem)
+        except LibraryError:
+            return path.stem
+
+    def _id_for(self, name: str) -> str:
+        """The file id for ``name``: its slug, or the slug with a number when another item already has that
+        file (two names can give the same slug: "Shrink!" and "Shrink?", or names in another script)."""
+        base = slug(name, self.kind.split()[-1])
+        candidate, n = base, 2
+        while True:
+            if not (self._builtin() / f"{candidate}{SUFFIX}").exists():
+                user = self._user() / f"{candidate}{SUFFIX}"
+                if not user.exists() or self._stored_name(user).strip().lower() == name.lower():
+                    return candidate
+            candidate = f"{base}-{n}"
+            n += 1
+
     def write(self, name: str, data: dict[str, Any], *, overwrite: bool = False, item_id: str = "") -> Item:
+        """Save the user's item. With ``item_id`` it is written to that file (saving over the user's own item,
+        even after a rename); otherwise to the file for ``name``."""
         name = name.strip()
         if not name:
             raise LibraryError(f"Give the {self.kind} a name.")
-        item_id = item_id or slug(name, self.kind.split()[-1])
-        if (self._builtin() / f"{item_id}{SUFFIX}").exists():
+        builtins = self._builtin()
+        if builtins.is_dir() and any(self._stored_name(p).strip().lower() == name.lower()
+                                     for p in builtins.glob(f"*{SUFFIX}")):
             raise LibraryError(f"{name} is the name of a built-in {self.kind}. Choose another name.")
+        item_id = item_id or self._id_for(name)
+        if (builtins / f"{item_id}{SUFFIX}").exists():
+            raise LibraryError(f"{name} would replace a built-in {self.kind}. Choose another name.")
         target = self._user() / f"{item_id}{SUFFIX}"
         if target.exists() and not overwrite:
             raise LibraryError(f"You already have a {self.kind} called {name}. Choose another name, or replace it.")
@@ -130,9 +161,9 @@ class Store:
 
     def free_name(self, name: str) -> str:
         """``name``, or ``name (2)``, ``name (3)`` … if the user already has one called that."""
+        taken = {i.name.strip().lower() for i in self.items()[0]}
         candidate, n = name, 2
-        while any((folder / f"{slug(candidate, self.kind.split()[-1])}{SUFFIX}").exists()
-                  for folder in (self._user(), self._builtin())):
+        while candidate.strip().lower() in taken:
             candidate = f"{name} ({n})"
             n += 1
         return candidate

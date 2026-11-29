@@ -72,3 +72,10 @@ Found by the review and left for later, with the reason.
 - **Windows: a worker whose app is killed** stops itself (it watches its stdin, see `worker._end_with_parent`). A Windows job object would be the belt-and-braces version, if this ever proves unreliable.
 - **Tests that need a GPU.** `queue.py`, `worker.py`, `vs_layers.py` and `trt_runtime.py` are covered by the end-to-end test and by hand, not by unit tests; an engine build and a model run in CI need a GPU runner.
 
+
+## From the milestone 2 review
+
+Found by the review and left for later, with the reason.
+
+- **Track ticks are per layout, not per group.** A layout's ticks are shared by every file with those tracks, so unticking a track while editing group A also drops it from the same-layout files in group B, whose editor is not open. Fixing it means keeping layouts per group in the project, in the window and in the project file; until then, files that need different tracks belong in different layouts or the same group. Worth doing with track reordering (milestone 4), which changes the same code.
+- **A closing window sends its last change with `keepalive`,** which browsers cap at 64 KB per request. A project of a few hundred files with long names can be larger; then a change made in the last 700 ms before closing is lost. The shell could ask the page to save before it closes instead.

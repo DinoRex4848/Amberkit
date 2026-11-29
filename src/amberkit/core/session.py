@@ -5,6 +5,7 @@ goes through a ``Session``, so a command line can do it too.
 """
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 from typing import Any, Callable
@@ -54,6 +55,10 @@ def _locate(script: str, line: int) -> tuple[str, int]:
     return title, 0
 
 
+def _code_hash(code: str) -> str:
+    return hashlib.sha256(code.encode("utf-8")).hexdigest()
+
+
 def _with_source(recipe: dict) -> dict:
     """A complete recipe, keeping the note of which saved recipe it was loaded from."""
     source = recipe.get("source")
@@ -78,6 +83,12 @@ class Session:
         self._gpu: tuple[str, str] | None = None
         self._hashes: dict[tuple[str, float], str] = {}
         self._last_id = 0
+        #: Why the open folder's project file must not be written (it could not be read), or "".
+        self._save_blocked = ""
+        self._warned: set[str] = set()
+        #: Scripts read from a project or recipe file that the user has not trusted yet (sha-256 hashes).
+        self._untrusted: set[str] = set()
+        self._trusted: set[str] | None = None
         self._measured: dict[str, dict] = {}
         self._vs_info: dict | None = None
         self.project = project.Project(name="", folder=None, groups=[project.first_group(self.new_recipe())])
@@ -306,14 +317,22 @@ class Session:
 
     def load_recipe(self, recipe_id: str) -> dict[str, Any]:
         recipe = recipes.load(recipe_id)
+        self._flag_scripts(recipe)
+        recipe = self._mark_scripts(recipe)
         first = self._first_model()
         for layer in recipe["video"]["layers"]:
             if layer["type"] == "model" and not layer.get("model"):
                 layer["model"] = first
         return recipe
 
-    def save_recipe(self, recipe: dict[str, Any], name: str, overwrite: bool = False) -> dict[str, Any]:
-        item = recipes.save(recipe, name, overwrite=overwrite)
+    def save_recipe(self, recipe: dict[str, Any], name: str, overwrite: bool = False,
+                    recipe_id: str = "") -> dict[str, Any]:
+        """Save a recipe under ``name``; with ``recipe_id``, over that one of the user's (it keeps its file
+        even when it was renamed)."""
+        self._keep_scripts([recipe])
+        if recipe_id and recipes.store.find(recipe_id).builtin:
+            raise SessionError("Built-in recipes stay as they are. Save your own copy with Save as.")
+        item = recipes.save(recipe, name, overwrite=overwrite or bool(recipe_id), item_id=recipe_id)
         saved = recipes.load(item.id)
         return {"recipe": saved, "recipes": self.recipe_list()}
 
@@ -326,7 +345,88 @@ class Session:
         return {"imported": item.name, "recipes": self.recipe_list()}
 
     def profile_list(self) -> list[dict[str, Any]]:
-        return profiles.list_profiles()
+        found, problems = profiles.list_profiles()
+        self._warn_once(problems)
+        return found
+
+    def _warn_once(self, problems: list[str]) -> None:
+        """Say once in the log that a data file cannot be used, instead of on every refresh."""
+        for problem in problems:
+            if problem not in self._warned:
+                self._warned.add(problem)
+                self.queue.log(problem, "warn")
+
+    # ------------------------------------------------------------ scripts that came in a file
+
+    # A VS filter layer is Python. Scripts in the user's filters, and ones typed or saved in this window, are
+    # theirs. A script that arrives inside a project file or a recipe file (a season folder from someone
+    # else, a shared recipe) is not run, measured or tested until the user has read it and trusted it.
+
+    @staticmethod
+    def _filter_layers(recipe: dict[str, Any]) -> list[dict[str, Any]]:
+        return [l for l in (recipe.get("video") or {}).get("layers", [])
+                if isinstance(l, dict) and l.get("type") == "filter" and l.get("code")]
+
+    def _trusted_scripts(self) -> set[str]:
+        if self._trusted is None:
+            self._trusted = {str(h) for h in self._state().get("trusted_scripts", []) if isinstance(h, str)}
+            self._trusted |= self._filter_hashes()
+        return self._trusted
+
+    def _flag_scripts(self, recipe: dict[str, Any]) -> None:
+        """Remember the scripts in a recipe read from a file that the user has not trusted yet."""
+        trusted = self._trusted_scripts()
+        for layer in self._filter_layers(recipe):
+            h = _code_hash(str(layer["code"]))
+            if h not in trusted:
+                self._untrusted.add(h)
+
+    def _keep_scripts(self, recipes_: list[dict[str, Any]]) -> None:
+        """Scripts the window sends that did not come from a file are the user's own: trust them for good, so
+        the project file or recipe they are saved in opens without asking."""
+        fresh = {_code_hash(str(l["code"])) for r in recipes_ for l in self._filter_layers(r)}
+        fresh -= self._untrusted
+        if fresh - self._trusted_scripts():
+            self._trusted_scripts().update(fresh)
+            self._save_state(trusted_scripts=sorted(h for h in self._trusted_scripts()
+                                                    if h not in self._filter_hashes()))
+
+    @staticmethod
+    def _filter_hashes() -> set[str]:
+        """The scripts of the built-in and the user's own filters, and the new Custom script placeholder."""
+        codes = [str((i.data.get("script") or {}).get("code") or "").strip("\n") for i in filters.store.items()[0]]
+        return {_code_hash(c) for c in codes if c} | {_code_hash(filters.custom_layer()["code"])}
+
+    def _untrusted_layers(self, recipe: dict[str, Any]) -> list[str]:
+        return [str(l.get("title") or "Custom script") for l in self._filter_layers(recipe)
+                if l.get("enabled", True) and _code_hash(str(l["code"])) in self._untrusted]
+
+    def _refuse_untrusted(self, recipe: dict[str, Any]) -> None:
+        titles = self._untrusted_layers(recipe)
+        if titles:
+            raise SessionError(
+                f"{', '.join(titles)} {'runs a script' if len(titles) == 1 else 'run scripts'} that came in a "
+                f"project or recipe file and {'has' if len(titles) == 1 else 'have'} not been run on this computer. "
+                "A script can do anything your account can: open the layer, read it, and press Trust this script.")
+
+    def _mark_scripts(self, recipe: dict[str, Any]) -> dict[str, Any]:
+        """A copy of the recipe whose untrusted layers say so, for the window to show."""
+        out = copy.deepcopy(recipe)
+        for layer in self._filter_layers(out):
+            if _code_hash(str(layer["code"])) in self._untrusted:
+                layer["untrusted"] = True
+            else:
+                layer.pop("untrusted", None)
+        return out
+
+    def trust_script(self, code: str) -> dict[str, Any]:
+        """The user read a script that came in a file and chose to run it."""
+        h = _code_hash(code)
+        self._untrusted.discard(h)
+        self._trusted_scripts().add(h)
+        self._save_state(trusted_scripts=sorted(h for h in self._trusted_scripts()
+                                                if h not in self._filter_hashes()))
+        return {"trusted": True}
 
     def save_profile(self, part: dict[str, Any], name: str, description: str = "",
                      overwrite: bool = False) -> dict[str, Any]:
@@ -343,6 +443,7 @@ class Session:
 
     def project_dict(self) -> dict[str, Any]:
         out = self.project.to_dict(self.recipe_list())
+        out["groups"] = [{**g, "recipe": self._mark_scripts(g["recipe"])} for g in out["groups"]]
         out["filterUpdates"] = self.filter_updates()
         return out
 
@@ -366,6 +467,7 @@ class Session:
     def save_filter(self, layer: dict[str, Any], name: str, category: str = "", description: str = "",
                     overwrite: str = "") -> dict[str, Any]:
         """Save a layer's script as a VS filter, or update the user's own (``overwrite`` = its id)."""
+        self._refuse_untrusted({"video": {"layers": [{**layer, "enabled": True}]}})
         item = filters.save(layer, name, category=category, description=description, overwrite_id=overwrite)
         return {"layer": filters.layer_from(item), "waiting": self.queue.uses_filter(item.id) if overwrite else 0,
                 **self.filter_list()}
@@ -395,6 +497,7 @@ class Session:
         target = next((l for l in layers if l.get("id") == layer_id), None)
         if target is None or target.get("type") != "filter":
             raise SessionError("That layer is not a VS filter.")
+        self._refuse_untrusted(recipe)
         mistake = filters.check_code(str(target.get("code") or ""))
         if mistake:
             raise ScriptError(mistake.split(": ", 1)[-1], 0, "")
@@ -454,20 +557,35 @@ class Session:
         if last and Path(last).is_dir():
             try:
                 self.open_folder(Path(last))
-            except (OSError, tools.ToolError):
-                pass
+            except Exception as exc:  # noqa: BLE001 - whatever went wrong, the window must still start
+                self.queue.log(f"The last folder, {Path(last).name}, could not be opened again: {exc}", "warn")
 
     def open_folder(self, folder: Path) -> dict[str, Any]:
         # Number files after every file seen so far: queued jobs keep pointing at the right source.
         start = max([self._last_id, *(int(s.id[1:]) for s in self.project.sources)]) + 1
-        self.project = project.open_folder(folder, self.tool("ffprobe"), self.new_recipe(), start)
+        # Build the new project on the side: if anything below fails, the open one stays open.
+        opened = project.open_folder(folder, self.tool("ffprobe"), self.new_recipe(), start)
+        saved = project.project_file(folder, str(self.settings().get("storage.project_files") or "beside"))
+        state = project.read_state(saved) if saved else None
+        blocked = ""
+        if state:
+            try:
+                project.apply_state(opened, state, recipes.normalize)
+            except Exception as exc:  # noqa: BLE001 - a damaged or newer project file
+                # Open with the defaults, but leave the file alone: saving over it would lose the user's work.
+                opened = project.open_folder(folder, self.tool("ffprobe"), self.new_recipe(), start)
+                state = None
+                blocked = (f"{saved.name} in {folder.name} could not be read ({exc}), so the folder opened with "
+                           f"the default recipe and the file is left as it is. Changes are not saved until you "
+                           f"move it away.")
+                self.queue.log(blocked, "warn")
+        self.project = opened
+        self._save_blocked = blocked
+        for g in self.project.groups:
+            self._flag_scripts(g["recipe"])
         self._last_id = max((int(s.id[1:]) for s in self.project.sources), default=start - 1)
         self._save_state(last_folder=str(folder))
         n = len(self.project.sources)
-        saved = self._project_file()
-        state = project.read_state(saved) if saved else None
-        if state:
-            project.apply_state(self.project, state, recipes.normalize)
         self.queue.log(f"Opened {folder.name}: {n} video{'s' if n != 1 else ''}"
                        f"{', with its saved recipe and choices' if state else ''}.")
         for s in self.project.sources:
@@ -484,6 +602,7 @@ class Session:
         """Take the window's choices (groups with their recipes; per file: group, tick, names, unticked tracks)
         and keep them in the project file. Returns where it went, or why it could not be saved."""
         if groups:
+            self._keep_scripts([g.get("recipe") or {} for g in groups if isinstance(g, dict)])
             self.project.groups = [{"id": str(g.get("id") or "A"), "kind": str(g.get("kind") or "video"),
                                     "recipe": _with_source(g.get("recipe") or {})}
                                    for g in groups if isinstance(g, dict)]
@@ -500,6 +619,8 @@ class Session:
         target = self._project_file()
         if target is None:
             return {"saved": "", "message": "" if self.project.folder is None else "Project files are off."}
+        if self._save_blocked:
+            return {"saved": "", "message": self._save_blocked}
         try:
             project.write_state(target, project.state_of(self.project, recipes.compact))
         except OSError as exc:
@@ -516,7 +637,7 @@ class Session:
         for s in removed:
             s.removed = True
         target = self._project_file()
-        if removed and target is not None:
+        if removed and target is not None and not self._save_blocked:
             try:
                 project.write_state(target, project.state_of(self.project, recipes.compact))
             except OSError:
@@ -553,6 +674,8 @@ class Session:
         ctx = self.context()
         out = []
         for batch in batches:
+            if batch.get("sources"):
+                self._refuse_untrusted(batch["recipe"])
             names = batch.get("names") if isinstance(batch.get("names"), dict) else {}
             for sid in batch.get("sources", []):
                 try:
@@ -568,10 +691,18 @@ class Session:
                                          measure=self.measure, plugins=self.plugins(),
                                          index_dir=str(paths.index_dir()))
                 out.append((src, plan, batch["recipe"], given))
-        # Two files must never write the same output, in one group or across groups.
+        # Two files must never write the same output, in one group or across groups, and no output may land on
+        # a source: one in the project (ep1 named "ep2" beside ep2.mkv) or one a queued job still reads.
         seen: dict[Path, str] = {}
+        sources = {s.path.resolve(): s.path.name for s in self.project.sources}
+        sources.update({p: p.name for p in self.queue.active_files()[0]})
         for src, plan, _, _ in out:
-            other = seen.setdefault(plan.output, src.path.name)
+            target = plan.output.resolve()
+            if target in sources and target != src.path.resolve():
+                plan.problems.append(pipeline.Problem(
+                    "error", f"Its output, {plan.output.name}, would replace the source {sources[target]}. Give "
+                             "it another name, or choose another output folder."))
+            other = seen.setdefault(target, src.path.name)
             if other != src.path.name:
                 plan.problems.append(pipeline.Problem(
                     "error", f"Its output name, {plan.output.name}, is the same as {other}'s. Give one another name."))

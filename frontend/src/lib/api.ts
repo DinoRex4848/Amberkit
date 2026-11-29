@@ -41,12 +41,13 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   const headers: Record<string, string> = { "x-amberkit-token": token };
   if (body !== undefined) headers["content-type"] = "application/json";
   let response: Response;
   try {
-    response = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    // ``keepalive`` lets a request finish while the window closes.
+    response = await fetch(path, { method, headers, keepalive, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
     throw new ApiError("Could not reach the Amberkit core.", 0);
   }
@@ -97,12 +98,13 @@ export const api = {
   start: (batches: StartBatch[], existing: string) =>
     call<{ queued: number; skipped: string[]; queue: QueueItem[] }>("POST", "/api/queue/start", { batches, existing }),
   removeSources: (sources: string[]) => call<{ removed: string[] }>("POST", "/api/project/remove", { sources }),
-  saveProject: (groups: { id: string; kind: string; recipe: Recipe }[], files: Record<string, unknown>) =>
-    call<{ saved: string; message: string }>("POST", "/api/project/save", { groups, files }),
+  saveProject: (groups: { id: string; kind: string; recipe: Recipe }[], files: Record<string, unknown>, closing = false) =>
+    call<{ saved: string; message: string }>("POST", "/api/project/save", { groups, files }, closing),
   recipes: () => call<{ recipes: RecipeEntry[] }>("GET", "/api/recipes"),
   loadRecipe: (id: string) => call<{ recipe: Recipe }>("POST", "/api/recipes/load", { id }),
-  saveRecipe: (recipe: Recipe, name: string, overwrite = false) =>
-    call<{ recipe: Recipe; recipes: RecipeEntry[] }>("POST", "/api/recipes/save", { recipe, name, overwrite }),
+  /** ``id``: save over that recipe of the user's (it keeps its file even after a rename). */
+  saveRecipe: (recipe: Recipe, name: string, id = "") =>
+    call<{ recipe: Recipe; recipes: RecipeEntry[] }>("POST", "/api/recipes/save", { recipe, name, id }),
   deleteRecipe: (id: string) => call<{ recipes: RecipeEntry[] }>("POST", "/api/recipes/delete", { id }),
   importRecipe: (path: string) => call<{ imported: string; recipes: RecipeEntry[] }>("POST", "/api/recipes/import", { path }),
   filters: () => call<{ filters: FilterEntry[]; problems: string[] }>("GET", "/api/filters"),
@@ -110,6 +112,7 @@ export const api = {
     call<{ layer: Layer; waiting: number; filters: FilterEntry[] }>("POST", "/api/filters/save", { layer, name, category, description, overwrite }),
   deleteFilter: (id: string) => call<{ filters: FilterEntry[] }>("POST", "/api/filters/delete", { id }),
   importFilter: (path: string) => call<{ imported: string; filters: FilterEntry[] }>("POST", "/api/filters/import", { path }),
+  trustScript: (code: string) => call<{ trusted: boolean }>("POST", "/api/filters/trust", { code }),
   testFilter: (source: string, recipe: Recipe, layer: string) => call<FilterTest>("POST", "/api/filters/test", { source, recipe, layer }),
   updateQueuedFilter: (filter: string) => call<{ updated: number }>("POST", "/api/queue/update-filter", { filter }),
   profiles: () => call<{ profiles: Profile[] }>("GET", "/api/profiles"),

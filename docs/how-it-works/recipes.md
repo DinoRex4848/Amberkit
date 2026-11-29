@@ -11,7 +11,11 @@ A **recipe** says what happens to a file: its video layers, how it is encoded, w
 
 Amberkit's data folder is `~/.local/share/Amberkit` on Linux and `%APPDATA%\Amberkit` on Windows. The Library's right-click menu and the recipe save button's menu open these folders.
 
-Built-in files are never changed. Saving a changed built-in recipe asks for a name and saves your own copy. Your own recipe saves over itself with **Ctrl+S**.
+Built-in files are never changed. Saving a changed built-in recipe asks for a name and saves your own copy. Your own recipe saves over itself with **Ctrl+S**, also after you renamed it in the Library.
+
+A name can use any letters (日本語のレシピ is fine). Its file name is made from it; two names that would give the same file name (`Shrink!` and `Shrink?`) get files of their own, so one never replaces the other.
+
+A recipe or profile file Amberkit cannot use (made by a newer Amberkit, or edited by hand) is listed in the log and left out; the others still load. An encoder this Amberkit does not know falls back to the default one. Importing such a profile is refused, and nothing is copied.
 
 ## The recipe in use
 
@@ -58,6 +62,10 @@ container = "MKV"
 folder = ""                    # "" writes beside the source, in a folder called Amberkit
 ```
 
+`folder` is a full path. In a project file, a folder inside the project's folder is kept relative to it (`folder = "Done"`), so the project still works when the folder is moved or opened on another computer. A full path from another kind of system (`D:\Out` read on Linux) is not guessed at: the job says so and asks for another output folder.
+
+An output never replaces a source: not its own, not another file in the project (naming `ep1` "ep2" beside `ep2.mkv`), and not one a queued job still reads. A job checks again when it starts: if the output folder or naming pattern changed while it waited in the queue, so that it would write somewhere it was not checked for, it stops and asks to be started again.
+
 A built-in file may also have `order`, its place in the list. A profile file holds `name`, `description` and an `[encode]` table like the one above.
 
 ## Project files
@@ -67,7 +75,9 @@ Opening a folder makes it a project. Its choices are saved a moment after each c
 - its groups and each group's recipe (with a note of which saved recipe it came from);
 - for each file, by its file name: its group, whether it is ticked, the output name and title typed in Tracks & names, and its unticked tracks.
 
-Opening the folder again, or refreshing it (F5), brings all of this back. Files added since get the defaults; files that are gone are ignored. Opening a folder writes nothing until you change something.
+Opening the folder again brings all of this back. Refreshing it (F5) keeps the groups and choices in the window as they are, even when project files are off, and keeps files added from other folders. Files added since get the defaults; files that are gone are ignored. Opening a folder writes nothing until you change something, and the last change is saved when you open another folder or close Amberkit.
+
+If the project file cannot be read (damaged, or written by a newer Amberkit), the folder opens with the recipe for new projects and the log says why. The file is left as it is: nothing is saved over it until you move it away.
 
 Settings > Storage > **Project files** chooses where the file goes:
 
@@ -77,4 +87,4 @@ Settings > Storage > **Project files** chooses where the file goes:
 
 If the file cannot be written (a read-only folder), Amberkit says so once and keeps working.
 
-The recipe a folder starts with the first time is Settings > Defaults > **Recipe for new projects**, which lists your own recipes too. Loose files (added rather than opened as a folder) are not saved.
+The recipe a folder starts with the first time is Settings > Defaults > **Recipe for new projects**, which lists your own recipes too. Loose files (added rather than opened as a folder) are not saved to a file, but adding more keeps the recipe and choices already made.

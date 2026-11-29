@@ -77,12 +77,12 @@ def test_broken_recipe_file_is_reported_not_fatal():
 
 
 def test_encoder_profiles():
-    listed = profiles.list_profiles()
+    listed, _ = profiles.list_profiles()
     assert [p["id"] for p in listed] == ["av1-10bit", "hevc-10bit", "h264-8bit", "ffv1"]
     hevc = listed[1]["encode"]
     assert hevc["title"] == "HEVC · 10-bit" and hevc["simple"]["preset"] == "slow" and hevc["enabled"]
     profiles.save({**hevc, "simple": {**hevc["simple"], "quality": 16}}, "Archive HEVC", "Near lossless")
-    mine = profiles.list_profiles()[-1]
+    mine = profiles.list_profiles()[0][-1]
     assert (mine["name"], mine["builtin"], mine["encode"]["summary"]) == ("Archive HEVC", False, "Quality 16")
 
 

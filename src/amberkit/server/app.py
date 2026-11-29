@@ -240,7 +240,7 @@ def create_app(
     @app.post("/api/project/save")
     def save_project(groups: list[dict[str, Any]] = Body(..., embed=True),
                      files: dict[str, Any] = Body(..., embed=True)) -> dict:
-        return session.save_project(groups, files)
+        return plain(session.save_project, groups, files)
 
     # ---------------------------------------------------------------- recipes and encoder profiles
 
@@ -254,8 +254,8 @@ def create_app(
 
     @app.post("/api/recipes/save")
     def save_recipe(recipe: dict[str, Any] = Body(..., embed=True), name: str = Body(..., embed=True),
-                    overwrite: bool = Body(False, embed=True)) -> dict:
-        return plain(session.save_recipe, recipe, name, overwrite)
+                    overwrite: bool = Body(False, embed=True), id: str = Body("", embed=True)) -> dict:
+        return plain(session.save_recipe, recipe, name, overwrite, id)
 
     @app.post("/api/recipes/delete")
     def delete_recipe(id: str = Body(..., embed=True)) -> dict:
@@ -291,6 +291,13 @@ def create_app(
         except ScriptError as exc:
             # A mistake in the script is an answer, not a failure of the request.
             return {"ok": False, "message": str(exc), "layer": exc.layer, "line": exc.layer_line}
+        except (SessionError, tools.ToolError, OSError, ValueError) as exc:
+            # So is anything else that stopped the test (no file, FFmpeg could not cut it, a timeout).
+            return {"ok": False, "message": str(exc), "layer": "", "line": 0}
+
+    @app.post("/api/filters/trust")
+    def trust_script(code: str = Body(..., embed=True)) -> dict:
+        return session.trust_script(code)
 
     @app.post("/api/queue/update-filter")
     def update_queued_filter(filter: str = Body(..., embed=True)) -> dict:

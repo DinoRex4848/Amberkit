@@ -491,6 +491,18 @@ export const RecipePanel = memo(function RecipePanel({
                     }
                   />
                 ))}
+                {layer.untrusted && (
+                  <div className="msg msg-warn">
+                    <CircleAlert size={14} />
+                    <span>This script came in a file and has not run on this computer. Open it with Edit script and read it before trusting it.</span>
+                  </div>
+                )}
+                {layer.missing && (
+                  <div className="msg msg-danger">
+                    <CircleAlert size={14} />
+                    <span>The VS filter {layer.filter} is not installed, so this layer has no script. Import the filter, or remove the layer.</span>
+                  </div>
+                )}
                 {layer.type === "filter" && (
                   <div className="row-gap">
                     <button className="btn small" onClick={() => onEditScript(layer.id)}>

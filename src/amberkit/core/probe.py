@@ -78,6 +78,9 @@ class MediaInfo:
     mastering: dict[str, float] | None = None
     #: HDR10 content light level: (MaxCLL, MaxFALL) in cd/m², or None.
     light_level: tuple[int, int] | None = None
+    #: Streams no job carries over: more video streams (another angle) and data streams (timecode, GPS).
+    extra_video: int = 0
+    data_streams: int = 0
 
     @property
     def fps_text(self) -> str:
@@ -295,6 +298,9 @@ def parse(path: Path, data: dict) -> MediaInfo:
         covers=sum(1 for st in streams if st.get("codec_type") == "video"
                    and st.get("disposition", {}).get("attached_pic")),
         field_order=str(video.get("field_order") or ""),
+        extra_video=sum(1 for st in streams if st.get("codec_type") == "video"
+                        and not st.get("disposition", {}).get("attached_pic")) - 1,
+        data_streams=sum(1 for st in streams if st.get("codec_type") == "data"),
         mastering=_hdr_metadata(video.get("side_data_list", []))[0],
         light_level=_hdr_metadata(video.get("side_data_list", []))[1],
     )

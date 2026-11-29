@@ -242,7 +242,7 @@ class Queue:
                   target: Path | None = None, drop: list[str] | None = None) -> str:
         with self._lock:
             # A file given its own output name is listed by that name, so it is easy to tell apart.
-            shown = f"{pipeline.clean_name(out_name).removesuffix('.mkv')}.mkv" if out_name else path.name
+            shown = target.name if out_name and target is not None else path.name
             job = Job(id=f"j{next(self._ids)}", kind="video", name=shown, source=source_id, path=path, info=info,
                       recipe=json.loads(json.dumps(recipe)), depends=depends, existing=existing, route=route,
                       out_name=out_name, out_title=out_title, target=target, drop=list(drop or []))
@@ -414,6 +414,11 @@ class Queue:
         job.plan, job.route = plan, plan.route
         if plan.errors:
             raise RuntimeError(plan.errors[0].message)
+        # Where it writes was checked when it was queued (existing files, other sources, other jobs). If the
+        # output folder or naming pattern changed while it waited, that check no longer holds.
+        if job.target is not None and plan.output.resolve() != job.target.resolve():
+            raise RuntimeError(f"Its output would now be {plan.output}, not {job.target.name} as when it was "
+                               "queued: the output settings changed. Start it again to check the new place.")
         if plan.engines:
             raise RuntimeError("The engine for this job is missing. Start the job again to build it.")
         plan.output.parent.mkdir(parents=True, exist_ok=True)
@@ -433,7 +438,7 @@ class Queue:
 
         job.detail = "Checking the output"
         self.changed()
-        problem = self._verify(plan.partial, info, ctx.ffprobe, plan.size, plan.keeps)
+        problem = self._verify(plan.partial, info, ctx.ffprobe, plan.size, plan.keeps, plan.duration)
         if job.id in self._cancelled:  # cancelled while checking
             self._was_cancelled(job)
             return
@@ -455,8 +460,9 @@ class Queue:
         self.log(f"{job.name}: finished. Output checked and saved as {final.name}.", "ok")
 
     def _verify(self, path: Path, source: MediaInfo, ffprobe: Path, size: tuple[int, int] | None = None,
-                keeps: dict[str, int] | None = None) -> str:
-        """Why the output is not good enough to keep, or "" when it is."""
+                keeps: dict[str, int] | None = None, duration: float | None = None) -> str:
+        """Why the output is not good enough to keep, or "" when it is. ``duration`` is the planned length
+        when a filter changes it (the user was warned); otherwise the source's length is expected."""
         if not path.is_file() or path.stat().st_size == 0:
             return "no file was written"
         try:
@@ -464,7 +470,10 @@ class Queue:
         except ProbeError as exc:
             return str(exc)
         # Both lengths are the video stream's own, so audio running longer cannot hide a short picture.
-        if source.duration and abs(out.duration - source.duration) > max(1.0, source.duration * 0.01):
+        if duration is not None:
+            if abs(out.duration - duration) > max(1.0, duration * 0.01):
+                return f"its video is {out.duration_text} long, not the planned {duration:.1f} seconds"
+        elif source.duration and abs(out.duration - source.duration) > max(1.0, source.duration * 0.01):
             return f"its video is {out.duration_text} long, the source's is {source.duration_text}"
         if size and (out.width, out.height) != size:
             return f"its picture is {out.width}×{out.height}, not the planned {size[0]}×{size[1]}"

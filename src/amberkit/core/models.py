@@ -174,7 +174,13 @@ def rename(folder: Path, model_id: str, name: str, description: str | None = Non
         if home.exists():
             raise ModelError(f"A folder called {model.id} is already in the models folder.")
         home.mkdir(parents=True)
-        path = path.replace(home / path.name)
+        try:
+            path = path.replace(home / path.name)
+        except OSError as exc:
+            # Windows will not move a file that is open (an engine being built from it): leave no empty folder.
+            home.rmdir()
+            raise ModelError(f"{path.name} could not be moved into a folder of its own ({exc.strerror}). If an "
+                             "engine is being built from it, rename it when that is done.") from exc
         manifest_path = home / "model.toml"
         manifest: dict = {"model": {"id": model.id}}
     else:

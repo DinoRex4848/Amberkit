@@ -73,14 +73,16 @@ In **Episodes**, each file has two boxes:
 
 Three buttons above the list fill them for every file in the layout: **Names from titles** names each output after its file's title (handy when sources are called `JJK_S01E01.mkv` but titled "Jujutsu Kaisen - S01E01 - Ryomen Sukuna"), **Titles from names** sets each title to its output name, and **Reset** empties the boxes. Two files given the same output name are refused when you press Start. A file with its own output name is listed by that name in the queue. Names are kept while Amberkit is open; saving them with the project arrives in milestone 2.
 
-**Link** (in an Episodes header) links names and titles for that layout: typing in either box fills both, and the name leaves out characters a file name cannot have. Turning it on copies each typed name into its title. It stays on for the layout while Amberkit is open.
+**Link** (in an Episodes header) links names and titles for that layout: typing in either box fills both, and the name leaves out characters a file name cannot have. Turning it on copies each typed name into its title. It stays on for that layout of that folder while Amberkit is open.
 
 **Typing into many names at once.** Click a file name in the Episodes list to select it; Ctrl+click adds or removes one, Shift+click or click-and-drag down the names selects a run, and Ctrl+A selects them all; clicking empty space in the editor, or Esc, clears the selection. Then click into one of their name boxes (or press **F2**) or title boxes: every selected box in that column gets its own cursor, shown blinking, starting at the end. Each cursor acts on its own box, as in a file manager's multi-rename:
 
-- Typing, Backspace, Delete and paste happen at every cursor.
+- Typing, Backspace, Delete and paste happen at every cursor. So do characters typed with AltGr, and words finished in an input method (Japanese, Chinese, Korean): the word goes into every box when it is finished.
 - Left and Right move every cursor by one character, and each stops at the ends of its own name, so in names of different lengths they can end up in different places. Home and End send them all to the start or the end.
+- With Ctrl, Left and Right move by a word, and Backspace and Delete remove a word, in every box.
+- Ctrl+A selects the whole text of every box: the next key replaces it (or, with Left or Right, moves to its start or end).
 - Clicking inside the box you are typing in moves every cursor to that place (or to the end of a shorter name).
-- Boxes that were empty start from the name they showed. Esc, or clicking elsewhere, ends it.
+- Boxes that were empty show the name they would get, and are only changed when you type. Esc, or clicking elsewhere, ends it.
 
 Unticked files are left out of the Episodes lists (the layout's heading says how many of its files are ticked), and a layout whose files are all unticked is hidden. Both come back in their place when a file is ticked again. **Names from titles**, **Titles from names** and **Reset** work on the files shown. Layouts keep their numbers either way, so Layout 3 is still Layout 3 when 1 and 2 are hidden.
 

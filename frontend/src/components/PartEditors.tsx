@@ -7,8 +7,24 @@ import { useNotify } from "../lib/notify";
 import type { Project, Recipe, Source, Track } from "../lib/types";
 
 
-/** Layouts whose names and titles are linked, remembered while Amberkit is open. */
-const linkedLayouts = new Set<string>();
+/** Layouts whose names and titles are linked, remembered while Amberkit is open, per folder. */
+const linkedLayouts = new Map<string, Set<string>>();
+
+/** Where Ctrl+Left (and Ctrl+Backspace) stops: the start of the word before the cursor. */
+function wordStart(text: string, at: number): number {
+  let i = at;
+  while (i > 0 && /\s/.test(text[i - 1])) i--;
+  while (i > 0 && !/\s/.test(text[i - 1])) i--;
+  return i;
+}
+
+/** Where Ctrl+Right (and Ctrl+Delete) stops: the end of the word after the cursor. */
+function wordEnd(text: string, at: number): number {
+  let i = at;
+  while (i < text.length && /\s/.test(text[i])) i++;
+  while (i < text.length && !/\s/.test(text[i])) i++;
+  return i;
+}
 import { Checkbox, Eyebrow, Tag, Segmented, Switch } from "./controls";
 
 function Banner({ text }: { text: string }) {
@@ -41,12 +57,22 @@ export function TracksEditor({
   /** The output's extension, from the recipe's container. */
   ext?: string;
 }) {
-  const [linked, setLinked] = useState(() => new Set(linkedLayouts));
+  // Layout ids (L1, L2…) are reused by every folder, so the links are kept per folder.
+  const linkKey = project.path || project.name;
+  const [linked, setLinked] = useState(() => new Set(linkedLayouts.get(linkKey)));
+  useEffect(() => setLinked(new Set(linkedLayouts.get(linkKey))), [linkKey]);
   const [selected, setSelected] = useState<{ ids: string[]; anchor: string }>({ ids: [], anchor: "" });
   // Typing into several selected episodes at once: the column, the box with focus, and a cursor position in
   // each box. Every box keeps its own cursor, clamped to its own text, as in a file manager's multi-rename.
   // ``tick`` counts cursor changes: the drawn cursors restart their blink together on each one.
-  const [cursor, setCursor] = useState<{ field: "name" | "title"; focus: string; at: Record<string, number>; tick: number } | null>(null);
+  // ``all`` is set by Ctrl+A: the next key acts on the whole text of every box.
+  const [cursor, setCursor] = useState<{ field: "name" | "title"; focus: string; at: Record<string, number>; tick: number; all?: boolean } | null>(null);
+  // An input method (Japanese, Chinese, Korean…) composing a word in the box with focus: what the box held
+  // and where its cursor was when it began. The word goes into every box once it is finished.
+  const composing = useRef<{ before: string; at: number } | null>(null);
+  // The text a finished composition left in the box with focus: some browsers report it once more as a
+  // change afterwards, which must not be typed into the other boxes a second time.
+  const composed = useRef<string | null>(null);
   const boxes = useRef<Record<string, HTMLInputElement | null>>({});
   // Click and drag down the file names to select a run of episodes, as in Sources.
   const drag = useRef<{ start: string; moved: boolean } | null>(null);
@@ -58,7 +84,7 @@ export function TracksEditor({
   const mirroring = cursor?.field ?? null;
   useLayoutEffect(() => {
     // The box with focus shows its real cursor where Amberkit put it.
-    if (!cursor) return;
+    if (!cursor || composing.current || cursor.all) return;
     const el = boxes.current[`${cursor.field}:${cursor.focus}`];
     const at = cursor.at[cursor.focus];
     if (el && document.activeElement === el && at !== undefined) el.setSelectionRange(at, at);
@@ -72,8 +98,7 @@ export function TracksEditor({
       // From now on a title follows its name: names already typed become titles too.
       onNames(files.filter((f) => f.outName).map((f) => f.id), (f) => ({ outTitle: f.outName }));
     }
-    linkedLayouts.clear();
-    next.forEach((id) => linkedLayouts.add(id));
+    linkedLayouts.set(linkKey, next);
     setLinked(next);
   };
 
@@ -98,6 +123,17 @@ export function TracksEditor({
       field === "name"
         ? isLinked ? { outName: text, outTitle: text } : { outName: text }
         : isLinked ? { outTitle: text, outName: cleanName(text) } : { outTitle: text };
+    // While an input method composes a word, only the box with focus changes: the finished word is put in
+    // the others when the composition ends (``compositionEnd``).
+    if (composing.current && multi(src.id)) {
+      onNames([src.id], () => patch(value));
+      return;
+    }
+    if (composed.current !== null) {
+      const repeat = composed.current === value;
+      composed.current = null;
+      if (repeat) return;
+    }
     const before = read(src);
     const targets = multi(src.id) ? files.filter((f) => selected.ids.includes(f.id)) : [src];
     for (const f of targets) {
@@ -109,9 +145,9 @@ export function TracksEditor({
   /** What a box holds: what was typed, or else (once several are being edited) the name it showed. */
   const textOf = (f: Source, field: "name" | "title") => (field === "name" ? f.outName || stem(f.name) : f.outTitle || f.title || "");
 
-  /** Entering a box: with several selected, each of their boxes starts from the name it shows, so the
-   *  typing has something to edit, and every cursor starts at the end. A box outside the selection makes its
-   *  row the only one selected. */
+  /** Entering a box: with several selected, each of their boxes shows the name it would get (nothing is
+   *  written until something is typed), and every cursor starts at the end. A box outside the selection
+   *  makes its row the only one selected. */
   const enter = (files: Source[], src: Source, field: "name" | "title") => {
     if (!multi(src.id)) {
       if (!selected.ids.includes(src.id)) setSelected({ ids: [src.id], anchor: src.id });
@@ -119,18 +155,34 @@ export function TracksEditor({
       return;
     }
     const chosen = files.filter((f) => selected.ids.includes(f.id));
-    if (field === "name") onNames(chosen.filter((f) => !f.outName).map((f) => f.id), (f) => ({ outName: stem(f.name) }));
-    else onNames(chosen.filter((f) => !f.outTitle && f.title).map((f) => f.id), (f) => ({ outTitle: f.title }));
     setCursor({ field, focus: src.id, at: Object.fromEntries(chosen.map((f) => [f.id, textOf(f, field).length])), tick: 0 });
   };
 
+  /** What a box shows: while several are being typed in, the name each would get; otherwise what was typed
+   *  (an empty box shows the source's name greyed out). */
+  const shownText = (f: Source, field: "name" | "title") =>
+    cursor?.field === field && multi(f.id) ? textOf(f, field) : field === "name" ? (f.outName ?? "") : (f.outTitle ?? "");
+
+  /** An input method finished a word in the box with focus: put the same word in at every other cursor. */
+  const compositionEnd = (e: React.CompositionEvent<HTMLInputElement>, files: Source[], src: Source, field: "name" | "title", isLinked: boolean) => {
+    const started = composing.current;
+    composing.current = null;
+    if (!started || !cursor || cursor.field !== field || !multi(src.id)) return;
+    const final = e.currentTarget.value;
+    composed.current = final;
+    const { before, at } = started;
+    const tail = before.length - at;
+    const word = final.startsWith(before.slice(0, at)) && final.endsWith(before.slice(at)) ? final.slice(at, final.length - tail) : e.data;
+    atEveryCursor(files, field, isLinked, (t, a, focused) => (focused ? [final, at + word.length] : [t.slice(0, a) + word + t.slice(a), a + word.length]));
+  };
+
   /** One edit at every cursor: ``fn`` turns a box's text and cursor into new ones. */
-  const atEveryCursor = (files: Source[], field: "name" | "title", isLinked: boolean, fn: (text: string, at: number) => [string, number]) => {
+  const atEveryCursor = (files: Source[], field: "name" | "title", isLinked: boolean, fn: (text: string, at: number, focused: boolean) => [string, number]) => {
     if (!cursor) return;
     const at: Record<string, number> = { ...cursor.at };
     for (const f of files.filter((x) => selected.ids.includes(x.id))) {
       const before = textOf(f, field);
-      const [text, pos] = fn(before, Math.min(cursor.at[f.id] ?? before.length, before.length));
+      const [text, pos] = fn(before, Math.min(cursor.at[f.id] ?? before.length, before.length), f.id === cursor.focus);
       at[f.id] = Math.max(0, Math.min(pos, text.length));
       if (text !== before)
         onNames([f.id], () =>
@@ -139,22 +191,42 @@ export function TracksEditor({
             : isLinked ? { outTitle: text, outName: cleanName(text) } : { outTitle: text },
         );
     }
-    setCursor({ ...cursor, at, tick: cursor.tick + 1 });
+    setCursor({ ...cursor, at, tick: cursor.tick + 1, all: false });
   };
 
   /** Keys while several boxes are being typed in: each acts at each box's own cursor. */
   const multiKey = (e: React.KeyboardEvent<HTMLInputElement>, files: Source[], src: Source, field: "name" | "title", isLinked: boolean) => {
     if (!cursor || cursor.field !== field || !multi(src.id)) return;
+    // An input method composing a word handles its own keys.
+    if (e.nativeEvent.isComposing || e.key === "Process") return;
     const k = e.key;
+    const word = e.ctrlKey || e.metaKey; // Ctrl+arrows and Ctrl+Backspace work a word at a time
+    // AltGr (Ctrl+Alt on Windows) types characters such as @ and € on many keyboards.
+    const char = k.length === 1 && (!(e.ctrlKey || e.metaKey || e.altKey) || e.getModifierState("AltGraph"));
+    if (word && !e.altKey && k.toLowerCase() === "a") {
+      // Select all: the next key replaces or moves past the whole text of every box.
+      e.preventDefault();
+      e.currentTarget.select();
+      setCursor({ ...cursor, all: true });
+      return;
+    }
     let fn: ((text: string, at: number) => [string, number]) | null = null;
-    if (k === "ArrowLeft") fn = (t, a) => [t, a - 1];
-    else if (k === "ArrowRight") fn = (t, a) => [t, a + 1];
+    if (cursor.all) {
+      if (k === "ArrowLeft" || k === "Home") fn = (t) => [t, 0];
+      else if (k === "ArrowRight" || k === "End") fn = (t) => [t, t.length];
+      else if (k === "Backspace" || k === "Delete") fn = () => ["", 0];
+      else if (char) fn = () => [k, 1];
+    } else if (k === "ArrowLeft") fn = (t, a) => [t, word ? wordStart(t, a) : a - 1];
+    else if (k === "ArrowRight") fn = (t, a) => [t, word ? wordEnd(t, a) : a + 1];
     else if (k === "Home") fn = (t) => [t, 0];
     else if (k === "End") fn = (t) => [t, t.length];
-    else if (k === "Backspace") fn = (t, a) => (a > 0 ? [t.slice(0, a - 1) + t.slice(a), a - 1] : [t, a]);
-    else if (k === "Delete") fn = (t, a) => [t.slice(0, a) + t.slice(a + 1), a];
-    else if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) fn = (t, a) => [t.slice(0, a) + k + t.slice(a), a + 1];
-    else if (k === "Escape") {
+    else if (k === "Backspace") fn = (t, a) => {
+      const from = word ? wordStart(t, a) : Math.max(0, a - 1);
+      return [t.slice(0, from) + t.slice(a), from];
+    };
+    else if (k === "Delete") fn = (t, a) => [t.slice(0, a) + t.slice(word ? wordEnd(t, a) : a + 1), a];
+    else if (char) fn = (t, a) => [t.slice(0, a) + k + t.slice(a), a + 1];
+    if (k === "Escape") {
       e.currentTarget.blur();
       return;
     }
@@ -362,10 +434,12 @@ export function TracksEditor({
                                 }}
                                 className={mirroring === "name" && multi(src.id) ? "input cell-input mirroring" : "input cell-input"}
                                 data-name-for={src.id}
-                                value={src.outName ?? ""}
+                                value={shownText(src, "name")}
                                 placeholder={stem(src.name)}
                                 aria-label={`Output name for ${src.name}`}
                                 onFocus={() => enter(layout.files, src, "name")}
+                                onCompositionStart={(e) => (composing.current = { before: e.currentTarget.value, at: e.currentTarget.selectionStart ?? 0 })}
+                                onCompositionEnd={(e) => compositionEnd(e, layout.files, src, "name", linked.has(layout.id))}
                                 onBlur={() => setCursor(null)}
                                 onKeyDown={(e) => multiKey(e, layout.files, src, "name", linked.has(layout.id))}
                                 onPaste={(e) => multiPaste(e, layout.files, src, "name", linked.has(layout.id))}
@@ -373,7 +447,7 @@ export function TracksEditor({
                                 onChange={(e) => type(layout.files, src, "name", e.target.value, linked.has(layout.id))}
                               />
                               {cursor?.field === "name" && multi(src.id) && (
-                                <FakeCaret key={cursor.tick} input={boxes.current[`name:${src.id}`]} value={src.outName ?? ""} index={cursor.at[src.id] ?? 0} />
+                                <FakeCaret key={cursor.tick} input={boxes.current[`name:${src.id}`]} value={shownText(src, "name")} index={cursor.at[src.id] ?? 0} />
                               )}
                             </span>
                             <span className="muted">.{ext}</span>
@@ -386,10 +460,12 @@ export function TracksEditor({
                                 boxes.current[`title:${src.id}`] = el;
                               }}
                               className={mirroring === "title" && multi(src.id) ? "input cell-input wide mirroring" : "input cell-input wide"}
-                              value={src.outTitle ?? ""}
+                              value={shownText(src, "title")}
                               placeholder={src.title || "No title"}
                               aria-label={`Title for ${src.name}`}
                               onFocus={() => enter(layout.files, src, "title")}
+                              onCompositionStart={(e) => (composing.current = { before: e.currentTarget.value, at: e.currentTarget.selectionStart ?? 0 })}
+                              onCompositionEnd={(e) => compositionEnd(e, layout.files, src, "title", linked.has(layout.id))}
                               onBlur={() => setCursor(null)}
                               onKeyDown={(e) => multiKey(e, layout.files, src, "title", linked.has(layout.id))}
                               onPaste={(e) => multiPaste(e, layout.files, src, "title", linked.has(layout.id))}
@@ -397,7 +473,7 @@ export function TracksEditor({
                               onChange={(e) => type(layout.files, src, "title", e.target.value, linked.has(layout.id))}
                             />
                             {cursor?.field === "title" && multi(src.id) && (
-                              <FakeCaret key={cursor.tick} input={boxes.current[`title:${src.id}`]} value={src.outTitle ?? ""} index={cursor.at[src.id] ?? 0} />
+                              <FakeCaret key={cursor.tick} input={boxes.current[`title:${src.id}`]} value={shownText(src, "title")} index={cursor.at[src.id] ?? 0} />
                             )}
                           </span>
                         </td>

@@ -6,6 +6,7 @@ import { PreviewStage, type CompareMode } from "../components/PreviewStage";
 import { PREVIEW, RecipePanel, type RecipeSel } from "../components/RecipePanel";
 import { ScriptEditor } from "../components/ScriptEditor";
 import { api, type ApiError } from "../lib/api";
+import { useNotify } from "../lib/notify";
 import { namesOf, stem } from "../lib/names";
 import { SourcesPanel, type SourceSelection } from "../components/SourcesPanel";
 import { uiZoom } from "../lib/appearance";
@@ -84,6 +85,7 @@ export function WorkView({
   onRemove: (ids: string[]) => void;
   queuePaused: boolean;
 }) {
+  const notify = useNotify();
   const centre = useRef<HTMLElement>(null);
   // Start on the first switched-on layer with settings, so the recipe shows an open card.
   const [sel, setSel] = useState<RecipeSel>(() => ({
@@ -183,11 +185,29 @@ export function WorkView({
         layer={scriptLayer}
         filters={filters}
         sourceName={source?.name}
-        onChange={(patch) => setLayer(scriptLayer.id, patch)}
+        onChange={(patch) => setLayer(scriptLayer.id, "code" in patch ? { ...patch, missing: false, untrusted: false } : patch)}
         onTest={() =>
           source
             ? api.testFilter(source.id, group.recipe, scriptLayer.id).catch((e: ApiError) => ({ ok: false, message: e.message }))
             : Promise.resolve(null)
+        }
+        onTrust={() =>
+          api
+            .trustScript(scriptLayer.code ?? "")
+            .then(() =>
+              // The same script in any group is trusted now.
+              setProject((p) => ({
+                ...p,
+                groups: p.groups.map((g) => ({
+                  ...g,
+                  recipe: {
+                    ...g.recipe,
+                    video: { ...g.recipe.video, layers: g.recipe.video.layers.map((l) => (l.untrusted && l.code === scriptLayer.code ? { ...l, untrusted: false } : l)) },
+                  },
+                })),
+              })),
+            )
+            .catch((e: ApiError) => notify.push("danger", "Could not trust the script", e.message))
         }
         onSave={() => onSaveFilter(groupId, scriptLayer.id, true)}
         onSaveAs={() => onSaveFilter(groupId, scriptLayer.id, false)}

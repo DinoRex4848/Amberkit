@@ -220,8 +220,9 @@ def apply_state(project: Project, state: dict[str, Any], normalize: Any) -> None
     groups = [g for g in state.get("groups", []) if isinstance(g, dict) and isinstance(g.get("recipe"), dict)]
     if groups:
         project.groups = [{"id": str(g.get("id") or chr(65 + n)), "kind": str(g.get("kind") or "video"),
-                           "recipe": {**normalize(g["recipe"]),
-                                      **({"source": g["source"]} if isinstance(g.get("source"), dict) else {})}}
+                           "recipe": _absolute_output({**normalize(g["recipe"]),
+                                                       **({"source": g["source"]} if isinstance(g.get("source"), dict)
+                                                          else {})}, project.folder)}
                           for n, g in enumerate(groups)]
     files = state.get("files") if isinstance(state.get("files"), dict) else {}
     ids = {g["id"] for g in project.groups}
@@ -237,12 +238,35 @@ def apply_state(project: Project, state: dict[str, Any], normalize: Any) -> None
         src.removed = bool(saved.get("removed", False))
 
 
+def _relative_output(recipe: dict[str, Any], folder: Path | None) -> dict[str, Any]:
+    """An output folder inside the project's folder is kept relative to it, so the project file still works
+    when the folder is moved or opened from another computer (rule 10)."""
+    out = recipe.get("output") or {}
+    target = str(out.get("folder") or "")
+    if folder is None or not target or not Path(target).is_absolute():
+        return recipe
+    try:
+        rel = Path(target).resolve().relative_to(folder.resolve())
+    except ValueError:
+        return recipe  # elsewhere: kept as chosen
+    return {**recipe, "output": {**out, "folder": rel.as_posix() if rel.parts else "."}}
+
+
+def _absolute_output(recipe: dict[str, Any], folder: Path | None) -> dict[str, Any]:
+    out = recipe.get("output") or {}
+    target = str(out.get("folder") or "")
+    if folder is None or not target or Path(target).is_absolute() or re.match(r"^([A-Za-z]:|\\\\|/)", target):
+        return recipe  # absolute, or a path from another kind of system (the plan says so)
+    return {**recipe, "output": {**out, "folder": str((folder / target).resolve())}}
+
+
 def state_of(project: Project, compact: Any) -> dict[str, Any]:
     """What the project file keeps. ``compact`` is ``recipes.compact``."""
     return {
         "amberkit_project": PROJECT_FORMAT,
         # "source" remembers which saved recipe a group's recipe was loaded from.
-        "groups": [{"id": g["id"], "kind": g.get("kind", "video"), "recipe": compact(g["recipe"]),
+        "groups": [{"id": g["id"], "kind": g.get("kind", "video"),
+                    "recipe": compact(_relative_output(g["recipe"], project.folder)),
                     **({"source": g["recipe"]["source"]} if isinstance(g["recipe"].get("source"), dict) else {})}
                    for g in project.groups],
         "files": {s.path.name: {"group": s.group, "ticked": s.ticked is not False, "name": s.out_name,

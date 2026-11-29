@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import keyword
 from pathlib import Path
 from typing import Any
 
@@ -56,9 +57,15 @@ def _setting(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def check_setting_ids(settings: list[dict[str, Any]]) -> None:
+    seen: set[str] = set()
     for s in settings:
-        if not str(s.get("id", "")).isidentifier() or str(s["id"]) in ("clip", "core", "vs"):
-            raise FilterError(f"A setting's id must be a plain name usable in the script, not {s.get('id')!r}.")
+        sid = str(s.get("id", "")) if isinstance(s, dict) else ""
+        if not sid.isidentifier() or keyword.iskeyword(sid) or sid in ("clip", "core", "vs"):
+            raise FilterError(f"A setting's name must be a plain name usable in the script (letters, digits and "
+                              f"_, not starting with a digit, and not a Python word), not {sid!r}.")
+        if sid in seen:
+            raise FilterError(f"Two settings are both called {sid}. Give each its own name.")
+        seen.add(sid)
 
 
 def layer_from(item: library.Item, values: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -102,7 +109,7 @@ def expand(layer: dict[str, Any]) -> dict[str, Any]:
         try:
             item = store.find(str(layer["filter"]))
         except FilterError:
-            out = {**custom_layer(), **layer, "title": str(layer.get("title") or layer["filter"])}
+            out = {**custom_layer(), **layer, "title": str(layer.get("title") or layer["filter"]), "missing": True}
             out["help"] = f"The VS filter {layer['filter']} is not in your filters, so this layer has no script."
             return out
         values = dict(layer.get("values") or {})
@@ -122,6 +129,9 @@ def expand(layer: dict[str, Any]) -> dict[str, Any]:
 def compact_layer(layer: dict[str, Any]) -> dict[str, Any]:
     """What a recipe file keeps of a filter layer: the whole copy, but settings' values separate from their
     definitions only where that is shorter to read."""
+    if layer.get("missing"):
+        # Only the name of the filter it needs, so it comes back once the filter is installed.
+        return {k: layer[k] for k in ("type", "id", "enabled", "filter", "title") if k in layer}
     keep = ("type", "id", "enabled", "filter", "version", "title", "category", "help", "code", "requires", "format",
             "keeps_size", "bypass", "deinterlaces", "declined")
     out = {k: layer[k] for k in keep if k in layer and layer[k] not in ("", [], None)}

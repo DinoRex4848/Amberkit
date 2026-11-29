@@ -100,6 +100,10 @@ export interface Layer {
   /** The setting that switches the filter off at 0. */
   bypass?: string;
   deinterlaces?: boolean;
+  /** The script came in a project or recipe file and has not been trusted on this computer yet. */
+  untrusted?: boolean;
+  /** The layer names a VS filter that is not installed. */
+  missing?: boolean;
 }
 
 /** A saved VS filter, with the layer it gives. */

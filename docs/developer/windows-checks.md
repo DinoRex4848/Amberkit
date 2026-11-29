@@ -33,6 +33,11 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 
 ### Recipes and projects (milestone 2)
 
+- [ ] Save recipes called **CON**, **NUL** and **日本語のレシピ**: each saves, and all show in the list. Name an output **CON** in Tracks & names: the job writes `CON_.mkv`.
+- [ ] A recipe whose output folder is a **Linux path** (`/mnt/out`, from a file made on Linux): the job refuses it and says the folder is from another computer.
+- [ ] Output folder **inside the project folder** on another drive: `amberkit-project.json` keeps it relative (`"folder": "Done"`), and reopening shows the full path again.
+- [ ] Open a season folder whose project file holds a **script from someone else**: the layer says so, Start refuses, and **Trust this script** lets it run.
+
 - [ ] Save a recipe, then open a folder on another drive: `amberkit-project.json` appears beside the videos, with file names only.
 - [ ] Settings > Storage > Project files > In Amberkit's data folder: nothing is written to the video folder.
 - [ ] A read-only folder (a network share): Amberkit says once that the project is not being saved, and keeps working.
@@ -46,6 +51,10 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] **Show in file manager** on a source opens Explorer at its folder.
 
 ### The window
+
+- [ ] Typing into **several episode names** at once with **AltGr** characters (@, €, { on a German or French keyboard) and with the **Japanese IME**: each box gets the character or word once, at its own cursor.
+- [ ] **Rename a bare .onnx model** in the Library while its engine is being built: a plain message says it is in use, and renaming works once the build is done (no empty folder is left behind).
+- [ ] Change a name and **close Amberkit within a second**: reopening the folder shows the change.
 
 - [ ] **G-Sync** drops the monitor to about 50 Hz while Amberkit is open. Try the two fixes in [follow-ups](follow-ups.md#windows-g-sync-drops-the-monitor-to-about-50-hz-milestone-1), one at a time, and note which keeps the full refresh rate.
 - [ ] **Refresh files** (right-click the empty space in Sources, or F5) picks up a file added in Explorer, and keeps ticks and typed names.

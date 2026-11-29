@@ -19,17 +19,26 @@ store = library.Store("encoder profile", lambda: paths.builtin_data() / "profile
 def encode_part(data: dict[str, Any]) -> dict[str, Any]:
     """A complete Encode part from a profile file (switched on)."""
     enc = data.get("encode") or {}
-    simple = {**encode.default_simple(str((enc.get("simple") or {}).get("encoder") or "av1")),
-              **(enc.get("simple") or {})}
+    simple, problem = encode.simple_from(enc.get("simple"))
+    if problem:
+        raise library.LibraryError(problem)
     advanced = enc.get("mode") == "advanced"
     title, summary = ("Advanced", "FFmpeg arguments") if advanced else encode.summary(simple)
     return {"enabled": True, "title": title, "summary": summary, "mode": "advanced" if advanced else "simple",
             "simple": simple, "advanced": str(enc.get("advanced") or "")}
 
 
-def list_profiles() -> list[dict[str, Any]]:
-    items, _ = store.items()
-    return [{**i.to_dict(), "encode": encode_part(i.data)} for i in items]
+def list_profiles() -> tuple[list[dict[str, Any]], list[str]]:
+    """Every profile that can be used, and a message for each file that cannot (one bad file must not
+    hide the others)."""
+    items, problems = store.items()
+    out = []
+    for i in items:
+        try:
+            out.append({**i.to_dict(), "encode": encode_part(i.data)})
+        except (library.LibraryError, encode.EncodeError, TypeError, ValueError, KeyError) as exc:
+            problems.append(f"The encoder profile {i.name} cannot be used: {exc}")
+    return out, problems
 
 
 def save(part: dict[str, Any], name: str, description: str = "", *, overwrite: bool = False) -> library.Item:
@@ -41,4 +50,8 @@ def save(part: dict[str, Any], name: str, description: str = "", *, overwrite: b
 
 def import_file(path: Path) -> library.Item:
     data = store.read_file(path)
+    try:
+        encode_part(data)  # check it before it is saved
+    except (encode.EncodeError, TypeError, ValueError, KeyError) as exc:
+        raise library.LibraryError(f"{path.name} is not an encoder profile Amberkit can use: {exc}") from exc
     return store.write(store.free_name(str(data.get("name") or path.stem)), data)

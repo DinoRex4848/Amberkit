@@ -95,7 +95,8 @@ def test_missing_plugin_and_size_filters_need_measuring():
 
     def measure(script):
         seen.append(script)
-        return {"width": 1280, "height": 720, "frames": 100, "fps": [24, 1]}
+        scaled = "clip.width * 2" in script  # the model, as a plain enlargement
+        return {"width": 2560 if scaled else 1280, "height": 1440 if scaled else 720, "frames": 100, "fps": [24, 1]}
 
     p = plan(recipe_with(built_in("resize", width=1280), {"type": "model", "model": "m"}), measure=measure)
     assert not p.errors and [(e.width, e.height) for e in p.engines] == [(1280, 720)]
@@ -188,3 +189,15 @@ def test_filters_run_in_a_real_job(tmp_path):
     size = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height",
                            "-of", "csv=p=0", job["output"]], capture_output=True, text=True).stdout.strip()
     assert size == "320,180"
+
+
+def test_recover_detail_after_a_16_bit_filter_keeps_the_brightness():
+    from amberkit.core.vs_layers import recover_detail
+
+    core = vs.core
+    grey = core.std.BlankClip(format=vs.YUV444PS, width=64, height=64, length=1, color=[0.5, 0, 0])
+    result = core.resize.Point(grey, format=vs.YUV444P16)  # what a 16-bit filter after the model gives
+    mixed = recover_detail(result, grey, 50)
+    stats = core.std.PlaneStats(mixed).get_frame(0).props
+    assert mixed.format.id == result.format.id
+    assert stats["PlaneStatsAverage"] == pytest.approx(0.5, abs=0.01)

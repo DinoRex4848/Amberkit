@@ -12,15 +12,17 @@ Routes (rule 4, the lightest route wins):
 """
 from __future__ import annotations
 
+import re
 import shlex
 import subprocess
 import sys
 import textwrap
 from dataclasses import dataclass, field
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from . import encode, filters
+from . import encode, filters, library
 from .models import Model
 from .probe import MediaInfo
 
@@ -73,6 +75,8 @@ class Plan:
     size: tuple[int, int] | None = None
     #: What the output should hold: audio and subtitle counts, attachments, and whether it has chapters.
     keeps: dict[str, int] = field(default_factory=dict)
+    #: The video's length in seconds when a filter changes it (trims, or a new frame rate); else None.
+    duration: float | None = None
     problems: list[Problem] = field(default_factory=list)
 
     @property
@@ -96,7 +100,11 @@ def matrix_of(info: MediaInfo) -> str:
 def clean_name(name: str) -> str:
     """A file name safe on Windows and Linux: no path separators or reserved characters, no trailing dots."""
     name = "".join(c for c in name if c not in '<>:"/\\|?*' and ord(c) >= 32)
-    return name.strip().rstrip(".").strip()
+    name = name.strip().rstrip(".").strip()
+    # Windows keeps these names for devices, with any extension: "CON" or "nul.mkv" cannot be files there.
+    if name.split(".")[0].strip().lower() in library.WINDOWS_DEVICES:
+        name = f"{name}_"
+    return name
 
 
 def container_of(recipe: dict) -> str:
@@ -107,7 +115,9 @@ def container_of(recipe: dict) -> str:
 def output_path(source: Path, recipe: dict, settings: dict, name: str = "") -> Path:
     """Where a job's output goes. ``name`` (without extension) replaces the naming pattern for this file."""
     folder = str(recipe.get("output", {}).get("folder") or settings.get("general.output_folder") or "")
-    base = Path(folder) if folder else source.parent / "Amberkit"
+    # A relative folder (as a project file keeps one inside its folder) is beside the source.
+    base = (source.parent / folder if not Path(folder).is_absolute() else Path(folder)) if folder \
+        else source.parent / "Amberkit"
     if not clean_name(name):
         pattern = str(settings.get("defaults.output_name") or "{name}")
         try:
@@ -117,6 +127,19 @@ def output_path(source: Path, recipe: dict, settings: dict, name: str = "") -> P
     ext = container_of(recipe)
     name = clean_name(name).removesuffix(f".{ext}").removesuffix(".mkv") or source.stem
     return base / f"{name}.{ext}"
+
+
+def foreign_folder(folder: str) -> bool:
+    """Whether a saved output folder is a path from the other kind of system (``D:\\Out`` read on Linux,
+    ``/mnt/out`` read on Windows), which would otherwise be taken as a folder name beside the source."""
+    if not folder or Path(folder).is_absolute():
+        return False
+    return bool(re.match(r"^([A-Za-z]:[\\/]|\\\\|/)", folder))
+
+
+def one_line(text: str) -> str:
+    """Text for a comment line of a script: a line break in a name must not start a line of code."""
+    return " ".join(str(text).splitlines())
 
 
 def partial_of(output: Path) -> Path:
@@ -170,7 +193,7 @@ def filter_lines(layer: dict, n: int, matrix: str = "709") -> list[str]:
     args = ", ".join(f"{s['id']}={s['value']!r}" for s in layer.get("settings", []))
     name = f"layer_{n}"
     code = str(layer.get("code") or "").strip("\n") or "pass"
-    lines = [f"# VS filter: {layer.get('title', 'Filter')}"
+    lines = [f"# VS filter: {one_line(layer.get('title', 'Filter'))}"
              + (f" (version {layer['version']})" if layer.get("version") else "")]
     if layer.get("format") == "yuv16":
         lines.append(f"clip = to_16bit(clip, matrix={matrix!r})")
@@ -430,6 +453,10 @@ def plan_job(
     problems += [Problem("warn", w) for w in container_warnings]
     if output.resolve() == source.resolve():
         problems.append(Problem("error", "The output would replace the source. Choose another output folder."))
+    out_folder = str(recipe.get("output", {}).get("folder") or "")
+    if foreign_folder(out_folder):
+        problems.append(Problem("error", f"The output folder {out_folder} is a path from another computer. "
+                                         "Choose an output folder in Output."))
 
     layers = active_layers(recipe)
     encode_on = bool(recipe.get("encode", {}).get("enabled"))
@@ -451,6 +478,13 @@ def plan_job(
 
     if info.covers:
         problems.append(Problem("warn", f"{source.name} has a cover picture, which is not carried into the output."))
+    if info.extra_video:
+        problems.append(Problem("warn", f"{source.name} has {info.extra_video + 1} video streams. Only the first is "
+                                        "carried into the output."))
+    if info.data_streams:
+        problems.append(Problem("warn", f"{source.name} has {info.data_streams} data stream"
+                                        f"{'s' if info.data_streams != 1 else ''} (such as timecode), which "
+                                        f"{'are' if info.data_streams != 1 else 'is'} not carried into the output."))
     for kind in info.dynamic_hdr if encode_on else []:
         problems.append(Problem("warn", f"{source.name} has {kind} metadata, which will be dropped. The HDR10 "
                                         "base picture is kept where the file has one."))
@@ -465,7 +499,7 @@ def plan_job(
 
     plan.route = ROUTE_VS
     lines = [
-        f"# Amberkit job script for {source.name}",
+        f"# Amberkit job script for {one_line(source.name)}",
         "# Run it by hand with:  vspipe -c y4m <this file> - | ffmpeg -i - ...",
         "import vapoursynth as vs",
         "from amberkit.core.vs_layers import model, recover_detail, to_16bit",
@@ -507,6 +541,8 @@ def plan_job(
         return True
 
     model_tried = False  # a Model layer above, even one with a problem (already reported)
+    has_filter = False
+    resized_after_model = False  # a filter that may change the size ran after the last model
     for n, layer in enumerate(layers, start=1):
         kind = layer.get("type")
         if kind == "model":
@@ -559,6 +595,7 @@ def plan_job(
             before = "before"
             in_yuv_float = True
             clip_rgb = False
+            resized_after_model = False
             width, height = width * m.scale, height * m.scale
         elif kind == "recover":
             amount = next((s.get("value", 0) for s in layer.get("settings", []) if s.get("id") == "amount"), 0)
@@ -566,9 +603,22 @@ def plan_job(
                 if not model_tried:
                     problems.append(Problem("error", "Recover Detail needs a Model layer above it."))
                 continue
+            if resized_after_model:
+                problems.append(Problem("error", "Recover Detail mixes in the picture from before the model, so it "
+                                                 "must sit above any layer that crops or resizes after the model."))
+                continue
             lines += ["", f"# Recover Detail: {amount}", f"clip = recover_detail(clip, before, {float(amount)!r})"]
         elif kind == "filter":
-            title = layer.get("title") or "VS filter"
+            title = one_line(layer.get("title") or "VS filter")
+            if layer.get("missing"):
+                problems.append(Problem("error", f"The {title} layer uses the VS filter {layer.get('filter')}, "
+                                                 "which is not installed. Import it, or remove the layer."))
+                continue
+            try:
+                filters.check_setting_ids(layer.get("settings", []))
+            except filters.FilterError as exc:
+                problems.append(Problem("error", f"The {title} layer: {exc}"))
+                continue
             mistake = filters.check_code(str(layer.get("code") or ""))
             if mistake:
                 problems.append(Problem("error", f"The {title} layer's script has a mistake. {mistake}"))
@@ -580,17 +630,22 @@ def plan_job(
                                                  "again, or add the plugin in Settings > Tools & runtime."))
                 continue
             code = filter_lines(layer, n, matrix)
+            has_filter = True
             if layer.get("format") == "yuv16":
                 clip_rgb = False
             lines += ["", *code]
             mlines += code
             if not layer.get("keeps_size"):
                 sized = False
+                resized_after_model = before is not None
             if layer.get("deinterlaces") and n_model == 0:
                 deinterlaced = True
         else:
             problems.append(Problem("error", f"Amberkit does not know the {layer.get('title', kind)} layer. "
                                              "Remove it from the recipe."))
+    # A filter can change the length or frame rate even when it keeps the size: measure whenever one runs.
+    if has_filter and measure is not None:
+        sized = False
     if layers and not any(p.level == "error" for p in problems):
         if remeasure() and measured:
             fps_in = (fps.numerator, fps.denominator)
@@ -598,6 +653,9 @@ def plan_job(
                 problems.append(Problem("warn", "A VS filter changes the number of frames or the frame rate, so "
                                                 "the copied audio and subtitles will not line up with the video."))
             plan.frames = int(measured["frames"])
+            mfps = Fraction(int(measured["fps"][0]), int(measured["fps"][1] or 1)) if measured["fps"][0] else None
+            if mfps and (plan.frames != max(1, info.frames) or tuple(measured["fps"]) != fps_in):
+                plan.duration = plan.frames / float(mfps)
     if info.field_order in INTERLACED and n_model and not deinterlaced:
         problems.append(Problem("warn", f"{source.name} is interlaced. Models expect whole frames, so combing "
                                         "may be enlarged too. Add a Deinterlace layer above the model."))
@@ -623,10 +681,14 @@ def plan_job(
     # display shape again.
     aspect = []
     # Only while the size is the source's (times a model's scale): after Resize or Crop, pixels are square.
-    if info.sar != 1 and "-aspect" not in video_args and not any(not l.get("keeps_size", True) for l in layers
-                                                                 if l.get("type") == "filter"):
+    size_filter = any(not l.get("keeps_size", True) for l in layers if l.get("type") == "filter")
+    if info.sar != 1 and "-aspect" not in video_args and not size_filter:
         dar = info.sar * info.width / info.height
         aspect = ["-aspect", f"{dar.numerator}:{dar.denominator}"]
+    elif info.sar != 1 and size_filter:
+        problems.append(Problem("warn", f"{source.name} has non-square pixels (like a DVD). After a Crop or Resize "
+                                        "layer the output has square pixels, so the picture looks squeezed unless "
+                                        "Resize gives it its display shape."))
     plan.ffmpeg = [*head, *offset, "-f", "yuv4mpegpipe", "-i", "-", *_source_inputs(source), "-map", "0:v:0",
                    *_carry_streams(1, 2, info, drop, container), *video_args, *aspect,
                    *_colour_tags(info, video_args, matrix), *rest]

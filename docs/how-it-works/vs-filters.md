@@ -40,7 +40,11 @@ The script receives the picture as `clip` and leaves its result in `clip`. Each 
   - *Switched off at 0 by*: the setting that leaves the layer out at 0.
   - *Needs plugins*: VapourSynth plugin namespaces (`knlm`, `cas`), checked before a job.
 
-If a filter changes the number of frames or the frame rate, Amberkit warns before the job starts: the copied audio and subtitles would no longer line up.
+A setting's name is a Python name: letters, digits and `_`, not starting with a digit, not a Python word (`lambda`, `if` …) and not `clip`, `core` or `vs`. A name that cannot be used is outlined in red, and a job will not start with it. Renaming a setting keeps *Switched off at 0 by* pointing at it. The choices of a list and the plugins in *Needs plugins* are read when you leave the box, so commas can be typed freely.
+
+Before every job with a filter, Amberkit runs the filters on a blank picture of the source's shape (a fraction of a second), so it knows the size, length and frame rate they give even when *Keeps the picture size* is on. If a filter changes the number of frames or the frame rate, it warns before the job starts: the copied audio and subtitles would no longer line up. If you start anyway, the output is checked against the new length.
+
+**Recover Detail** mixes in the picture from before the model, so it must sit above any layer that crops or resizes after the model; a job with it below one does not start. A filter between the model and Recover Detail may change the picture's format (to 16-bit, say): Recover Detail converts the earlier picture to match.
 
 ## Copies, saving and versions
 
@@ -83,6 +87,10 @@ clip = core.knlm.KNLMeansCL(clip, d=1, a=2, h=strength, channels="Y")
 A built-in file may also have `order` (its place in the list) and `deinterlaces = true` (Amberkit then does not warn about interlaced sources when the filter is above a model).
 
 **Imported filters are code.** A filter from someone else runs with your permissions, like any script. Read it in the script editor before using it. Import is in the Library's VS Filters tab.
+
+**Scripts that arrive in a file wait for you.** A recipe or project file can carry its own copies of filter scripts, and a season folder from someone else can hold an `amberkit-project.json`. A script that came in such a file, and is not one of your filters, is not run, measured or tested until you trust it. Its layer says so; open it with **Edit script**, read it, and press **Trust this script**. Until then Start, Show command and Test say which layers are waiting. Scripts you type or change in the script editor are yours and need no trust, and so are your saved filters and the built-in ones. Trusted scripts are remembered (by a fingerprint of their text, in `state.json` in Amberkit's data folder), so the same script is never asked about twice.
+
+**A missing filter.** A recipe whose layer names a filter you do not have (a starter recipe shared without its filter) shows the layer with an error, and jobs do not start until you import the filter or remove the layer. The recipe keeps the filter's name, so the layer works once the filter is installed.
 
 ## In the job script
 

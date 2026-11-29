@@ -700,3 +700,7 @@ kbd {
     transform: translateY(6px);
   }
 }
+.input.invalid,
+.input.invalid:focus {
+  border-color: var(--danger);
+}

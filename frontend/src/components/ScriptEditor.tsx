@@ -1,8 +1,52 @@
 import { useState } from "react";
-import { CircleAlert, CircleCheck, FlaskConical, Info, Plus, Save, SaveAll, Trash2, X } from "lucide-react";
+import { CircleAlert, CircleCheck, FlaskConical, Info, Plus, Save, SaveAll, ShieldAlert, Trash2, X } from "lucide-react";
 import type { FilterEntry, FilterTest, Layer, LayerSetting } from "../lib/types";
 import { CodeEditor } from "./CodeEditor";
 import { Eyebrow, Select, Switch } from "./controls";
+
+/** Words a setting cannot be called: Python's own, and the names the script already uses. */
+const RESERVED = new Set([
+  "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif", "else", "except",
+  "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try",
+  "while", "with", "yield", "clip", "core", "vs",
+]);
+
+/** Why a setting's name cannot be used in the script, or "". */
+function nameProblem(id: string, others: string[]): string {
+  if (!id) return "Give it a name.";
+  if (/^\d/.test(id)) return "A name cannot start with a digit.";
+  if (RESERVED.has(id)) return `${id} is a word Python or the script already uses.`;
+  if (others.includes(id)) return "Another setting has this name.";
+  return "";
+}
+
+/** A comma-separated list typed as text: read when the box is left, so a trailing comma can be typed. */
+function ListInput({ value, onCommit, placeholder, title }: { value: string[]; onCommit: (items: string[]) => void; placeholder?: string; title?: string }) {
+  const joined = value.join(", ");
+  const [text, setText] = useState(joined);
+  const [editing, setEditing] = useState(false);
+  const commit = () => {
+    setEditing(false);
+    const items = text.split(",").map((v) => v.trim()).filter(Boolean);
+    onCommit(items);
+    setText(items.join(", "));
+  };
+  return (
+    <input
+      className="input cell-input"
+      placeholder={placeholder}
+      title={title}
+      value={editing ? text : joined}
+      onFocus={() => {
+        setText(joined);
+        setEditing(true);
+      }}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
+    />
+  );
+}
 
 const KINDS = [
   { value: "number", label: "Slider" },
@@ -20,6 +64,7 @@ export function ScriptEditor({
   sourceName,
   onChange,
   onTest,
+  onTrust,
   onSave,
   onSaveAs,
   onClose,
@@ -29,6 +74,7 @@ export function ScriptEditor({
   sourceName?: string;
   onChange: (patch: Partial<Layer>) => void;
   onTest: () => Promise<FilterTest | null>;
+  onTrust: () => void;
   onSave: () => void;
   onSaveAs: () => void;
   onClose: () => void;
@@ -92,6 +138,18 @@ export function ScriptEditor({
       </div>
 
       <div className="editor-body script-editor">
+        {layer.untrusted && (
+          <div className="msg msg-warn banner">
+            <ShieldAlert size={14} />
+            <span className="grow">
+              This script came in a project or recipe file, not from your filters, and has not run on this computer. A script can do anything your
+              account can. Read it, and trust it only if you know where it came from. Until then, Test and Start refuse to run it.
+            </span>
+            <button className="btn small" onClick={onTrust}>
+              Trust this script
+            </button>
+          </div>
+        )}
         <div className="msg msg-info banner">
           <Info size={14} />
           <span>
@@ -150,7 +208,17 @@ export function ScriptEditor({
                   {settings.map((s, i) => (
                     <tr key={i}>
                       <td>
-                        <input className="input cell-input mono" value={s.id} onChange={(e) => patchSetting(i, { id: e.target.value.replace(/[^\w]/g, "") })} />
+                        <input
+                          className={nameProblem(s.id, settings.filter((_, j) => j !== i).map((x) => x.id)) ? "input cell-input mono invalid" : "input cell-input mono"}
+                          value={s.id}
+                          title={nameProblem(s.id, settings.filter((_, j) => j !== i).map((x) => x.id)) || "The name the script uses for this setting"}
+                          aria-invalid={Boolean(nameProblem(s.id, settings.filter((_, j) => j !== i).map((x) => x.id)))}
+                          onChange={(e) => {
+                            const id = e.target.value.replace(/[^\w]/g, "");
+                            // "Switched off at 0 by" follows the setting when it is renamed.
+                            onChange({ settings: settings.map((x, j) => (j === i ? { ...x, id } : x)), ...(layer.bypass && layer.bypass === s.id ? { bypass: id } : {}) });
+                          }}
+                        />
                       </td>
                       <td>
                         <input className="input cell-input" value={s.label} onChange={(e) => patchSetting(i, { label: e.target.value })} />
@@ -166,12 +234,11 @@ export function ScriptEditor({
                             <input className="input" type="number" value={s.step} onChange={(e) => patchSetting(i, { step: Number(e.target.value) || 1 })} aria-label="Step" />
                           </span>
                         ) : s.kind === "choice" ? (
-                          <input
-                            className="input cell-input"
+                          <ListInput
                             title="Choices, separated by commas"
-                            value={(s.options ?? []).map((o) => o.value).join(", ")}
-                            onChange={(e) => {
-                              const options = e.target.value.split(",").map((v) => v.trim()).filter(Boolean).map((v) => ({ value: v, label: v }));
+                            value={(s.options ?? []).map((o) => o.value)}
+                            onCommit={(items) => {
+                              const options = items.map((v) => ({ value: v, label: v }));
                               patchSetting(i, { options, value: options.some((o) => o.value === s.value) ? s.value : (options[0]?.value ?? "") });
                             }}
                           />
@@ -247,12 +314,7 @@ export function ScriptEditor({
           </div>
           <div className="form-row">
             <label>Needs plugins</label>
-            <input
-              className="input"
-              placeholder="for example: knlm, cas"
-              value={(layer.requires ?? []).join(", ")}
-              onChange={(e) => onChange({ requires: e.target.value.split(",").map((v) => v.trim()).filter(Boolean) })}
-            />
+            <ListInput placeholder="for example: knlm, cas" value={layer.requires ?? []} onCommit={(requires) => onChange({ requires })} />
           </div>
         </section>
       </div>
