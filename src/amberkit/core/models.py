@@ -14,6 +14,7 @@ import shutil
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from . import paths
 
@@ -38,11 +39,20 @@ class Model:
     description: str = ""
     #: The architecture, when known (converted models record it).
     arch: str = ""
+    #: Who made it and under what licence, when its model.toml says (catalog downloads record both).
+    author: str = ""
+    licence: str = ""
+    #: Links from its model.toml: the licence text, the model's page, and where it was downloaded from.
+    licence_url: str = ""
+    page: str = ""
+    source_url: str = ""
 
     def to_dict(self) -> dict:
         return {"id": self.id, "name": self.name, "file": self.path.name, "scale": self.scale,
                 "precision": self.graph_precision, "islands": self.fp32_islands, "description": self.description,
-                "arch": self.arch}
+                "arch": self.arch, "author": self.author, "licence": self.licence,
+                "licence_url": self.licence_url, "page": self.page, "source_url": self.source_url,
+                "path": str(self.path), "multiple_of": self.multiple_of}
 
 
 def models_dir(setting: str = "") -> Path:
@@ -81,6 +91,11 @@ def inspect(onnx_path: Path, manifest: dict | None = None) -> Model:
                          "Save the model as one .onnx file.")
     if len(graph.input) != 1 or len(graph.output) != 1:
         raise ModelError(f"{onnx_path.name} must have one input and one output (an image in, an image out).")
+    shape_in = [d.dim_value for d in graph.input[0].type.tensor_type.shape.dim]
+    if len(shape_in) == 4 and shape_in[1] and shape_in[1] != 3:
+        frames = f" ({shape_in[1] // 3} frames at once)" if shape_in[1] % 3 == 0 else ""
+        raise ModelError(f"{onnx_path.name} takes {shape_in[1]} channels{frames}. Amberkit runs models on one RGB "
+                         "frame at a time (3 channels); multi-frame models are not supported yet.")
     elem = graph.input[0].type.tensor_type.elem_type
     precision = {onnx.TensorProto.FLOAT: "fp32", onnx.TensorProto.FLOAT16: "fp16"}.get(elem)
     if precision is None:
@@ -115,9 +130,20 @@ def inspect(onnx_path: Path, manifest: dict | None = None) -> Model:
         multiple_of=int(io.get("multiple_of", 1) or 1),
         description=str(meta.get("description") or ""),
         arch=str(meta.get("arch") or ""),
+        author=str(meta.get("author") or ""),
+        licence=str(meta.get("licence") or meta.get("license") or ""),
+        licence_url=_link(meta.get("licence_url")),
+        page=_link(meta.get("page")),
+        source_url=_link(((manifest or {}).get("source") or {}).get("url")),
     )
     _cache[key] = model
     return model
+
+
+def _link(value: object) -> str:
+    """A web link from a model.toml, kept only when it is https (it opens in the browser)."""
+    text = str(value or "")
+    return text if text.startswith("https://") else ""
 
 
 def list_models(folder: Path) -> tuple[list[Model], list[str]]:
@@ -200,10 +226,39 @@ def rename(folder: Path, model_id: str, name: str, description: str | None = Non
     return inspect(path, tomllib.loads(manifest_path.read_text(encoding="utf-8")))
 
 
+def add_package(folder: Path, onnx: Path, model_id: str, extra: dict[str, Any], scale: int = 0) -> Path:
+    """Make a model package (``<id>/model.onnx`` and its model.toml) from a downloaded ONNX file, which is
+    moved into it. ``extra`` is what the manifest records (name, author, licence, source); ``scale``, when the
+    catalog gives one, is used rather than read from the graph."""
+    import tomli_w
+
+    model = inspect(onnx, {"model": {"scale": scale}} if scale else None)  # refuse a broken file before keeping it
+    target = folder / model_id
+    if target.exists():
+        raise ModelError(f"A model called {model_id} is already in the models folder.")
+    work = folder / f".{model_id}.partial"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    try:
+        shutil.move(str(onnx), str(work / "model.onnx"))
+        manifest: dict[str, Any] = {"model": {"id": model_id, "name": model.name, "scale": model.scale},
+                                    "precision": {"fp32_islands": model.fp32_islands}}
+        for table, values in extra.items():
+            if isinstance(values, dict):
+                manifest.setdefault(table, {}).update(values)
+        header = "# Downloaded by Amberkit from its model catalog. See docs/how-it-works/models-and-engines.md.\n\n"
+        (work / "model.toml").write_text(header + tomli_w.dumps(manifest), encoding="utf-8")
+        work.rename(target)
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    return target
+
+
 def add(folder: Path, source: Path) -> Model:
     """Copy an ONNX file into the models folder and return it."""
     if source.suffix.lower() != ".onnx":
-        raise ModelError("Models must be .onnx files. Converting .pth and .safetensors arrives in milestone 5.")
+        raise ModelError("Models must be .onnx files, or .pth / .safetensors weights to convert.")
     inspect(source)  # refuse a broken file before copying it
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / source.name

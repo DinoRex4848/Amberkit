@@ -215,11 +215,12 @@ export function App() {
     (q: QueueItem[], paused: boolean) => {
       setQueue(q);
       setQueuePaused(paused);
-      const finished = q.filter((j) => (j.convert || j.engine) && j.state === "done" && !modelJobsDone.current.has(j.id));
+      const finished = q.filter((j) => (j.convert || j.engine || j.benchmark) && j.state === "done" && !modelJobsDone.current.has(j.id));
       if (!finished.length) return;
       finished.forEach((j) => modelJobsDone.current.add(j.id));
       const fresh = finished.filter((j) => j.convert);
       for (const j of finished.filter((j) => j.engine)) notify.push("ok", "Engine ready", j.name.replace(/^Engine: /, ""));
+      for (const j of finished.filter((j) => j.benchmark)) notify.push("ok", j.name.replace(/^Benchmark: /, ""), `${j.detail} (frames per second through the model alone).`);
       api
         .models()
         .then((m) => {
@@ -244,7 +245,8 @@ export function App() {
                 })),
               },
             );
-          notify.push("ok", "Model converted", `${fresh.map((j) => j.name.replace(/^Convert: /, "")).join(", ")} is ready. Pick it in the Model layer.`);
+          const names = fresh.map((j) => j.name.replace(/^(Convert|Download): /, "")).join(", ");
+          notify.push("ok", "Model added", `${names} ${fresh.length === 1 ? "is" : "are"} ready. Pick it in the Model layer.`);
         })
         .catch(() => undefined);
     },
@@ -252,9 +254,9 @@ export function App() {
   );
 
   const buildEngine = useCallback(
-    (model: string, width: number, height: number) =>
+    (model: string, width: number, height: number, dynamic = false) =>
       api
-        .buildEngine(model, width, height)
+        .buildEngine(model, width, height, dynamic)
         .then((r) => (r.queued ? undefined : notify.push("info", "Nothing to build", r.message)))
         .catch((e: ApiError) => notify.push("danger", "Could not queue the engine build", e.message)),
     [notify],
@@ -1265,6 +1267,7 @@ export function App() {
             onImport={(kind) => void importFile(kind)}
             onOpenFolder={reveal}
             models={models}
+            onModels={setModels}
             onAddModel={addModel}
             onBuildEngine={buildEngine}
             queue={queue}

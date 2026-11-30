@@ -150,7 +150,16 @@ export interface Model {
   description?: string;
   arch?: string;
   /** Engines already built for this model on this computer. */
-  engines?: { width: number; height: number; precision: string; gpu: string; usable?: boolean }[];
+  engines?: { width: number; height: number; precision: string; gpu: string; usable?: boolean; fps?: number | null; dynamic?: boolean; benchmarks?: Record<string, number>; built_as?: string }[];
+  /** Who made it and its licence, when its model.toml says (catalog downloads). */
+  author?: string;
+  licence?: string;
+  /** Links from its model.toml (https only), and where its .onnx file is. */
+  licence_url?: string;
+  page?: string;
+  source_url?: string;
+  path?: string;
+  multiple_of?: number;
 }
 
 export interface ModelsInfo {
@@ -330,11 +339,15 @@ export interface QueueItem {
   detail: string;
   /** An engine build, queued ahead of the jobs that need it. */
   engine?: boolean;
-  /** Converting model weights to ONNX. */
+  /** Converting model weights to ONNX, or downloading a catalog model. */
   convert?: boolean;
+  /** Timing a model at a size (Library > Models > Benchmark). */
+  benchmark?: boolean;
   /** Engine builds: the model id and picture size. */
   model?: string;
   size?: number[];
+  /** An engine build asked for as dynamic (any size in a range). */
+  dynamic?: boolean;
   /** Unix seconds; 0 until it starts. */
   started?: number;
   finished?: number;
@@ -469,4 +482,22 @@ export interface TitleEpisode {
 export interface Skipped {
   file: string;
   why: string;
+}
+
+/** A model in the catalog (core/catalog.py), with whether it is installed or being downloaded. */
+export interface CatalogModel {
+  id: string;
+  name: string;
+  author: string;
+  scale: number;
+  description: string;
+  licence: string;
+  licence_url: string;
+  page: string;
+  url: string;
+  kind: "weights" | "onnx";
+  size: number;
+  sha256: string;
+  installed: boolean;
+  downloading: boolean;
 }

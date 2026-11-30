@@ -1,6 +1,6 @@
 import type {
   ArgProblem, Bootstrap, EncodePart, EncodeSimple, JobDetails, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe,
-  RecipeEntry, RuntimeStatus, StartCheck, Theme, Values, FilterEntry, FilterTest, Layer, CommandPreview, PreviewFrame, PreviewPicture, TrackChoice, TitleShow, TitleEpisode, Skipped,
+  RecipeEntry, RuntimeStatus, StartCheck, Theme, Values, FilterEntry, FilterTest, Layer, CommandPreview, PreviewFrame, PreviewPicture, TrackChoice, TitleShow, TitleEpisode, Skipped, CatalogModel,
 } from "./types";
 
 const TOKEN_KEY = "amberkit-token";
@@ -90,8 +90,8 @@ export const api = {
   models: () => call<ModelsInfo>("GET", "/api/models"),
   addModel: (path: string) =>
     call<ModelsInfo & { added?: ModelsInfo["models"][number]; converting?: string }>("POST", "/api/models/add", { path }),
-  buildEngine: (model: string, width: number, height: number) =>
-    call<{ queued: boolean; message: string }>("POST", "/api/models/engine", { model, width, height }),
+  buildEngine: (model: string, width: number, height: number, dynamic = false) =>
+    call<{ queued: boolean; message: string }>("POST", "/api/models/engine", { model, width, height, dynamic }),
   runtime: (refresh = false) => call<RuntimeStatus>("GET", `/api/runtime${refresh ? "?refresh=true" : ""}`),
   /** Each batch is one group's files with its recipe, and the names set for them in Tracks & names. */
   checkStart: (batches: StartBatch[]) => call<StartCheck>("POST", "/api/queue/check", { batches }),
@@ -102,6 +102,15 @@ export const api = {
     call<{ episodes: TitleEpisode[] }>("POST", "/api/titles/episodes", { show, seasons }),
   titleKey: (key?: string) =>
     key === undefined ? call<{ set: boolean; file: string }>("GET", "/api/titles/key") : call<{ set: boolean; file: string }>("POST", "/api/titles/key", { key }),
+  benchmarkModel: (model: string, width: number, height: number) => call<{ queued: boolean }>("POST", "/api/models/benchmark", { model, width, height }),
+  deleteModel: (model: string) => call<ModelsInfo & { deleted: string }>("POST", "/api/models/delete", { model }),
+  deleteEngines: (model: string) => call<ModelsInfo & { removed: number }>("POST", "/api/models/delete-engines", { model }),
+  engineCache: () => call<{ bytes: number; engines: number; folder: string }>("GET", "/api/engines"),
+  clearEngines: () => call<ModelsInfo & { removed: number; bytes: number }>("POST", "/api/engines/clear"),
+  catalog: () => call<{ models: CatalogModel[]; problems: string[]; convert: boolean }>("GET", "/api/catalog"),
+  /** The checksum and licence shown are sent back: the download is refused if the catalog changed since. */
+  catalogDownload: (model: string, sha256: string, licence: string) =>
+    call<{ queued: string }>("POST", "/api/catalog/download", { model, sha256, licence }),
   trackStarts: () => call<{ sources: Record<string, TrackChoice[]> }>("GET", "/api/project/starts"),
   removeSources: (sources: string[]) => call<{ removed: string[] }>("POST", "/api/project/remove", { sources }),
   saveProject: (groups: { id: string; kind: string; recipe: Recipe }[], files: Record<string, unknown>, closing = false) =>

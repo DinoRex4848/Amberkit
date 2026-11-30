@@ -13,10 +13,11 @@ from typing import Any, Callable
 import hashlib
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 
-from . import convert, engines, filters, models, outputs, paths, pipeline, probe, profiles, project, recipes, titles, tools, tracks
+from . import catalog, convert, engines, filters, models, outputs, paths, pipeline, probe, profiles, project, recipes, titles, tools, tracks
 from .models import Model
 from .indexer import Indexer
 from .preview import FrameCache, PreviewBusy, PreviewError, PreviewWorker, script_key
@@ -158,7 +159,8 @@ class Session:
         return Context(
             settings=self.settings(), ffmpeg=self.tool("ffmpeg"), ffprobe=self.tool("ffprobe"),
             find_model=lambda model_id: models.find(self.models_folder(), model_id),
-            engine_path=self.engine_path, engine_cache=self.engine_cache(), jobs_dir=self.jobs_dir(),
+            engine_path=self.engine_path, dynamic_engine=self.dynamic_engine, engine_cache=self.engine_cache(),
+            jobs_dir=self.jobs_dir(),
             models_folder=self.models_folder(), measure=self.measure, plugins=self.plugins(),
             mkvpropedit=self.mkvpropedit(),
         )
@@ -256,20 +258,35 @@ class Session:
             status["tensorrt"] = engines.trt_version()
             status["gpu"] = self._gpu_and_trt()[0]
         except Exception as exc:
-            problems.append(str(exc) if isinstance(exc, engines.EngineError)
+            problems.append(str(exc) if isinstance(exc, (engines.EngineError, SessionError))
                             else "TensorRT is not installed, so model layers cannot run. Run the setup script again.")
         self._runtime = status
         return status
 
     def _gpu_and_trt(self) -> tuple[str, str]:
         if self._gpu is None:
-            self._gpu = (engines.gpu_name(), engines.trt_version())
+            try:
+                self._gpu = (engines.gpu_name(), engines.trt_version())
+            except engines.EngineError as exc:
+                raise SessionError(str(exc)) from None
+            except ImportError:
+                raise SessionError("Model layers need TensorRT and an NVIDIA GPU, and TensorRT is not installed. "
+                                   "Run the setup script again (it installs the runtime extra).") from None
         return self._gpu
 
     def engine_path(self, model: Model, width: int, height: int, precision: str) -> Path | None:
+        """The engine a job at this size would use: one built for exactly this size (the fastest), or else a
+        dynamic engine that takes it. Settings > Engine shapes decides which kind is built when there is neither;
+        a dynamic engine already built is used whatever it says."""
         gpu, trt = self._gpu_and_trt()
-        return engines.find(self.engine_cache(), engines.EngineKey(self.model_hash(model), width, height, precision,
-                                                                   gpu, trt), model)
+        key = engines.EngineKey(self.model_hash(model), width, height, precision, gpu, trt)
+        return engines.find(self.engine_cache(), key, model) or engines.find_dynamic(self.engine_cache(), key, model)
+
+    def dynamic_engine(self, model: Model, width: int, height: int, precision: str) -> Path | None:
+        """A dynamic engine that takes this size, ignoring engines built for exactly it."""
+        gpu, trt = self._gpu_and_trt()
+        key = engines.EngineKey(self.model_hash(model), width, height, precision, gpu, trt)
+        return engines.find_dynamic(self.engine_cache(), key, model)
 
     # ------------------------------------------------------------ models
 
@@ -295,12 +312,22 @@ class Session:
             want = "fp16" if m.graph_precision == "fp16" or setting != "fp32" else "fp32"
             out.append({**m.to_dict(), "engines": [
                 {"width": e["width"], "height": e["height"], "precision": e["precision"], "gpu": e["gpu"],
+                 "fps": e.get("benchmark_fps"), "dynamic": bool(e.get("dynamic")),
+                 "built_as": e.get("built_as") or e["precision"],
+                 "benchmarks": e.get("benchmarks") if isinstance(e.get("benchmarks"), dict) else {},
                  # What a job would use now: this GPU, this TensorRT, the precision Settings ask for.
                  "usable": (e.get("gpu") == gpu and e.get("tensorrt") == trt and e["precision"] == want
                             and e.get("fp32_islands", engines.islands_for(m, want)) == engines.islands_for(m, want))}
                 for e in built if e.get("model_sha256") == digest
             ]})
         return {"models": out, "problems": problems, "folder": str(self.models_folder())}
+
+    def model_paths(self) -> set[str]:
+        """The .onnx files of the models in the models folder (whose folders the window may open)."""
+        try:
+            return {str(m.path) for m in models.list_models(self.models_folder())[0]}
+        except Exception:  # no models folder
+            return set()
 
     def add_model(self, path: Path) -> dict[str, Any]:
         """Add an .onnx model, or queue converting .pth / .safetensors weights into one."""
@@ -316,16 +343,170 @@ class Session:
         model = models.add(self.models_folder(), path)
         return {"added": model.to_dict(), **self.list_models()}
 
-    def build_engine(self, model_id: str, width: int, height: int) -> dict[str, Any]:
-        """Queue an engine build by hand, ahead of any job needing it."""
+    def benchmark(self, model_id: str, width: int, height: int) -> dict[str, Any]:
+        """Queue timing a model at a picture size, building its engine first if it is not built."""
+        if not (16 <= width <= 8192 and 16 <= height <= 8192):
+            raise SessionError("Choose a picture size between 16 and 8192 pixels.")
+        model = models.find(self.models_folder(), model_id)
+        precision = "fp16" if model.graph_precision == "fp16" or self.settings().get("models.precision") != "fp32" \
+            else "fp32"
+        need = pipeline.EngineNeed(model, width, height, precision)
+        depends = [] if self.engine_path(model, width, height, precision) else [self.queue.add_engine(need)]
+        self.queue.add_benchmark(need, depends)
+        self.queue.changed()
+        return {"queued": True}
+
+    def _model_busy(self, model_id: str | None) -> str:
+        """Why a model (with None, any model) cannot be deleted, or its engines removed, now: a waiting or
+        running job needs it."""
+        for j in self.queue.jobs():
+            if j.state not in ("queued", "running"):
+                continue
+            if j.need is not None and model_id in (None, j.need.model.id):
+                return f"{j.name} is in the queue. Cancel it first, or wait for it."
+            layers = (j.recipe or {}).get("video", {}).get("layers", []) if j.kind == "video" else []
+            if any(l.get("type") == "model" and l.get("enabled", True) and model_id in (None, l.get("model"))
+                   for l in layers):
+                return f"{j.name} in the queue uses {'this' if model_id else 'a'} model. Cancel it first, or wait for it."
+        return ""
+
+    @staticmethod
+    def _cannot(what: str, exc: OSError) -> SessionError:
+        """A file that could not be removed, in words (on Windows, usually one a program still has open)."""
+        name = Path(exc.filename).name if exc.filename else "a file"
+        return SessionError(f"{what}: {name} could not be removed ({exc.strerror or exc}). If a program has it open, "
+                            "close it and try again.")
+
+    def _engines_of(self, model: Model) -> list[Path]:
+        digest = self.model_hash(model)
+        out = []
+        for about in self.engine_cache().glob("*.json"):
+            try:
+                if json.loads(about.read_text(encoding="utf-8")).get("model_sha256") == digest:
+                    out.append(about.with_suffix(".engine"))
+            except (OSError, ValueError):
+                continue
+        return out
+
+    @staticmethod
+    def _remove_engine(engine: Path) -> None:
+        for path in (engine, engine.with_suffix(".json")):
+            path.unlink(missing_ok=True)
+
+    def delete_engines(self, model_id: str) -> dict[str, Any]:
+        """Remove the engines built for one model (they are built again when needed)."""
+        why = self._model_busy(model_id)
+        if why:
+            raise SessionError(why)
+        model = models.find(self.models_folder(), model_id)
+        found = self._engines_of(model)
+        try:
+            for engine in found:
+                self._remove_engine(engine)
+        except OSError as exc:
+            raise self._cannot(f"Not every engine of {model.name} was removed", exc) from None
+        self.queue.log(f"Removed {len(found)} engine{'s' if len(found) != 1 else ''} of {model.name}.")
+        return {"removed": len(found), **self.list_models()}
+
+    def delete_model(self, model_id: str) -> dict[str, Any]:
+        """Delete a model (its package folder, or its .onnx file) and the engines built for it."""
+        why = self._model_busy(model_id)
+        if why:
+            raise SessionError(why)
+        folder = self.models_folder()
+        model = models.find(folder, model_id)
+        package = model.path.parent
+        is_package = package.resolve() != folder.resolve() and package.parent.resolve() == folder.resolve()
+        built = self._engines_of(model)  # found by the model's checksum, so before it goes
+        # The model goes first, in one step: a package is moved to a hidden name (no longer a model) and then
+        # removed, so a file another program holds leaves either the whole model or none of it.
+        try:
+            if is_package:
+                hidden = package.with_name(f".{package.name}.deleting")
+                if hidden.exists():
+                    shutil.rmtree(hidden, ignore_errors=True)
+                package.rename(hidden)
+                shutil.rmtree(hidden, ignore_errors=True)
+            else:
+                model.path.unlink()
+        except OSError as exc:
+            raise self._cannot(f"{model.name} was not deleted", exc) from None
+        try:
+            for engine in built:
+                self._remove_engine(engine)
+        except OSError:
+            pass  # engines of a model that is gone are never used; Engines > clear removes them
+        self.queue.log(f"Deleted the model {model.name}.")
+        return {"deleted": model.name, **self.list_models()}
+
+    def engine_cache_size(self) -> dict[str, Any]:
+        cache = self.engine_cache()
+        files = [p for p in cache.glob("*") if p.is_file()] if cache.is_dir() else []
+        return {"bytes": sum(p.stat().st_size for p in files), "engines": sum(1 for p in files if p.suffix == ".engine"),
+                "folder": str(cache)}
+
+    def clear_engines(self) -> dict[str, Any]:
+        """Remove every built engine (they are built again when a job needs them)."""
+        why = self._model_busy(None)
+        if why:
+            raise SessionError(why)
+        cache = self.engine_cache()
+        removed = 0
+        try:
+            for engine in cache.glob("*.engine") if cache.is_dir() else []:
+                self._remove_engine(engine)
+                removed += 1
+            for timing in cache.glob("timing_*.cache") if cache.is_dir() else []:
+                timing.unlink(missing_ok=True)
+        except OSError as exc:
+            raise self._cannot(f"{removed} engines were removed, then it stopped", exc) from None
+        self.queue.log(f"Cleared the engine cache: {removed} engine{'s' if removed != 1 else ''} removed.")
+        return {"removed": removed, **self.engine_cache_size(), **self.list_models()}
+
+    def catalog(self) -> dict[str, Any]:
+        """The models that can be downloaded (Amberkit's catalog and any added in Settings), each saying
+        whether it is installed or being downloaded, and problems reading the catalogs."""
+        found, problems = catalog.entries(catalog.addresses(self.settings().get("models.catalogs")))
+        ids, sums = catalog.installed(self.models_folder())
+        busy = {j.download["id"] for j in self.queue.jobs() if j.kind == "download" and j.download
+                and j.state in ("queued", "running")}
+        for e in found:
+            e["installed"] = e["id"] in ids or e["sha256"] in sums
+            e["downloading"] = e["id"] in busy
+        return {"models": found, "problems": problems, "convert": convert.available()}
+
+    def download_model(self, model_id: str, sha256: str = "", licence: str = "") -> dict[str, Any]:
+        """Queue downloading a catalog model (its licence was shown and accepted in the window). With
+        ``sha256`` and ``licence``, the file and licence must still be the ones the window showed."""
+        found = {e["id"]: e for e in self.catalog()["models"]}
+        entry = found.get(model_id)
+        if entry is None:
+            raise SessionError("That model is not in the catalog any more. Open the catalog again.")
+        if (sha256 and sha256 != entry["sha256"]) or (licence and licence != entry["licence"]):
+            raise SessionError(f"The catalog's entry for {entry['name']} has changed since it was shown. Open the "
+                               "catalog again to see its licence.")
+        if entry["installed"]:
+            raise SessionError(f"{entry['name']} is already in your models.")
+        if entry["kind"] == "weights" and not convert.available():
+            raise SessionError(f"{entry['name']} comes as weights, and converting them needs PyTorch, which is not "
+                               "installed. Run the setup script again (it installs the convert extra).")
+        job = self.queue.add_download(entry)
+        self.queue.changed()
+        return {"queued": job}
+
+    def build_engine(self, model_id: str, width: int, height: int, dynamic: bool = False) -> dict[str, Any]:
+        """Queue an engine build by hand, ahead of any job needing it. ``dynamic`` builds one engine for any
+        size up to the cover size (or ``width``×``height``, when larger), whatever Settings > Engine shapes says."""
         if not (16 <= width <= 8192 and 16 <= height <= 8192):
             raise SessionError("Choose a picture size between 16 and 8192 pixels.")
         model = models.find(self.models_folder(), model_id)
         values = self.settings()
         precision = "fp16" if model.graph_precision == "fp16" or values.get("models.precision") != "fp32" else "fp32"
-        if self.engine_path(model, width, height, precision):
+        if dynamic and self.dynamic_engine(model, width, height, precision):
+            return {"queued": False, "message": f"{model.name} already has a dynamic engine that takes {width}×{height}."}
+        if not dynamic and self.engine_path(model, width, height, precision):
             return {"queued": False, "message": f"The engine for {model.name} at {width}×{height} is already built."}
-        self.queue.add_engine(pipeline.EngineNeed(model, width, height, precision))
+        self.queue.add_engine(pipeline.EngineNeed(model, width, height, precision, dynamic=dynamic))
         self.queue.changed()
         return {"queued": True, "message": ""}
 

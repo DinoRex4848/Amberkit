@@ -129,7 +129,19 @@ class Page(QWebEnginePage):
         return False
 
     def createWindow(self, _type):  # noqa: N802
-        return None
+        # A link that opens a new window (target="_blank"): a page that is never shown takes it and hands its
+        # address to the system browser. Scripts cannot open windows (JavascriptCanOpenWindows is off).
+        return Forward(self.profile(), self)
+
+
+class Forward(QWebEnginePage):
+    """Stands in for a new window: its first navigation opens in the system browser, then it goes away."""
+
+    def acceptNavigationRequest(self, url, nav_type, is_main_frame):  # noqa: N802
+        if url.scheme() in ("http", "https"):
+            QDesktopServices.openUrl(url)
+        self.deleteLater()
+        return False
 
 
 class Window(QMainWindow):

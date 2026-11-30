@@ -1,0 +1,101 @@
+# Amberkit's model catalog: models that can be downloaded from Library > Models > Catalog.
+#
+# Nothing here ships with Amberkit: each model downloads from its author's own release when you ask for it,
+# with its licence shown first, and is checked against the size and SHA-256 below before it is added.
+# Weights (.pth, .safetensors) are converted to ONNX after downloading; .onnx files are added as they are.
+#
+# More catalogs can be added in Settings > Models & engines > Catalog addresses: files in this same format.
+# See docs/how-it-works/models-and-engines.md#the-catalog.
+
+format = 1
+
+[[model]]
+id = "realesrgan-x4plus"
+name = "Real-ESRGAN x4plus"
+author = "Xintao Wang (xinntao)"
+scale = 4
+description = "The classic general-purpose 4× model for photos and real-world pictures. Heavy (ESRGAN)."
+licence = "BSD-3-Clause"
+licence_url = "https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE"
+page = "https://github.com/xinntao/Real-ESRGAN"
+url = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth"
+size = 67040989
+sha256 = "4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1"
+
+[[model]]
+id = "realesrgan-x2plus"
+name = "Real-ESRGAN x2plus"
+author = "Xintao Wang (xinntao)"
+scale = 2
+description = "The 2× version of Real-ESRGAN x4plus, for photos and real-world pictures. Heavy (ESRGAN)."
+licence = "BSD-3-Clause"
+licence_url = "https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE"
+page = "https://github.com/xinntao/Real-ESRGAN"
+url = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.1/RealESRGAN_x2plus.pth"
+size = 67061725
+sha256 = "49fafd45f8fd7aa8d31ab2a22d14d91b536c34494a5cfe31eb5d89c2fa266abb"
+
+[[model]]
+id = "realesrgan-x4plus-anime-6b"
+name = "Real-ESRGAN x4plus anime 6B"
+author = "Xintao Wang (xinntao)"
+scale = 4
+description = "Real-ESRGAN made smaller for anime illustrations and stills."
+licence = "BSD-3-Clause"
+licence_url = "https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE"
+page = "https://github.com/xinntao/Real-ESRGAN"
+url = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth"
+size = 17938799
+sha256 = "f872d837d3c90ed2e05227bed711af5671a6fd1c9f7d7e91c911a61f155e99da"
+
+[[model]]
+id = "realesr-animevideov3"
+name = "realesr-animevideov3"
+author = "Xintao Wang (xinntao)"
+scale = 4
+description = "A tiny, very fast 4× model made for anime video (Compact)."
+licence = "BSD-3-Clause"
+licence_url = "https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE"
+page = "https://github.com/xinntao/Real-ESRGAN"
+url = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-animevideov3.pth"
+size = 2504012
+sha256 = "b8a8376811077954d82ca3fcf476f1ac3da3e8a68a4f4d71363008000a18b75d"
+
+[[model]]
+id = "realesr-general-x4v3"
+name = "realesr-general-x4v3"
+author = "Xintao Wang (xinntao)"
+scale = 4
+description = "A small, fast general-purpose 4× model (Compact)."
+licence = "BSD-3-Clause"
+licence_url = "https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE"
+page = "https://github.com/xinntao/Real-ESRGAN"
+url = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth"
+size = 4885111
+sha256 = "8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292"
+
+[[model]]
+id = "2x-animesharpv4-rcan"
+name = "2x-AnimeSharpV4 (RCAN)"
+author = "Kim2091"
+scale = 2
+description = "A sharp 2× model for anime, from Kim2091's AnimeSharp series."
+licence = "CC BY-NC-SA 4.0"
+licence_url = "https://github.com/Kim2091/Kim2091-Models/blob/main/LICENSE.md"
+page = "https://github.com/Kim2091/Kim2091-Models/releases/tag/2x-AnimeSharpV4"
+url = "https://github.com/Kim2091/Kim2091-Models/releases/download/2x-AnimeSharpV4/2x-AnimeSharpV4_RCAN.safetensors"
+size = 31053198
+sha256 = "6470bb91d6622d6acdff81132c1a8615b961b919ce2b9a01ce993378500cfbe1"
+
+[[model]]
+id = "2x-animesharpv4-fast-rcan-pu"
+name = "2x-AnimeSharpV4 Fast"
+author = "Kim2091"
+scale = 2
+description = "A faster version of 2x-AnimeSharpV4, for anime video."
+licence = "CC BY-NC-SA 4.0"
+licence_url = "https://github.com/Kim2091/Kim2091-Models/blob/main/LICENSE.md"
+page = "https://github.com/Kim2091/Kim2091-Models/releases/tag/2x-AnimeSharpV4"
+url = "https://github.com/Kim2091/Kim2091-Models/releases/download/2x-AnimeSharpV4/2x-AnimeSharpV4_Fast_RCAN_PU.safetensors"
+size = 31359158
+sha256 = "b641c9eb10b43f26538177aa8f0fef8b9fc2a153afd1431d0a062a84c49ce6d0"

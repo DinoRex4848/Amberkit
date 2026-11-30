@@ -416,13 +416,16 @@ icon = "box"
     { value = "static", label = "Static: one size, fastest" },
     { value = "dynamic", label = "Dynamic: a range of sizes" },
   ]
+  help = "Static builds an engine for each picture size, the fastest way. Dynamic builds one engine per model for any size up to 1920×1088 (or the largest size it meets), so a folder of mixed sizes needs one build, at a little speed. An engine built for exactly a file's size is still used when there is one, and a dynamic engine already built is used with either choice: this decides what is built when there is neither."
+  wired = true
 
   [[category.setting]]
   key = "catalogs"
   label = "Catalog addresses"
   kind = "text"
   default = ""
-  help = "One address per line. Catalogs list models you can download."
+  help = "Addresses of more model catalogs (https), separated by spaces or commas: files in the same format as Amberkit's own catalog, such as a models repository's. They are read when you open the catalog."
+  wired = true
 
 [[category]]
 id = "runtime"

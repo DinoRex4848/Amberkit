@@ -1,9 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Box, Clapperboard, Copy, Download, FileCode, FolderOpen, Gauge, Globe, LayoutGrid, List, Pencil, Plus, RefreshCw, ScrollText, Trash2, Upload } from "lucide-react";
+import { CatalogDialog } from "../components/CatalogDialog";
+import { ModelDialog } from "../components/ModelDialog";
+import { Dialog } from "../components/Dialog";
+import { api, type ApiError } from "../lib/api";
 import { Eyebrow, Segmented, Tag } from "../components/controls";
 import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
 import { useNotify } from "../lib/notify";
-import { activeBuild, clock, sizeText } from "../lib/engines";
+import { activeBuild, clock, engineText, sizeText } from "../lib/engines";
 import { useProgress } from "../lib/progress";
 import type { FilterEntry, ModelsInfo, Profile, QueueItem, RecipeEntry } from "../lib/types";
 
@@ -43,7 +47,7 @@ const KIND: Record<Tab, { one: string; icon: ReactNode; milestone: string; banne
     icon: <Box size={22} />,
     milestone: "milestone 5",
     banner:
-      "AI models for upscaling. Add an .onnx model, or .pth / .safetensors weights, which are converted to ONNX. Right-click a model to build its engine ahead of time. The catalog arrives in milestone 5.",
+      "AI models for upscaling. Download one from the Catalog, or add an .onnx model or .pth / .safetensors weights, which are converted to ONNX. Right-click a model to build its engine ahead of time.",
   },
 };
 
@@ -69,6 +73,7 @@ export function LibraryView({
   onRename,
   models,
   onAddModel,
+  onModels,
   onOpenModels,
   onOpenEngines,
   onBuildEngine,
@@ -91,9 +96,11 @@ export function LibraryView({
   onRename: (kind: "recipe" | "filter" | "profile" | "model", item: { id: string; name: string; description?: string }) => void;
   models: ModelsInfo;
   onAddModel: () => void;
+  /** The model list changed here (a model or engines deleted). */
+  onModels: (m: ModelsInfo) => void;
   onOpenModels: () => void;
   onOpenEngines: () => void;
-  onBuildEngine: (model: string, width: number, height: number) => void;
+  onBuildEngine: (model: string, width: number, height: number, dynamic?: boolean) => void;
   queue: QueueItem[];
   /** Picture sizes of the open project's files, as "1920×1080". */
   sizes: string[];
@@ -105,6 +112,44 @@ export function LibraryView({
   const [view, setViewState] = useState<View>(lastView);
   const setTab = (t: Tab) => setTabState((lastTab = t));
   const setView = (v: View) => setViewState((lastView = v));
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  // The model whose details are open (Open… or a double-click).
+  const [details, setDetails] = useState<string | null>(null);
+  // A model, or every engine, about to be deleted: asked first.
+  const [confirm, setConfirm] = useState<{ title: string; body: string; action: string; run: () => Promise<void> } | null>(null);
+  const [cache, setCache] = useState<{ bytes: number; engines: number } | null>(null);
+  const readCache = () => api.engineCache().then(setCache).catch(() => undefined);
+  useEffect(() => {
+    if (tab === "models") void readCache();
+    // Built engines come and go with the queue.
+  }, [tab, models]);
+  const fail = (e: unknown) => notify.push("danger", "Could not do that", (e as ApiError).message);
+  const benchmark = (id: string, name: string, size: string) => {
+    const [w, h] = size.split("×").map(Number);
+    api
+      .benchmarkModel(id, w, h)
+      .then(() => notify.push("info", `Benchmarking ${name} at ${size}`, "It is in the queue (after its engine is built, if it is not yet)."))
+      .catch(fail);
+  };
+  const deleteEngines = (id: string, name: string) =>
+    api
+      .deleteEngines(id)
+      .then((r) => {
+        onModels(r);
+        notify.push("ok", `Removed ${r.removed} engine${r.removed === 1 ? "" : "s"} of ${name}`, "They are built again when a job needs them.");
+      })
+      .catch(fail);
+  // A dynamic engine covers 1920×1088, or the largest open file when that is larger.
+  const buildDynamic = (id: string) => {
+    const [w, h] = sizes.reduce(
+      (best, size) => {
+        const [sw, sh] = size.split("×").map(Number);
+        return [Math.max(best[0], sw || 0), Math.max(best[1], sh || 0)];
+      },
+      [1920, 1080],
+    );
+    onBuildEngine(id, w, h, true);
+  };
 
   const entries: Record<Tab, Entry[]> = {
     recipes: recipes.map((r) => ({ id: r.id, name: r.name, tag: r.builtin ? "BUILT IN" : "YOURS", description: r.description, builtin: r.builtin })),
@@ -115,11 +160,27 @@ export function LibraryView({
       // The user's own description; until there is one, what Amberkit knows about it. Engines are built
       // for each size when needed, so they are not listed here.
       const about = m.description || `${m.scale}× upscaler${m.arch ? ` · ${m.arch}` : ""} · ${m.precision.toUpperCase()}. Right-click > Rename to describe it.`;
+      const built = (m.engines ?? []).filter((x) => x.usable !== false);
+      const enginesText = built.length
+        ? ` Engines: ${built
+            .map((x) => {
+              const speeds = x.dynamic
+                ? Object.entries(x.benchmarks ?? {}).map(([size, fps]) => `${size.replace("x", "×")}: ${fps.toFixed(1)} fps`)
+                : x.fps
+                  ? [`${x.fps.toFixed(1)} fps`]
+                  : [];
+              return `${engineText(x)}${speeds.length ? ` (${speeds.join(", ")})` : ""}`;
+            })
+            .join(", ")}.`
+        : "";
+      const credit = m.author || m.licence ? ` ${[m.author && `By ${m.author}`, m.licence].filter(Boolean).join(" · ")}.` : "";
       return {
         id: m.id,
         name: m.name,
         tag: `${m.scale}×`,
-        description: busy ? `Building an engine for ${sizeText(busy.size![0], busy.size![1])}… ${m.description ?? ""}` : about,
+        description: busy
+          ? `Building ${busy.dynamic ? "a dynamic engine" : `an engine for ${sizeText(busy.size![0], busy.size![1])}`}… ${m.description ?? ""}`
+          : about + credit + enginesText,
         builtin: false,
       };
     }),
@@ -134,7 +195,9 @@ export function LibraryView({
         ? onUseProfile(e.id)
         : tab === "filters" && filterOf(e)
           ? onAddFilter(filterOf(e)!)
-          : notWired(`Open the ${e.name} ${kind.one}`, kind.milestone);
+          : tab === "models" && e.id
+            ? setDetails(e.id)
+            : notWired(`Open the ${e.name} ${kind.one}`, kind.milestone);
   const filterOf = (e: Entry) => filters.find((f) => f.id === e.id);
   const renameEntry = (e: Entry) => {
     if (!e.id || e.builtin) return;
@@ -157,7 +220,23 @@ export function LibraryView({
               if (e.id) onBuildEngine(e.id, w, h);
             },
           })),
-          { label: "Benchmark", icon: <Gauge size={14} />, onSelect: () => notWired("Benchmark a model", "milestone 5") },
+          {
+            label: "Build a dynamic engine (any size up to 1920×1088)",
+            icon: <RefreshCw size={14} />,
+            disabled: !!models.models.find((m) => m.id === e.id)?.engines?.some((x) => x.dynamic && x.usable !== false),
+            onSelect: () => e.id && buildDynamic(e.id),
+          },
+          ...[...new Set([...sizes, "1920×1080"])].map((size) => ({
+            label: `Benchmark at ${size}`,
+            icon: <Gauge size={14} />,
+            onSelect: () => e.id && benchmark(e.id, e.name, size),
+          })),
+          {
+            label: "Delete its engines",
+            icon: <Trash2 size={14} />,
+            disabled: !models.models.find((m) => m.id === e.id)?.engines?.length,
+            onSelect: () => e.id && void deleteEngines(e.id, e.name),
+          },
           { separator: true } as MenuItem,
         ]
       : []),
@@ -195,7 +274,18 @@ export function LibraryView({
             ? onDeleteProfile(profileOf(e)!)
             : tab === "filters" && filterOf(e)
               ? onDeleteFilter(filterOf(e)!)
-              : notWired(`Delete a ${kind.one}`, kind.milestone),
+              : tab === "models" && e.id
+                ? setConfirm({
+                    title: `Delete ${e.name}?`,
+                    body: "The model is deleted from your models folder, with the engines built for it. Recipes that use it will need another model. This cannot be undone.",
+                    action: "Delete the model",
+                    run: () =>
+                      api.deleteModel(e.id!).then((r) => {
+                        onModels(r);
+                        notify.push("ok", `Deleted ${r.deleted}`);
+                      }),
+                  })
+                : notWired(`Delete a ${kind.one}`, kind.milestone),
     },
   ];
 
@@ -229,7 +319,27 @@ export function LibraryView({
                 <button className="btn small" onClick={onOpenEngines} title="Engines built on this computer. Safe to delete; they are built again when needed">
                   <FolderOpen size={13} /> Engines folder
                 </button>
-                <button className="btn small" onClick={() => notWired("Model catalog", "milestone 5")}>
+                <button
+                  className="btn small"
+                  disabled={!cache?.engines}
+                  title="Delete every built engine. They are built again, for each size, when a job needs them"
+                  onClick={() =>
+                    setConfirm({
+                      title: "Clear all engines?",
+                      body: `${cache?.engines ?? 0} engines (${((cache?.bytes ?? 0) / 1e9).toFixed(1)} GB) are deleted. Each is built again, which takes a few minutes, the next time a job needs it.`,
+                      action: "Clear the engines",
+                      run: () =>
+                        api.clearEngines().then((r) => {
+                          onModels(r);
+                          setCache({ bytes: r.bytes, engines: 0 });
+                          notify.push("ok", `Cleared ${r.removed} engine${r.removed === 1 ? "" : "s"}`);
+                        }),
+                    })
+                  }
+                >
+                  <Trash2 size={13} /> Engines {cache ? `${(cache.bytes / 1e9).toFixed(1)} GB` : ""}
+                </button>
+                <button className="btn small" onClick={() => setCatalogOpen(true)} title="Download models from the catalog, with their licences">
                   <Globe size={13} /> Catalog
                 </button>
               </>
@@ -300,6 +410,61 @@ export function LibraryView({
           <Eyebrow small>DOUBLE-CLICK TO OPEN · RIGHT-CLICK FOR MORE</Eyebrow>
         </div>
       </section>
+      {confirm && (
+        <Dialog
+          title={confirm.title}
+          icon={<Trash2 size={17} className="danger-text" />}
+          onClose={() => setConfirm(null)}
+          actions={
+            <>
+              <span className="grow" />
+              <button className="btn" onClick={() => setConfirm(null)}>
+                Cancel
+              </button>
+              <button
+                className="btn danger"
+                onClick={() => {
+                  const run = confirm.run;
+                  setConfirm(null);
+                  run().catch(fail);
+                }}
+              >
+                {confirm.action}
+              </button>
+            </>
+          }
+        >
+          <p>{confirm.body}</p>
+        </Dialog>
+      )}
+      {details &&
+        (() => {
+          const m = models.models.find((x) => x.id === details);
+          if (!m) return null;
+          const busy = activeBuild(queue, m.id);
+          const entry = entries.models.find((x) => x.id === m.id)!;
+          return (
+            <ModelDialog
+              model={m}
+              building={busy ? (busy.dynamic ? "dynamic" : sizeText(busy.size![0], busy.size![1])) : ""}
+              onClose={() => setDetails(null)}
+              onRename={() => {
+                setDetails(null);
+                renameEntry(entry);
+              }}
+              onShowFile={() => void api.showFile(m.path ?? "").catch(fail)}
+              onBuildDynamic={() => buildDynamic(m.id)}
+              onBenchmark={() => benchmark(m.id, m.name, sizes[0] ?? "1920×1080")}
+              onDeleteEngines={() => void deleteEngines(m.id, m.name)}
+            />
+          );
+        })()}
+      {catalogOpen && (
+        <CatalogDialog
+          onClose={() => setCatalogOpen(false)}
+          onQueued={(name) => notify.push("ok", `Downloading ${name}`, "It is in the queue, and appears with your models when it is ready.")}
+        />
+      )}
     </div>
   );
 }

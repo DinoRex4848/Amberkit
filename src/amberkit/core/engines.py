@@ -50,11 +50,28 @@ class EngineKey:
     precision: str
     gpu: str
     trt: str
+    #: A dynamic engine runs any picture size up to ``width`` × ``height`` (Settings > Models & engines >
+    #: Engine shapes); a static one only that size, a little faster.
+    dynamic: bool = False
 
     @property
     def filename(self) -> str:
         gpu = re.sub(r"[^a-z0-9]+", "-", self.gpu.lower()).strip("-")
-        return f"{self.model_hash[:16]}_{self.width}x{self.height}_{self.precision}_{gpu}_trt{self.trt}.engine"
+        shape = f"dyn{self.width}x{self.height}" if self.dynamic else f"{self.width}x{self.height}"
+        return f"{self.model_hash[:16]}_{shape}_{self.precision}_{gpu}_trt{self.trt}.engine"
+
+
+#: The smallest picture a dynamic engine takes, and the size it covers at least, whatever size it is built
+#: for first: one engine then serves DVD, 720p and 1080p sources alike.
+DYNAMIC_MIN = 64
+DYNAMIC_COVER = (1920, 1088)
+
+
+def dynamic_max(width: int, height: int, multiple_of: int = 1) -> tuple[int, int]:
+    """The largest size a dynamic engine built for ``width`` × ``height`` takes."""
+    step = max(8, multiple_of)
+    up = lambda v: -(-v // step) * step  # noqa: E731
+    return up(max(DYNAMIC_COVER[0], width)), up(max(DYNAMIC_COVER[1], height))
 
 
 def gpu_name() -> str:
@@ -94,6 +111,25 @@ def list_built(folder: Path) -> list[dict]:
 def islands_for(model: Model, precision: str) -> str:
     """The fp32 islands an engine was built with: only a 16-bit engine from a 32-bit graph has them."""
     return model.fp32_islands if precision == "fp16" and model.graph_precision == "fp32" else ""
+
+
+def find_dynamic(folder: Path, key: EngineKey, model: Model | None = None) -> Path | None:
+    """A dynamic engine that takes ``key``'s picture size (the smallest one that does), or None."""
+    if not folder.is_dir():
+        return None
+    tail = EngineKey(key.model_hash, 0, 0, key.precision, key.gpu, key.trt).filename.split("_", 2)[2]
+    best = None
+    for path in folder.glob(f"{key.model_hash[:16]}_dyn*_{tail}"):
+        m = re.match(r"^dyn(\d+)x(\d+)$", path.name.split("_")[1])
+        if not m:
+            continue
+        w, h = int(m.group(1)), int(m.group(2))
+        if w < key.width or h < key.height or min(key.width, key.height) < DYNAMIC_MIN:
+            continue
+        found = find(folder, EngineKey(key.model_hash, w, h, key.precision, key.gpu, key.trt, True), model)
+        if found and (best is None or w * h < best[0]):
+            best = (w * h, found)
+    return best[1] if best else None
 
 
 def find(folder: Path, key: EngineKey, model: Model | None = None) -> Path | None:
@@ -189,17 +225,22 @@ def make_fp16(onnx: Any, model: Any, islands: str) -> int:
     return count
 
 
-def prepare_onnx(model: Model, width: int, height: int, precision: str, log: Callable[[str], None]) -> bytes:
-    """The model's graph fixed to one picture size and the requested precision."""
+def prepare_onnx(model: Model, width: int, height: int, precision: str, log: Callable[[str], None],
+                 dynamic: bool = False) -> bytes:
+    """The model's graph fixed to one picture size (or, ``dynamic``, any height and width) and the
+    requested precision."""
     import onnx
 
     graph_model = onnx.load(str(model.path))
     dims = graph_model.graph.input[0].type.tensor_type.shape.dim
     if len(dims) != 4:
         raise EngineError(f"{model.name}: the input must be an image tensor (batch, channels, height, width).")
-    for dim, value in zip(dims, (1, 3, height, width)):
+    for dim, value, name in zip(dims, (1, 3, height, width), ("", "", "height", "width")):
         dim.ClearField("dim_param")
-        dim.dim_value = value
+        if dynamic and name:
+            dim.dim_param = name
+        else:
+            dim.dim_value = value
     for dim in graph_model.graph.output[0].type.tensor_type.shape.dim:
         dim.ClearField("dim_param")
         dim.ClearField("dim_value")
@@ -260,15 +301,28 @@ def _monitor(stage: Callable[[str, float], None]) -> Any:
 
 
 def build(model: Model, width: int, height: int, precision: str, folder: Path,
-          log: Callable[[str], None] = print, stage: Callable[[str, float], None] | None = None) -> Path:
-    """Build, validate and cache an engine. Returns its path. Takes minutes."""
+          log: Callable[[str], None] = print, stage: Callable[[str, float], None] | None = None,
+          dynamic: bool = False) -> Path:
+    """Build, validate and cache an engine. Returns its path. Takes minutes. ``dynamic`` builds one that
+    takes any size up to ``dynamic_max`` (tuned for ``width`` × ``height``)."""
     import tensorrt as trt
 
     key = key_for(model, width, height, precision)
+    top = dynamic_max(width, height, model.multiple_of) if dynamic else (width, height)
+    if dynamic:
+        key = EngineKey(key.model_hash, top[0], top[1], precision, key.gpu, key.trt, True)
     target = folder / key.filename
-    log(f"Building an engine for {model.name} at {width}×{height} ({precision}) on {key.gpu}. "
-        "This takes a few minutes and happens once for this size.")
-    data = prepare_onnx(model, width, height, precision, log)
+    if dynamic:
+        log(f"Building a dynamic engine for {model.name}, for any size up to {top[0]}×{top[1]} (tuned for "
+            f"{width}×{height}, {precision}) on {key.gpu}. This takes a few minutes and happens once.")
+    else:
+        log(f"Building an engine for {model.name} at {width}×{height} ({precision}) on {key.gpu}. "
+            "This takes a few minutes and happens once for this size.")
+    # A model whose 16-bit engine did not match at another size is built in 32-bit straight away.
+    first = "fp32" if precision == "fp16" and model.graph_precision == "fp32" and _fell_back(folder, key) else precision
+    if first != precision:
+        log(f"{model.name} did not work in 16-bit float before, so this engine is built in 32-bit.")
+    data = prepare_onnx(model, width, height, first, log, dynamic)
 
     logger = trt.Logger(trt.Logger.WARNING)
     builder = trt.Builder(logger)
@@ -278,11 +332,16 @@ def build(model: Model, width: int, height: int, precision: str, folder: Path,
         errors = "; ".join(str(parser.get_error(i)) for i in range(parser.num_errors))
         raise EngineError(f"TensorRT could not read {model.name}: {errors or 'no details given'}")
     out_shape = tuple(int(v) for v in network.get_output(0).shape)
-    if out_shape[2:] != (height * model.scale, width * model.scale):
+    if not dynamic and out_shape[2:] != (height * model.scale, width * model.scale):
         raise EngineError(f"{model.name} gave a {out_shape[3]}×{out_shape[2]} picture, not the expected "
                           f"{width * model.scale}×{height * model.scale}. Check its scale.")
 
     config = builder.create_builder_config()
+    if dynamic:
+        low = max(DYNAMIC_MIN, model.multiple_of)
+        profile = builder.create_optimization_profile()
+        profile.set_shape(network.get_input(0).name, (1, 3, low, low), (1, 3, height, width), (1, 3, top[1], top[0]))
+        config.add_optimization_profile(profile)
     config.builder_optimization_level = OPTIMIZATION_LEVEL
     config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, WORKSPACE_GIB << 30)
     if stage is not None:
@@ -297,8 +356,27 @@ def build(model: Model, width: int, height: int, precision: str, folder: Path,
     if serialized is None:
         raise EngineError(f"TensorRT could not build an engine for {model.name}. The log has its messages.")
     engine_bytes = bytes(serialized)
-    log(f"Engine built in {(time.monotonic() - started) / 60:.1f} min. Checking it on a test picture.")
-    validate(engine_bytes, width, height)
+    log(f"Engine built in {(time.monotonic() - started) / 60:.1f} min. Checking it against the model run on the "
+        "CPU.")
+    built_as = first
+    try:
+        validate(engine_bytes, width, height, model, log)
+    except MismatchError as exc:
+        if not (first == "fp16" and model.graph_precision == "fp32"):
+            raise
+        # The model does not work in 16-bit float (blocks that overflow, unknown to Amberkit): built again
+        # in 32-bit, slower but right. The engine still serves jobs asking for this precision.
+        log(f"{exc} Building it again in 32-bit float, which is slower but right for this model.")
+        network = builder.create_network()
+        parser = trt.OnnxParser(network, logger)
+        if not parser.parse(prepare_onnx(model, width, height, "fp32", log, dynamic)):
+            raise EngineError(f"TensorRT could not read {model.name} in 32-bit float.") from None
+        serialized = builder.build_serialized_network(network, config)
+        if serialized is None:
+            raise EngineError(f"TensorRT could not build a 32-bit engine for {model.name}.") from None
+        engine_bytes = bytes(serialized)
+        validate(engine_bytes, width, height, model, log)
+        built_as = "fp32"
 
     folder.mkdir(parents=True, exist_ok=True)
     partial = target.with_name(target.name + ".partial")
@@ -309,18 +387,83 @@ def build(model: Model, width: int, height: int, precision: str, folder: Path,
     except OSError:
         pass  # the timing cache only speeds up later builds
     about = json.dumps({
-        "model": model.name, "model_file": model.path.name, "model_sha256": key.model_hash, "width": width,
-        "height": height, "precision": precision, "gpu": key.gpu, "tensorrt": key.trt,
+        "model": model.name, "model_file": model.path.name, "model_sha256": key.model_hash, "width": key.width,
+        "height": key.height, "precision": precision, "gpu": key.gpu, "tensorrt": key.trt,
         "fp32_islands": islands_for(model, precision), "optimization_level": OPTIMIZATION_LEVEL,
         "built": time.strftime("%Y-%m-%d %H:%M:%S"),
+        # "fp32" when a 16-bit build did not match the model and it was built in 32-bit instead.
+        **({"built_as": built_as} if built_as != precision else {}),
+        # A dynamic engine takes any size up to width × height; it was tuned for "tuned".
+        **({"dynamic": True, "tuned": [width, height]} if dynamic else {}),
     }, indent=2)
     target.with_suffix(".json").write_text(about, encoding="utf-8")
     log(f"Engine ready: {target.name}")
     return target
 
 
-def validate(engine_bytes: bytes, width: int, height: int) -> None:
-    """Run a test picture through the engine and refuse it if the result is not finite."""
+def _fell_back(folder: Path, key: EngineKey) -> bool:
+    """Whether an engine of this model, GPU and TensorRT had to be built in 32-bit after a 16-bit one did not
+    match the model."""
+    for about in folder.glob(f"{key.model_hash[:16]}_*.json") if folder.is_dir() else []:
+        try:
+            data = json.loads(about.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if (data.get("model_sha256") == key.model_hash and data.get("built_as") == "fp32"
+                and data.get("gpu") == key.gpu and data.get("tensorrt") == key.trt):
+            return True
+    return False
+
+
+class MismatchError(EngineError):
+    """The engine's picture differs from the model's own (run on the CPU) by more than precision explains."""
+
+
+#: How far a 16-bit engine may stray from the model run in 32-bit on the CPU: the mean difference, on a 0-1
+#: scale, over the compared region. 16-bit engines of working models stay far below (about 0.001 to 0.005).
+MISMATCH_LIMIT = 0.03
+
+
+def test_picture(width: int, height: int):
+    """A test picture with gradients, edges and fine detail, the same every time."""
+    import numpy as np
+
+    y, x = np.mgrid[0:height, 0:width].astype(np.float32)
+    rng = np.random.default_rng(7)
+    detail = rng.random((height, width), dtype=np.float32)
+    edges = ((x // 23 + y // 17) % 2).astype(np.float32)
+    return np.stack([x / max(1, width - 1), 0.25 + 0.5 * edges, 0.6 * (y / max(1, height - 1)) + 0.4 * detail])
+
+
+def reference(model: Model, crop, log: Callable[[str], None] = print):
+    """The model's own output for ``crop`` (3×H×W, 0-1), run on the CPU in its stored precision; None when
+    it cannot be (ONNX Runtime missing, or the model takes only one fixed size)."""
+    import numpy as np
+
+    try:
+        import onnxruntime as ort
+    except ImportError:
+        log("ONNX Runtime is not installed, so the engine is only checked for invalid numbers.")
+        return None
+    try:
+        options = ort.SessionOptions()
+        options.log_severity_level = 3
+        session = ort.InferenceSession(str(model.path), options, providers=["CPUExecutionProvider"])
+        inp = session.get_inputs()[0]
+        dtype = np.float16 if "float16" in inp.type else np.float32
+        return session.run(None, {inp.name: crop[None].astype(dtype)})[0][0].astype(np.float32)
+    except Exception as exc:  # noqa: BLE001 - a model fixed to one size, or one ONNX Runtime cannot run
+        log(f"The model could not be run on the CPU to compare with ({str(exc).splitlines()[0][:120]}); the engine "
+            "is only checked for invalid numbers.")
+        return None
+
+
+def validate(engine_bytes: bytes, width: int, height: int, model: Model | None = None,
+             log: Callable[[str], None] = print) -> float | None:
+    """Run a test picture through the engine. Refuse it if the result is not finite, or (with ``model``) if
+    it differs from the model run on the CPU over a crop of the picture by more than ``MISMATCH_LIMIT``. A
+    crop keeps the CPU's part to a second or two even for heavy models; only its inside is compared, since a
+    model sees past a crop's edges. Returns the mean difference, or None when it was not compared."""
     import numpy as np
     import tensorrt as trt
 
@@ -329,10 +472,33 @@ def validate(engine_bytes: bytes, width: int, height: int) -> None:
     engine = trt.Runtime(trt.Logger(trt.Logger.ERROR)).deserialize_cuda_engine(engine_bytes)
     if engine is None:
         raise EngineError("TensorRT built an engine it cannot load again.")
-    session = Session(engine)
-    y, x = np.mgrid[0:height, 0:width]
-    test = np.stack([x / width, y / height, np.full((height, width), 0.5)]).astype(session.dtype)
-    out = session.run(test)
+    session = Session(engine, (3, height, width))
+    test = test_picture(width, height)
+    out = session.run(test.astype(session.dtype)).astype(np.float32)
     if not np.isfinite(out).all():
         raise EngineError("The new engine gives invalid numbers (NaN or infinity). The model may need more blocks "
                           "kept in 32-bit float: set [precision] fp32_islands in its model.toml, or use fp32.")
+    if model is None:
+        return None
+    step = max(1, model.multiple_of)
+    size = min(192, width, height) // step * step
+    if size < 48:
+        return None
+    # Aligned to 64 pixels, so models working in windows (transformers) see the same windows.
+    x0 = max(0, (width // 2 - size // 2) // 64 * 64)
+    y0 = max(0, (height // 2 - size // 2) // 64 * 64)
+    x0, y0 = min(x0, width - size), min(y0, height - size)
+    ref = reference(model, test[:, y0:y0 + size, x0:x0 + size], log)
+    if ref is None:
+        return None
+    s, m = model.scale, min(24, size // 4) * model.scale
+    mine = out[:, y0 * s:(y0 + size) * s, x0 * s:(x0 + size) * s]
+    if ref.shape != mine.shape:
+        log("The model run on the CPU gave a picture of another size; the engine is only checked for invalid numbers.")
+        return None
+    diff = float(np.abs(np.clip(mine, 0, 1) - np.clip(ref, 0, 1))[:, m:-m, m:-m].mean())
+    if diff > MISMATCH_LIMIT:
+        raise MismatchError(f"The new engine's picture differs from the model's own by {diff:.3f} on average "
+                            f"(more than {MISMATCH_LIMIT}).")
+    log(f"Checked against the model run on the CPU: they match (mean difference {diff:.4f}).")
+    return diff

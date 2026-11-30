@@ -1272,3 +1272,64 @@
   gap: 8px;
   justify-content: space-between;
 }
+
+/* The model catalog. */
+.catalog {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.catalog-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+.catalog-main {
+  flex: 1;
+  min-width: 0;
+}
+.catalog-main p {
+  margin: 3px 0 0;
+}
+.catalog-title {
+  gap: 6px;
+  align-items: center;
+}
+.dialog-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.dialog-sections p {
+  margin: 4px 0 0;
+}
+.model-file {
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+}
+.model-file .mono {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.model-engines {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 4px;
+}
+.model-engines td {
+  padding: 4px 8px 4px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  vertical-align: middle;
+}
+.model-engine-actions {
+  gap: 6px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}

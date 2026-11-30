@@ -17,6 +17,15 @@ import type { EncodePart, Encoder, FilterEntry, Layer, ModelsInfo, Profile, Proj
 /** The preview keeps at least this much height; the bottom panel gives way first. */
 const PREVIEW_MIN = 260;
 
+// The Work view is left when another section opens; what it was showing is kept for when it comes back:
+// the frame in each file (by project and file, so another project starts at its own frames), the compare
+// mode, and the bottom panel's height.
+const kept: { frames: Record<string, number>; mode?: CompareMode; bottomHeight: number; collapsed: boolean } = {
+  frames: {},
+  bottomHeight: 230,
+  collapsed: false,
+};
+
 export function WorkView({
   project,
   setProject,
@@ -103,11 +112,14 @@ export function WorkView({
     part: "video",
     id: project.groups[0]?.recipe.video.layers.find((l) => l.enabled && l.settings.length)?.id ?? "",
   }));
-  const [mode, setMode] = useState<CompareMode>(defaultCompare);
-  // Where the preview is in each file, so going back to a file finds the same frame.
-  const [frames, setFrames] = useState<Record<string, number>>({});
-  const [bottomHeight, setBottomHeight] = useState(230);
-  const [collapsed, setCollapsed] = useState(false);
+  const [mode, setMode] = useState<CompareMode>(() => kept.mode ?? defaultCompare);
+  // Where the preview is in each file, so going back to a file (or to Work) finds the same frame.
+  const [frames, setFrames] = useState<Record<string, number>>(() => kept.frames);
+  const [bottomHeight, setBottomHeight] = useState(() => kept.bottomHeight);
+  const [collapsed, setCollapsed] = useState(() => kept.collapsed);
+  useEffect(() => {
+    Object.assign(kept, { frames, mode, bottomHeight, collapsed });
+  }, [frames, mode, bottomHeight, collapsed]);
 
   const source = project.sources.find((s) => s.id === selection.focus) ?? project.sources[0];
   const group = project.groups.find((g) => g.id === source?.group) ?? project.groups[0];
@@ -131,7 +143,8 @@ export function WorkView({
   // clicks never undo one another. Stable, so the memoised panels stay put.
   const groupId = group.id;
   const sourceId = source?.id ?? "";
-  const onFrame = useCallback((n: number) => setFrames((f) => ({ ...f, [sourceId]: n })), [sourceId]);
+  const frameKey = `${project.path || project.folder}\u0000${sourceId}\u0000${source?.name ?? ""}`;
+  const onFrame = useCallback((n: number) => setFrames((f) => ({ ...f, [frameKey]: n })), [frameKey]);
   const onTrim = useCallback(
     (trim: [number, number] | undefined) =>
       setProject((p) => ({ ...p, sources: p.sources.map((s) => (s.id === sourceId ? { ...s, trim } : s)) })),
@@ -303,7 +316,7 @@ export function WorkView({
       <PreviewStage
         source={source}
         recipe={group.recipe}
-        frame={frames[source.id] ?? 0}
+        frame={frames[frameKey] ?? 0}
         onFrame={onFrame}
         onTrim={onTrim}
         mode={mode}

@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import __version__
 from ..core import encode, filters, paths, probe, profiles, recipes, themes, tools
+from ..core.catalog import CatalogError
 from ..core.models import ModelError
 from ..core.session import ScriptError, Session, SessionError
 from ..core.settings import SettingsError, SettingsStore
@@ -84,7 +85,7 @@ def create_app(
         """Run a core call, turning its plain-language errors into 400 answers."""
         try:
             return fn(*args)
-        except (SessionError, ModelError, tools.ToolError, FileNotFoundError, ValueError) as exc:
+        except (SessionError, ModelError, CatalogError, tools.ToolError, FileNotFoundError, ValueError) as exc:
             raise HTTPException(400, str(exc)) from exc
         except KeyError:
             # A job or file id the window still shows but the core no longer has: send the real queue.
@@ -214,11 +215,12 @@ def create_app(
 
     @app.post("/api/shell/show-file")
     def show_file(path: str = Body(..., embed=True)) -> dict:
-        """Open the folder holding a finished output. Only outputs of this session's jobs."""
+        """Open the folder holding a finished output, a file in the project, or a model. Nothing else."""
         outputs = {j["output"] for j in session.queue.snapshot() if j["output"]}
         sources = {str(s.path) for s in session.project.sources}
-        if path not in outputs and path not in sources:
-            raise HTTPException(400, "Amberkit only opens folders of outputs it wrote and of files in the project.")
+        if path not in outputs and path not in sources and path not in session.model_paths():
+            raise HTTPException(400, "Amberkit only opens folders of outputs it wrote, of files in the project and "
+                                     "of models.")
         folder = Path(path).parent
         if shell is None:
             return {"opened": False, "path": str(folder)}
@@ -238,6 +240,15 @@ def create_app(
     @app.post("/api/project/remove")
     def remove_sources(sources: list[str] = Body(..., embed=True)) -> dict:
         return session.remove_sources(sources)
+
+    @app.get("/api/catalog")
+    def model_catalog() -> dict:
+        return plain(session.catalog)
+
+    @app.post("/api/catalog/download")
+    def catalog_download(model: str = Body(..., embed=True), sha256: str = Body("", embed=True),
+                         licence: str = Body("", embed=True)) -> dict:
+        return plain(session.download_model, model, sha256, licence)
 
     @app.post("/api/titles/search")
     def title_search(query: str = Body(..., embed=True)) -> dict:
@@ -381,8 +392,29 @@ def create_app(
 
     @app.post("/api/models/engine")
     def build_engine(model: str = Body(..., embed=True), width: int = Body(..., embed=True),
-                     height: int = Body(..., embed=True)) -> dict:
-        return plain(session.build_engine, model, width, height)
+                     height: int = Body(..., embed=True), dynamic: bool = Body(False, embed=True)) -> dict:
+        return plain(session.build_engine, model, width, height, dynamic)
+
+    @app.post("/api/models/benchmark")
+    def benchmark_model(model: str = Body(..., embed=True), width: int = Body(..., embed=True),
+                        height: int = Body(..., embed=True)) -> dict:
+        return plain(session.benchmark, model, width, height)
+
+    @app.post("/api/models/delete")
+    def delete_model(model: str = Body(..., embed=True)) -> dict:
+        return plain(session.delete_model, model)
+
+    @app.post("/api/models/delete-engines")
+    def delete_engines(model: str = Body(..., embed=True)) -> dict:
+        return plain(session.delete_engines, model)
+
+    @app.get("/api/engines")
+    def engine_cache() -> dict:
+        return session.engine_cache_size()
+
+    @app.post("/api/engines/clear")
+    def clear_engines() -> dict:
+        return plain(session.clear_engines)
 
     @app.get("/api/runtime")
     def runtime(refresh: bool = False) -> dict:
