@@ -85,6 +85,7 @@ class Job:
             # Which model an engine build is for, so the window can show it beside the model.
             "model": self.need.model.id if self.need else "",
             "size": [self.need.width, self.need.height] if self.need else [],
+            "dynamic": bool(self.need and self.need.dynamic),
             "started": self.started,
             "finished": self.finished,
         }
@@ -271,12 +272,15 @@ class Queue:
             for j in self._jobs:
                 n = j.need
                 if (j.kind == "engine" and j.state in ACTIVE and n and n.model.path == need.model.path
-                        and (n.width, n.height, n.precision) == (need.width, need.height, need.precision)):
+                        and (n.width, n.height, n.precision, n.dynamic)
+                        == (need.width, need.height, need.precision, need.dynamic)):
                     return j.id
+            what = "dynamic" if need.dynamic else f"{need.width}×{need.height}"
             job = Job(id=f"j{next(self._ids)}", kind="engine", need=need,
-                      name=f"Engine: {need.model.name} · {need.width}×{need.height}", route="Engine build")
+                      name=f"Engine: {need.model.name} · {what}", route="Engine build")
             self._jobs.append(job)
-        self.log(f"Queued an engine build for {need.model.name} at {need.width}×{need.height}.")
+        self.log(f"Queued a dynamic engine build for {need.model.name}." if need.dynamic
+                 else f"Queued an engine build for {need.model.name} at {need.width}×{need.height}.")
         return job.id
 
     def add_benchmark(self, need: EngineNeed, depends: list[str]) -> str:
@@ -481,12 +485,15 @@ class Queue:
     def _run_engine(self, job: Job, ctx: Context) -> None:
         need = job.need
         assert need is not None
-        if ctx.engine_path(need.model, need.width, need.height, need.precision):
+        dynamic = need.dynamic or ctx.settings.get("models.engine_shape") == "dynamic"
+        found = ctx.engine_path(need.model, need.width, need.height, need.precision)
+        # An engine asked for as dynamic is built even when one of exactly this size exists.
+        if found and (not need.dynamic or "_dyn" in Path(found).name):
             job.state, job.progress, job.detail = "done", 100, "Already built"
             return
         m = need.model
         spec = {"kind": "engine", "width": need.width, "height": need.height, "precision": need.precision,
-                "cache": str(ctx.engine_cache), "dynamic": ctx.settings.get("models.engine_shape") == "dynamic",
+                "cache": str(ctx.engine_cache), "dynamic": dynamic,
                 "model": {"id": m.id, "name": m.name, "path": str(m.path), "scale": m.scale,
                           "graph_precision": m.graph_precision, "fp32_islands": m.fp32_islands,
                           "multiple_of": m.multiple_of}}

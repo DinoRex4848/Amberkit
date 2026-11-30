@@ -19,7 +19,8 @@ An ONNX model is copied into your models folder as it is. Amberkit reads its sca
 ## Then
 
 - The first job at a picture size builds the model's **engine** (seconds to a few minutes), and checks it against the model run on the CPU. **Right-click > Build engine for** builds one ahead of time; **Benchmark at** a size tells how fast the model runs.
-- With many picture sizes in one folder, Settings > Models & engines > **Engine shapes > Dynamic** builds one engine for all of them.
+- With many picture sizes in one folder, Settings > Models & engines > **Engine shapes > Dynamic** builds one engine for all of them; **Right-click > Build a dynamic engine** builds one now, whatever the setting.
+- **Open…** (or a double-click) shows the model's details: its licence and links, its file, and its engines with their speeds.
 - **Rename…** gives a model a name and a description; **Delete** removes it with its engines.
 
 ## Sharing your models

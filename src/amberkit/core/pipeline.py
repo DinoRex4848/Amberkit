@@ -64,6 +64,8 @@ class EngineNeed:
     width: int
     height: int
     precision: str
+    #: Build a dynamic engine (any size in a range) whatever Settings > Engine shapes says: asked for by hand.
+    dynamic: bool = False
 
 
 @dataclass

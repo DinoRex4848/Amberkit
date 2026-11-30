@@ -154,6 +154,12 @@ export interface Model {
   /** Who made it and its licence, when its model.toml says (catalog downloads). */
   author?: string;
   licence?: string;
+  /** Links from its model.toml (https only), and where its .onnx file is. */
+  licence_url?: string;
+  page?: string;
+  source_url?: string;
+  path?: string;
+  multiple_of?: number;
 }
 
 export interface ModelsInfo {
@@ -340,6 +346,8 @@ export interface QueueItem {
   /** Engine builds: the model id and picture size. */
   model?: string;
   size?: number[];
+  /** An engine build asked for as dynamic (any size in a range). */
+  dynamic?: boolean;
   /** Unix seconds; 0 until it starts. */
   started?: number;
   finished?: number;

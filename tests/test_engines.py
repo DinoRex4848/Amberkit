@@ -109,3 +109,45 @@ def test_a_benchmark_builds_its_engine_first(tmp_path):
         assert [j.kind for j in jobs] == ["engine", "benchmark"] and jobs[1].depends == [jobs[0].id]
     finally:
         session.close()
+
+
+def test_a_dynamic_engine_can_be_asked_for_and_is_used_whatever_the_setting(tmp_path):
+    session, model, cache = _session_with_model(tmp_path)
+    try:
+        session._gpu = ("G", "10")
+        assert session.settings().get("models.engine_shape") == "static"
+        # None built: a dynamic engine is queued when asked for, a static one otherwise.
+        assert session.build_engine(model.id, 1920, 1080, dynamic=True)["queued"]
+        assert session.build_engine(model.id, 1920, 1080)["queued"]
+        needs = [j.need for j in session.queue.jobs()]
+        assert [n.dynamic for n in needs] == [True, False]
+        assert [j.name for j in session.queue.jobs()][0].endswith("dynamic")
+        # Once built, it serves any size it takes, with the setting on Static.
+        digest = models.file_hash(model.path)
+        key = engines.EngineKey(digest, 1920, 1088, "fp16", "G", "10", True)
+        (cache / key.filename).write_bytes(b"x")
+        (cache / key.filename).with_suffix(".json").write_text(json.dumps(
+            {"model_sha256": digest, "width": 1920, "height": 1088, "precision": "fp16", "gpu": "G",
+             "tensorrt": "10", "dynamic": True}), encoding="utf-8")
+        assert session.engine_path(model, 1280, 720, "fp16") == cache / key.filename
+        listed = session.list_models()["models"][0]["engines"]
+        assert [e["usable"] for e in listed if e["dynamic"]] == [True]
+        assert not session.build_engine(model.id, 1280, 720, dynamic=True)["queued"]
+        # A static engine of exactly the size is still preferred.
+        exact = engines.EngineKey(digest, 1280, 720, "fp16", "G", "10")
+        (cache / exact.filename).write_bytes(b"x")
+        assert session.engine_path(model, 1280, 720, "fp16") == cache / exact.filename
+    finally:
+        session.close()
+
+
+def test_a_models_details_carry_its_links_and_file(tmp_path):
+    folder = tmp_path / "models" / "m"
+    folder.mkdir(parents=True)
+    tiny_model(folder / "model.onnx")
+    (folder / "model.toml").write_text(
+        '[model]\nname = "M"\nscale = 2\nlicence_url = "https://example.org/l"\npage = "http://plain.example"\n'
+        '[source]\nurl = "https://example.org/m.pth"\n', encoding="utf-8")
+    d = models.list_models(tmp_path / "models")[0][0].to_dict()
+    assert d["licence_url"] == "https://example.org/l" and d["page"] == "" and d["source_url"].endswith("m.pth")
+    assert d["path"] == str(folder / "model.onnx")

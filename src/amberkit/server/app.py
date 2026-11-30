@@ -214,11 +214,12 @@ def create_app(
 
     @app.post("/api/shell/show-file")
     def show_file(path: str = Body(..., embed=True)) -> dict:
-        """Open the folder holding a finished output. Only outputs of this session's jobs."""
+        """Open the folder holding a finished output, a file in the project, or a model. Nothing else."""
         outputs = {j["output"] for j in session.queue.snapshot() if j["output"]}
         sources = {str(s.path) for s in session.project.sources}
-        if path not in outputs and path not in sources:
-            raise HTTPException(400, "Amberkit only opens folders of outputs it wrote and of files in the project.")
+        if path not in outputs and path not in sources and path not in session.model_paths():
+            raise HTTPException(400, "Amberkit only opens folders of outputs it wrote, of files in the project and "
+                                     "of models.")
         folder = Path(path).parent
         if shell is None:
             return {"opened": False, "path": str(folder)}
@@ -389,8 +390,8 @@ def create_app(
 
     @app.post("/api/models/engine")
     def build_engine(model: str = Body(..., embed=True), width: int = Body(..., embed=True),
-                     height: int = Body(..., embed=True)) -> dict:
-        return plain(session.build_engine, model, width, height)
+                     height: int = Body(..., embed=True), dynamic: bool = Body(False, embed=True)) -> dict:
+        return plain(session.build_engine, model, width, height, dynamic)
 
     @app.post("/api/models/benchmark")
     def benchmark_model(model: str = Body(..., embed=True), width: int = Body(..., embed=True),

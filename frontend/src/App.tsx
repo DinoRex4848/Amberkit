@@ -254,9 +254,9 @@ export function App() {
   );
 
   const buildEngine = useCallback(
-    (model: string, width: number, height: number) =>
+    (model: string, width: number, height: number, dynamic = false) =>
       api
-        .buildEngine(model, width, height)
+        .buildEngine(model, width, height, dynamic)
         .then((r) => (r.queued ? undefined : notify.push("info", "Nothing to build", r.message)))
         .catch((e: ApiError) => notify.push("danger", "Could not queue the engine build", e.message)),
     [notify],

@@ -90,8 +90,8 @@ export const api = {
   models: () => call<ModelsInfo>("GET", "/api/models"),
   addModel: (path: string) =>
     call<ModelsInfo & { added?: ModelsInfo["models"][number]; converting?: string }>("POST", "/api/models/add", { path }),
-  buildEngine: (model: string, width: number, height: number) =>
-    call<{ queued: boolean; message: string }>("POST", "/api/models/engine", { model, width, height }),
+  buildEngine: (model: string, width: number, height: number, dynamic = false) =>
+    call<{ queued: boolean; message: string }>("POST", "/api/models/engine", { model, width, height, dynamic }),
   runtime: (refresh = false) => call<RuntimeStatus>("GET", `/api/runtime${refresh ? "?refresh=true" : ""}`),
   /** Each batch is one group's files with its recipe, and the names set for them in Tracks & names. */
   checkStart: (batches: StartBatch[]) => call<StartCheck>("POST", "/api/queue/check", { batches }),

@@ -362,3 +362,18 @@ def test_command_preview(tmp_path):
                headers=HDR).json()
     assert r["route"] == "Encode → mux" and "libsvtav1" in r["commands"] and "Pilot.partial.mkv" in r["commands"]
     assert r["script"] == "" and c.get("/api/bootstrap", headers=HDR).json()["queue"] == []
+
+
+def test_show_file_opens_a_models_folder_and_nothing_else(tmp_path):
+    pytest.importorskip("onnx")
+    from amberkit.core import paths
+    from test_engines import tiny_model
+
+    folder = paths.data_dir() / "models"
+    folder.mkdir(parents=True, exist_ok=True)
+    tiny_model(folder / "tiny.onnx")
+    shell = FakeShell()
+    c = TestClient(create_app(TOKEN, web_dir=tmp_path, shell=shell), base_url="http://127.0.0.1:1")
+    r = c.post("/api/shell/show-file", json={"path": str(folder / "tiny.onnx")}, headers=HDR)
+    assert r.json()["opened"] is True and shell.revealed[-1] == folder
+    assert c.post("/api/shell/show-file", json={"path": str(tmp_path / "other.txt")}, headers=HDR).status_code == 400

@@ -88,3 +88,4 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] Model catalog: download a weights model and the ONNX one (2x-AnimeUp) on Windows, also behind a proxy if you use one: both download, pass their checksum, and appear in Library > Models; the licence links open in the browser.
 - [ ] Library > Models: Benchmark at 1920×1080, Delete its engines, Delete a model, and Engines > clear, on Windows. Deleting a model whose engine a preview or job just used may meet a locked file: a plain message, and nothing half-deleted.
 - [ ] Settings > Models & engines > Engine shapes > Dynamic: one engine is built for a folder of mixed sizes, and jobs at each size use it.
+- [ ] Library > Models > Open… on a model: Show in folder opens the folder holding its file in Explorer, and the licence and page links open in the browser. Right-click > Build a dynamic engine builds one with Engine shapes on Static.

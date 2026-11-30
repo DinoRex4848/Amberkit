@@ -146,7 +146,13 @@ Settings > Models & engines > **Engine shapes**:
 - **Static** (the default) builds an engine for each picture size. It is the fastest way, and a folder of one size needs one build.
 - **Dynamic** builds one engine per model that takes any size from 64×64 up to 1920×1088, or up to the largest size it is built for if that is bigger (sizes are rounded up to a multiple of 8). A folder of mixed sizes (DVD, 720p and 1080p episodes) then needs one build. It is tuned for the size it was first built for and runs other sizes a little slower. The file name says `dyn1920x1088` instead of one size.
 
-A job uses an engine built for exactly its size when there is one, and otherwise, with Dynamic chosen, a dynamic engine that takes the size (the smallest one that does). A size larger than every dynamic engine builds a new one that covers it.
+**Right-click a model > Build a dynamic engine** (or the button in its details) builds one by hand, whatever the setting says: it covers 1920×1088, or the largest open file when that is larger.
+
+A job uses an engine built for exactly its size when there is one, and otherwise a dynamic engine that takes the size (the smallest one that does), whichever Engine shapes is chosen: the setting decides what is built when neither exists. With Dynamic, a size larger than every dynamic engine builds a new one that covers it. To go back to an engine per size after building a dynamic one, delete the model's engines.
+
+### A model's details
+
+**Open…** in a model's right-click menu, or a double-click on its card, shows its details: what it is (scale, architecture, precision), who made it and its licence, with links to the licence, its page and where it was downloaded from (for catalog downloads), where its file is (**Show in folder**), and the engines built for it on this computer with their benchmark speeds. Engines that a job would not use now (built on another GPU or TensorRT, or at the other precision) are greyed. Its buttons build a dynamic engine, benchmark it, delete its engines, or rename it.
 
 ### Benchmark, deleting, and clearing engines
 

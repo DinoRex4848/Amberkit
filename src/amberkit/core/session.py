@@ -268,14 +268,12 @@ class Session:
         return self._gpu
 
     def engine_path(self, model: Model, width: int, height: int, precision: str) -> Path | None:
-        """The engine a job at this size would use: one built for exactly this size (the fastest), or else, with
-        Settings > Models & engines > Engine shapes on Dynamic, a dynamic engine that takes it."""
+        """The engine a job at this size would use: one built for exactly this size (the fastest), or else a
+        dynamic engine that takes it. Settings > Engine shapes decides which kind is built when there is neither;
+        a dynamic engine already built is used whatever it says."""
         gpu, trt = self._gpu_and_trt()
         key = engines.EngineKey(self.model_hash(model), width, height, precision, gpu, trt)
-        found = engines.find(self.engine_cache(), key, model)
-        if found is None and self.settings().get("models.engine_shape") == "dynamic":
-            found = engines.find_dynamic(self.engine_cache(), key, model)
-        return found
+        return engines.find(self.engine_cache(), key, model) or engines.find_dynamic(self.engine_cache(), key, model)
 
     # ------------------------------------------------------------ models
 
@@ -305,11 +303,17 @@ class Session:
                  "benchmarks": e.get("benchmarks") if isinstance(e.get("benchmarks"), dict) else {},
                  # What a job would use now: this GPU, this TensorRT, the precision Settings ask for.
                  "usable": (e.get("gpu") == gpu and e.get("tensorrt") == trt and e["precision"] == want
-                            and (not e.get("dynamic") or self.settings().get("models.engine_shape") == "dynamic")
                             and e.get("fp32_islands", engines.islands_for(m, want)) == engines.islands_for(m, want))}
                 for e in built if e.get("model_sha256") == digest
             ]})
         return {"models": out, "problems": problems, "folder": str(self.models_folder())}
+
+    def model_paths(self) -> set[str]:
+        """The .onnx files of the models in the models folder (whose folders the window may open)."""
+        try:
+            return {str(m.path) for m in models.list_models(self.models_folder())[0]}
+        except Exception:  # no models folder
+            return set()
 
     def add_model(self, path: Path) -> dict[str, Any]:
         """Add an .onnx model, or queue converting .pth / .safetensors weights into one."""
@@ -444,16 +448,20 @@ class Session:
         self.queue.changed()
         return {"queued": job}
 
-    def build_engine(self, model_id: str, width: int, height: int) -> dict[str, Any]:
-        """Queue an engine build by hand, ahead of any job needing it."""
+    def build_engine(self, model_id: str, width: int, height: int, dynamic: bool = False) -> dict[str, Any]:
+        """Queue an engine build by hand, ahead of any job needing it. ``dynamic`` builds one engine for any
+        size up to the cover size (or ``width``×``height``, when larger), whatever Settings > Engine shapes says."""
         if not (16 <= width <= 8192 and 16 <= height <= 8192):
             raise SessionError("Choose a picture size between 16 and 8192 pixels.")
         model = models.find(self.models_folder(), model_id)
         values = self.settings()
         precision = "fp16" if model.graph_precision == "fp16" or values.get("models.precision") != "fp32" else "fp32"
-        if self.engine_path(model, width, height, precision):
+        found = self.engine_path(model, width, height, precision)
+        if found and dynamic and "_dyn" in found.name:
+            return {"queued": False, "message": f"{model.name} already has a dynamic engine that takes {width}×{height}."}
+        if found and not dynamic:
             return {"queued": False, "message": f"The engine for {model.name} at {width}×{height} is already built."}
-        self.queue.add_engine(pipeline.EngineNeed(model, width, height, precision))
+        self.queue.add_engine(pipeline.EngineNeed(model, width, height, precision, dynamic=dynamic))
         self.queue.changed()
         return {"queued": True, "message": ""}
 

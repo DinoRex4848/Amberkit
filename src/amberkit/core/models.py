@@ -42,11 +42,17 @@ class Model:
     #: Who made it and under what licence, when its model.toml says (catalog downloads record both).
     author: str = ""
     licence: str = ""
+    #: Links from its model.toml: the licence text, the model's page, and where it was downloaded from.
+    licence_url: str = ""
+    page: str = ""
+    source_url: str = ""
 
     def to_dict(self) -> dict:
         return {"id": self.id, "name": self.name, "file": self.path.name, "scale": self.scale,
                 "precision": self.graph_precision, "islands": self.fp32_islands, "description": self.description,
-                "arch": self.arch, "author": self.author, "licence": self.licence}
+                "arch": self.arch, "author": self.author, "licence": self.licence,
+                "licence_url": self.licence_url, "page": self.page, "source_url": self.source_url,
+                "path": str(self.path), "multiple_of": self.multiple_of}
 
 
 def models_dir(setting: str = "") -> Path:
@@ -126,9 +132,18 @@ def inspect(onnx_path: Path, manifest: dict | None = None) -> Model:
         arch=str(meta.get("arch") or ""),
         author=str(meta.get("author") or ""),
         licence=str(meta.get("licence") or meta.get("license") or ""),
+        licence_url=_link(meta.get("licence_url")),
+        page=_link(meta.get("page")),
+        source_url=_link(((manifest or {}).get("source") or {}).get("url")),
     )
     _cache[key] = model
     return model
+
+
+def _link(value: object) -> str:
+    """A web link from a model.toml, kept only when it is https (it opens in the browser)."""
+    text = str(value or "")
+    return text if text.startswith("https://") else ""
 
 
 def list_models(folder: Path) -> tuple[list[Model], list[str]]:
