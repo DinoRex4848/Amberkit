@@ -107,6 +107,9 @@ class Context:
     plugins: set[str] | None = None
     #: MKVToolNix's mkvpropedit, for editing an output's names in place; None when it is not installed.
     mkvpropedit: Path | None = None
+    #: ``dynamic_engine(model, w, h, precision) -> Path | None``: a dynamic engine taking that size, ignoring
+    #: one built for exactly it (an engine asked for as dynamic is built even when such a one exists).
+    dynamic_engine: Callable | None = None
 
 
 def _clock() -> str:
@@ -284,8 +287,14 @@ class Queue:
         return job.id
 
     def add_benchmark(self, need: EngineNeed, depends: list[str]) -> str:
-        """Queue timing a model at a size (after its engine is built, if it must be)."""
+        """Queue timing a model at a size (after its engine is built, if it must be), unless the same one is
+        waiting."""
         with self._lock:
+            for j in self._jobs:
+                n = j.need
+                if (j.kind == "benchmark" and j.state in ACTIVE and n and n.model.path == need.model.path
+                        and (n.width, n.height, n.precision) == (need.width, need.height, need.precision)):
+                    return j.id
             job = Job(id=f"j{next(self._ids)}", kind="benchmark", need=need, depends=list(depends),
                       name=f"Benchmark: {need.model.name} · {need.width}×{need.height}", route="Benchmark")
             self._jobs.append(job)
@@ -485,10 +494,13 @@ class Queue:
     def _run_engine(self, job: Job, ctx: Context) -> None:
         need = job.need
         assert need is not None
-        dynamic = need.dynamic or ctx.settings.get("models.engine_shape") == "dynamic"
-        found = ctx.engine_path(need.model, need.width, need.height, need.precision)
-        # An engine asked for as dynamic is built even when one of exactly this size exists.
-        if found and (not need.dynamic or "_dyn" in Path(found).name):
+        from .engines import DYNAMIC_MIN
+
+        # A picture smaller than a dynamic engine's smallest size gets an engine of its own size.
+        dynamic = (need.dynamic or ctx.settings.get("models.engine_shape") == "dynamic") \
+            and min(need.width, need.height) >= DYNAMIC_MIN
+        look = ctx.dynamic_engine if need.dynamic and ctx.dynamic_engine else ctx.engine_path
+        if look(need.model, need.width, need.height, need.precision):
             job.state, job.progress, job.detail = "done", 100, "Already built"
             return
         m = need.model
@@ -553,7 +565,7 @@ class Queue:
         extra = catalog.manifest_extra(entry)
         try:
             if entry["kind"] == "onnx":
-                models.add_package(ctx.models_folder, got, entry["id"], extra)
+                models.add_package(ctx.models_folder, got, entry["id"], extra, scale=entry.get("scale") or 0)
             else:
                 if not convert.available():
                     raise RuntimeError("Converting weights needs PyTorch, which is not installed. Run the setup "

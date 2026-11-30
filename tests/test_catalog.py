@@ -92,7 +92,7 @@ def _serve(monkeypatch, data: bytes):
         def __exit__(self, *a):
             self.close()
 
-    monkeypatch.setattr(catalog.urllib.request, "urlopen", lambda request, timeout: Response(data))
+    monkeypatch.setattr(catalog, "_open", lambda request, timeout: Response(data))
 
 
 def test_a_download_is_checked_against_the_catalog(tmp_path, monkeypatch):
@@ -101,6 +101,11 @@ def test_a_download_is_checked_against_the_catalog(tmp_path, monkeypatch):
     seen = []
     got = catalog.download(_entry(data), tmp_path, lambda done, total: seen.append(done), lambda: False)
     assert got == tmp_path / "m.onnx" and got.read_bytes() == data and seen[-1] == len(data)
+    # A download that stops early says so, rather than blaming the catalog.
+    _serve(monkeypatch, data[:100])
+    with pytest.raises(catalog.CatalogError, match="stopped before the end"):
+        catalog.download(_entry(data, name="p.onnx"), tmp_path, lambda *a: None, lambda: False)
+    assert not list(tmp_path.glob("p.onnx*"))
     # A file that is not the one the catalog names is refused, and nothing is left behind.
     _serve(monkeypatch, b"something else" * 1000)
     with pytest.raises(catalog.CatalogError, match="checksum|larger"):
@@ -156,3 +161,73 @@ def test_a_multi_frame_model_is_refused_in_plain_words(tmp_path):
     onnx.save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)]), str(path))
     with pytest.raises(models.ModelError, match="5 frames at once"):
         models.inspect(path)
+
+
+def test_a_catalog_cannot_name_files_or_break_the_list():
+    sha = "a" * 64
+    text = f'''
+[[model]]
+id = "sneaky"
+url = 'https://host/a/..\\..\\..\\x\\evil.onnx'
+size = 10
+sha256 = "{sha}"
+licence = "MIT"
+
+[[model]]
+id = "con"
+url = "https://host/con.onnx"
+size = 10
+sha256 = "{sha}"
+licence = "MIT"
+
+[[model]]
+id = "huge"
+url = "https://host/h.onnx"
+size = inf
+sha256 = "{sha}"
+licence = "MIT"
+'''
+    found, problems = catalog.parse(text, "test")
+    assert [e["id"] for e in found] == ["sneaky"] and found[0]["file"] == "sneaky.onnx"
+    assert len(problems) == 2
+    assert catalog.parse('format = "one"', "odd")[1] == ["odd has a format that is not a number."]
+    found, problems = catalog.entries(["https://[::1", "https://bad\x00host/c.toml"])
+    assert len(found) >= 7 and len(problems) == 2
+
+
+def test_an_onnx_download_takes_the_catalogs_scale(tmp_path):
+    onnx = pytest.importorskip("onnx")
+    from onnx import TensorProto, helper
+
+    from amberkit.core import models
+
+    # A Resize upsampler: no DepthToSpace and open sizes, so the graph does not show its scale.
+    inp = helper.make_tensor_value_info("input", TensorProto.FLOAT, [1, 3, "h", "w"])
+    out = helper.make_tensor_value_info("output", TensorProto.FLOAT, [1, 3, "h2", "w2"])
+    scales = helper.make_tensor("scales", TensorProto.FLOAT, [4], [1, 1, 2, 2])
+    graph = helper.make_graph([helper.make_node("Resize", ["input", "", "scales"], ["output"])], "g", [inp], [out],
+                              [scales])
+    path = tmp_path / "resize.onnx"
+    onnx.save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)]), str(path))
+    with pytest.raises(models.ModelError, match="scale"):
+        models.inspect(path)
+    folder = tmp_path / "models"
+    folder.mkdir()
+    models.add_package(folder, path, "resize-2x", {}, scale=2)
+    assert models.list_models(folder)[0][0].scale == 2
+
+
+def test_a_download_is_refused_if_the_catalog_changed_since_its_licence_was_shown(tmp_path):
+    from amberkit.core.session import Session, SessionError
+    from amberkit.core.settings import SettingsStore
+
+    session = Session(SettingsStore())
+    session.queue._stopping = True
+    try:
+        entry = catalog.entries([])[0][0]
+        with pytest.raises(SessionError, match="has changed"):
+            session.download_model(entry["id"], "b" * 64, entry["licence"])
+        with pytest.raises(SessionError, match="has changed"):
+            session.download_model(entry["id"], entry["sha256"], "MIT")
+    finally:
+        session.close()

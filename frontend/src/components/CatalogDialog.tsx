@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { CircleAlert, Download, Globe, Scale } from "lucide-react";
 import { api, type ApiError } from "../lib/api";
+import { nonCommercial } from "../lib/engines";
 import type { CatalogModel } from "../lib/types";
 import { Eyebrow, Tag } from "./controls";
 import { Dialog } from "./Dialog";
@@ -36,7 +37,7 @@ export function CatalogDialog({ onClose, onQueued }: { onClose: () => void; onQu
     if (!asking) return;
     setBusy(true);
     try {
-      await api.catalogDownload(asking.id);
+      await api.catalogDownload(asking.id, asking.sha256, asking.licence);
       onQueued(asking.name);
       setAsking(null);
       void load();
@@ -52,11 +53,20 @@ export function CatalogDialog({ onClose, onQueued }: { onClose: () => void; onQu
       <Dialog
         title={`Download ${asking.name}?`}
         icon={<Scale size={17} className="accent-text" />}
-        onClose={() => setAsking(null)}
+        onClose={() => {
+          setAsking(null);
+          setError("");
+        }}
         actions={
           <>
             <span className="grow" />
-            <button className="btn" onClick={() => setAsking(null)}>
+            <button
+              className="btn"
+              onClick={() => {
+                setAsking(null);
+                setError("");
+              }}
+            >
               Back
             </button>
             <button className="btn primary" disabled={busy} onClick={() => void accept()}>
@@ -66,6 +76,12 @@ export function CatalogDialog({ onClose, onQueued }: { onClose: () => void; onQu
         }
       >
         <div className="dialog-sections">
+          {error && (
+            <div className="msg msg-warn">
+              <CircleAlert size={14} />
+              <span>{error}</span>
+            </div>
+          )}
           <section>
             <Eyebrow small>LICENCE</Eyebrow>
             <p>
@@ -74,7 +90,7 @@ export function CatalogDialog({ onClose, onQueued }: { onClose: () => void; onQu
             </p>
             <p className="muted small">
               The model is its author&apos;s, under this licence: read it before using the model
-              {asking.licence.includes("NC") ? " (NC means non-commercial use only)" : ""}.{" "}
+              {nonCommercial(asking.licence) ? " (NC means non-commercial use only)" : ""}.{" "}
               {asking.licence_url && (
                 <a href={asking.licence_url} target="_blank" rel="noreferrer">
                   Read the licence
@@ -140,7 +156,7 @@ export function CatalogDialog({ onClose, onQueued }: { onClose: () => void; onQu
               <div className="row catalog-title">
                 <strong>{m.name}</strong>
                 {m.scale > 0 && <Tag>{m.scale}×</Tag>}
-                <Tag kind={m.licence.includes("NC") ? "warn" : undefined} title="Licence">
+                <Tag kind={nonCommercial(m.licence) ? "warn" : undefined} title="Licence">
                   {m.licence}
                 </Tag>
               </div>
@@ -159,7 +175,10 @@ export function CatalogDialog({ onClose, onQueued }: { onClose: () => void; onQu
                 className="btn small"
                 disabled={m.kind === "weights" && !canConvert}
                 title={m.kind === "weights" && !canConvert ? "Converting weights needs PyTorch: run the setup script again" : `See its licence and download it`}
-                onClick={() => setAsking(m)}
+                onClick={() => {
+                  setError("");
+                  setAsking(m);
+                }}
               >
                 <Download size={13} /> Download…
               </button>

@@ -85,7 +85,8 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] Settings > Tools & runtime > MKVToolNix > Use my own, with a folder holding `mkvpropedit.exe`: in-place edits use it.
 - [ ] Show command for a file with Japanese or accented characters in its name, on the in-place and kept-output routes: the command is quoted so it runs when pasted into a terminal.
 - [ ] An mkvpropedit failure (a read-only file, for one) shows its message readably, also with a non-UTF-8 console code page.
-- [ ] Model catalog: download a weights model and the ONNX one (2x-AnimeUp) on Windows, also behind a proxy if you use one: both download, pass their checksum, and appear in Library > Models; the licence links open in the browser.
+- [ ] Model catalog: download a weights model on Windows (Amberkit's catalog has no ONNX entry now; add one through a catalog address of your own to try that path), also behind a proxy if you use one: both download, pass their checksum, and appear in Library > Models; the licence links open in the browser.
 - [ ] Library > Models: Benchmark at 1920×1080, Delete its engines, Delete a model, and Engines > clear, on Windows. Deleting a model whose engine a preview or job just used may meet a locked file: a plain message, and nothing half-deleted.
 - [ ] Settings > Models & engines > Engine shapes > Dynamic: one engine is built for a folder of mixed sizes, and jobs at each size use it.
 - [ ] Library > Models > Open… on a model: Show in folder opens the folder holding its file in Explorer, and the licence and page links open in the browser. Right-click > Build a dynamic engine builds one with Engine shapes on Static.
+- [ ] A catalog whose address ends in `..\..\x.onnx`-style backslashes downloads under the model's id inside Amberkit's cache folder, nowhere else; an id such as `con` is refused.

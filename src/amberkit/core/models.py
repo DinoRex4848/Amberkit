@@ -226,12 +226,13 @@ def rename(folder: Path, model_id: str, name: str, description: str | None = Non
     return inspect(path, tomllib.loads(manifest_path.read_text(encoding="utf-8")))
 
 
-def add_package(folder: Path, onnx: Path, model_id: str, extra: dict[str, Any]) -> Path:
+def add_package(folder: Path, onnx: Path, model_id: str, extra: dict[str, Any], scale: int = 0) -> Path:
     """Make a model package (``<id>/model.onnx`` and its model.toml) from a downloaded ONNX file, which is
-    moved into it. ``extra`` is what the manifest records (name, author, licence, source)."""
+    moved into it. ``extra`` is what the manifest records (name, author, licence, source); ``scale``, when the
+    catalog gives one, is used rather than read from the graph."""
     import tomli_w
 
-    model = inspect(onnx)  # refuse a broken file before keeping it
+    model = inspect(onnx, {"model": {"scale": scale}} if scale else None)  # refuse a broken file before keeping it
     target = folder / model_id
     if target.exists():
         raise ModelError(f"A model called {model_id} is already in the models folder.")
@@ -257,7 +258,7 @@ def add_package(folder: Path, onnx: Path, model_id: str, extra: dict[str, Any]) 
 def add(folder: Path, source: Path) -> Model:
     """Copy an ONNX file into the models folder and return it."""
     if source.suffix.lower() != ".onnx":
-        raise ModelError("Models must be .onnx files. Converting .pth and .safetensors arrives in milestone 5.")
+        raise ModelError("Models must be .onnx files, or .pth / .safetensors weights to convert.")
     inspect(source)  # refuse a broken file before copying it
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / source.name

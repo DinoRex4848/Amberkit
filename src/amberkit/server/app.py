@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import __version__
 from ..core import encode, filters, paths, probe, profiles, recipes, themes, tools
+from ..core.catalog import CatalogError
 from ..core.models import ModelError
 from ..core.session import ScriptError, Session, SessionError
 from ..core.settings import SettingsError, SettingsStore
@@ -84,7 +85,7 @@ def create_app(
         """Run a core call, turning its plain-language errors into 400 answers."""
         try:
             return fn(*args)
-        except (SessionError, ModelError, tools.ToolError, FileNotFoundError, ValueError) as exc:
+        except (SessionError, ModelError, CatalogError, tools.ToolError, FileNotFoundError, ValueError) as exc:
             raise HTTPException(400, str(exc)) from exc
         except KeyError:
             # A job or file id the window still shows but the core no longer has: send the real queue.
@@ -242,11 +243,12 @@ def create_app(
 
     @app.get("/api/catalog")
     def model_catalog() -> dict:
-        return session.catalog()
+        return plain(session.catalog)
 
     @app.post("/api/catalog/download")
-    def catalog_download(model: str = Body(..., embed=True)) -> dict:
-        return plain(session.download_model, model)
+    def catalog_download(model: str = Body(..., embed=True), sha256: str = Body("", embed=True),
+                         licence: str = Body("", embed=True)) -> dict:
+        return plain(session.download_model, model, sha256, licence)
 
     @app.post("/api/titles/search")
     def title_search(query: str = Body(..., embed=True)) -> dict:

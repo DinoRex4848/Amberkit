@@ -26,6 +26,7 @@ Run with ``--preview`` instead of a job file, it stays running and renders previ
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -128,7 +129,9 @@ def run_benchmark(job: dict) -> int:
         # A dynamic engine runs many sizes, each at its own speed: kept by size.
         data.setdefault("benchmarks", {})[f"{session.input_shape[2]}x{session.input_shape[1]}"] = round(fps, 2)
         data["benchmarked"] = time.strftime("%Y-%m-%d %H:%M:%S")
-        about.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        partial = about.with_name(about.name + ".partial")
+        partial.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        os.replace(partial, about)
     except (OSError, ValueError):
         pass
     emit("benchmark", fps=round(fps, 2))

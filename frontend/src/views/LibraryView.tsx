@@ -223,6 +223,7 @@ export function LibraryView({
           {
             label: "Build a dynamic engine (any size up to 1920×1088)",
             icon: <RefreshCw size={14} />,
+            disabled: !!models.models.find((m) => m.id === e.id)?.engines?.some((x) => x.dynamic && x.usable !== false),
             onSelect: () => e.id && buildDynamic(e.id),
           },
           ...[...new Set([...sizes, "1920×1080"])].map((size) => ({

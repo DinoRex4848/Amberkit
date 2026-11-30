@@ -21,6 +21,9 @@ export function hasEngine(model: Model | undefined, size: [number, number]): boo
 export const engineText = (e: { width: number; height: number; dynamic?: boolean }) =>
   e.dynamic ? `any size up to ${e.width}×${e.height}` : `${e.width}×${e.height}`;
 
+/** Whether a licence is non-commercial (CC BY-NC and the like; not NCSA). */
+export const nonCommercial = (licence: string) => /\bNC\b/.test(licence);
+
 export const sizeText = (w: number, h: number) => `${w}×${h}`;
 
 /** "1:05" from seconds. */

@@ -318,7 +318,11 @@ def build(model: Model, width: int, height: int, precision: str, folder: Path,
     else:
         log(f"Building an engine for {model.name} at {width}×{height} ({precision}) on {key.gpu}. "
             "This takes a few minutes and happens once for this size.")
-    data = prepare_onnx(model, width, height, precision, log, dynamic)
+    # A model whose 16-bit engine did not match at another size is built in 32-bit straight away.
+    first = "fp32" if precision == "fp16" and model.graph_precision == "fp32" and _fell_back(folder, key) else precision
+    if first != precision:
+        log(f"{model.name} did not work in 16-bit float before, so this engine is built in 32-bit.")
+    data = prepare_onnx(model, width, height, first, log, dynamic)
 
     logger = trt.Logger(trt.Logger.WARNING)
     builder = trt.Builder(logger)
@@ -354,11 +358,11 @@ def build(model: Model, width: int, height: int, precision: str, folder: Path,
     engine_bytes = bytes(serialized)
     log(f"Engine built in {(time.monotonic() - started) / 60:.1f} min. Checking it against the model run on the "
         "CPU.")
-    built_as = precision
+    built_as = first
     try:
         validate(engine_bytes, width, height, model, log)
     except MismatchError as exc:
-        if not (precision == "fp16" and model.graph_precision == "fp32"):
+        if not (first == "fp16" and model.graph_precision == "fp32"):
             raise
         # The model does not work in 16-bit float (blocks that overflow, unknown to Amberkit): built again
         # in 32-bit, slower but right. The engine still serves jobs asking for this precision.
@@ -395,6 +399,20 @@ def build(model: Model, width: int, height: int, precision: str, folder: Path,
     target.with_suffix(".json").write_text(about, encoding="utf-8")
     log(f"Engine ready: {target.name}")
     return target
+
+
+def _fell_back(folder: Path, key: EngineKey) -> bool:
+    """Whether an engine of this model, GPU and TensorRT had to be built in 32-bit after a 16-bit one did not
+    match the model."""
+    for about in folder.glob(f"{key.model_hash[:16]}_*.json") if folder.is_dir() else []:
+        try:
+            data = json.loads(about.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if (data.get("model_sha256") == key.model_hash and data.get("built_as") == "fp32"
+                and data.get("gpu") == key.gpu and data.get("tensorrt") == key.trt):
+            return True
+    return False
 
 
 class MismatchError(EngineError):

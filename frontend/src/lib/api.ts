@@ -108,7 +108,9 @@ export const api = {
   engineCache: () => call<{ bytes: number; engines: number; folder: string }>("GET", "/api/engines"),
   clearEngines: () => call<ModelsInfo & { removed: number; bytes: number }>("POST", "/api/engines/clear"),
   catalog: () => call<{ models: CatalogModel[]; problems: string[]; convert: boolean }>("GET", "/api/catalog"),
-  catalogDownload: (model: string) => call<{ queued: string }>("POST", "/api/catalog/download", { model }),
+  /** The checksum and licence shown are sent back: the download is refused if the catalog changed since. */
+  catalogDownload: (model: string, sha256: string, licence: string) =>
+    call<{ queued: string }>("POST", "/api/catalog/download", { model, sha256, licence }),
   trackStarts: () => call<{ sources: Record<string, TrackChoice[]> }>("GET", "/api/project/starts"),
   removeSources: (sources: string[]) => call<{ removed: string[] }>("POST", "/api/project/remove", { sources }),
   saveProject: (groups: { id: string; kind: string; recipe: Recipe }[], files: Record<string, unknown>, closing = false) =>

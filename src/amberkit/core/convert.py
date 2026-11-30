@@ -228,6 +228,7 @@ def convert(weights: Path, models_folder: Path, log: Callable[[str], None] = pri
     work.mkdir(parents=True)
     try:
         export(built.model, work / "model.onnx", log)
+        exporter = {"exporter": "torchscript", "opset": OPSET}
         try:
             checked(built.model, work / "model.onnx", built.scale, log)
         except ModelError as first:
@@ -236,6 +237,7 @@ def convert(weights: Path, models_folder: Path, log: Callable[[str], None] = pri
                 (work / "model.onnx").unlink(missing_ok=True)
                 export_dynamo(built.model, work / "model.onnx", log)
                 checked(built.model, work / "model.onnx", built.scale, log)
+                exporter = {"exporter": "dynamo", "opset": max(OPSET, 18)}
             except Exception as second:  # noqa: BLE001 - said in plain words below
                 if built.arch in TRANSFORMERS:
                     raise ModelError(f"{built.arch} is a transformer architecture: its export ties it to one picture "
@@ -247,7 +249,7 @@ def convert(weights: Path, models_folder: Path, log: Callable[[str], None] = pri
             "io": {"color": "rgb", "multiple_of": 1},
             "precision": {"default": "fp16", "fp32_islands": built.fp32_islands},
             # How the ONNX was made, so it can be made again (rule 2).
-            "source": {"weights": weights.name, "sha256": digest, "converter": "amberkit", "opset": OPSET},
+            "source": {"weights": weights.name, "sha256": digest, "converter": "amberkit", **exporter},
         }
         for table, values in (extra or {}).items():
             if isinstance(values, dict):

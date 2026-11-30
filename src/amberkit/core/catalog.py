@@ -10,6 +10,7 @@ its author and its licence.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import re
 import tomllib
 import urllib.error
@@ -23,7 +24,9 @@ FORMAT = 1
 USER_AGENT = "Amberkit (model catalog)"
 #: Catalog files are small; anything larger is not one.
 CATALOG_LIMIT = 1 << 20
-_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
+#: Ids become folder and file names: no trailing dot, and none of the names Windows keeps for devices.
+_ID = re.compile(r"^[a-z0-9](?:[a-z0-9._-]{0,78}[a-z0-9_-])?$")
+_RESERVED = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)")
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 WEIGHTS = (".pth", ".pt", ".safetensors", ".ckpt")
 
@@ -37,25 +40,30 @@ def _entry(raw: Any, where: str) -> dict[str, Any] | str:
     if not isinstance(raw, dict):
         return f"{where}: an entry is not a table"
     mid = str(raw.get("id") or "")
-    if not _ID.match(mid):
+    if not _ID.match(mid) or _RESERVED.match(mid):
         return f"{where}: {mid or 'an entry'} has no usable id (lower-case letters, digits, . _ -)"
     url = str(raw.get("url") or "")
     if not url.startswith("https://"):
         return f"{where}: {mid} must download over https"
-    name = url.split("?")[0].rsplit("/", 1)[-1]
-    kind = "onnx" if name.lower().endswith(".onnx") else "weights" if name.lower().endswith(WEIGHTS) else ""
-    if not kind:
+    last = url.split("?")[0].split("#")[0].rsplit("/", 1)[-1].lower()
+    ext = next((e for e in (".onnx", *WEIGHTS) if last.endswith(e)), "")
+    if not ext:
         return f"{where}: {mid} is neither an .onnx file nor model weights"
+    kind = "onnx" if ext == ".onnx" else "weights"
+    # The downloaded file is named after the id (already checked), never after the address.
+    name = mid + ext
     sha = str(raw.get("sha256") or "").lower()
     if not _SHA.match(sha):
         return f"{where}: {mid} has no SHA-256 to check the download against"
     try:
         size = int(raw.get("size") or 0)
         scale = int(raw.get("scale") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return f"{where}: {mid} has a size or scale that is not a number"
     if size <= 0:
         return f"{where}: {mid} has no size"
+    if scale not in (0, 1, 2, 3, 4, 8):
+        return f"{where}: {mid} has a scale Amberkit cannot use ({scale})"
     licence = str(raw.get("licence") or raw.get("license") or "").strip()
     if not licence:
         return f"{where}: {mid} does not say its licence"
@@ -76,7 +84,11 @@ def parse(text: str, where: str) -> tuple[list[dict[str, Any]], list[str]]:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         return [], [f"{where} could not be read: {exc}"]
-    if int(data.get("format", FORMAT) or FORMAT) > FORMAT:
+    try:
+        newer = int(data.get("format", FORMAT) or FORMAT) > FORMAT
+    except (TypeError, ValueError, OverflowError):
+        return [], [f"{where} has a format that is not a number."]
+    if newer:
         return [], [f"{where} was written for a newer Amberkit."]
     out, problems = [], []
     for raw in data.get("model", []) if isinstance(data.get("model"), list) else []:
@@ -88,15 +100,28 @@ def parse(text: str, where: str) -> tuple[list[dict[str, Any]], list[str]]:
 def _fetch(url: str) -> str:
     if not url.startswith("https://"):
         raise CatalogError(f"{url}: catalog addresses must start with https://")
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with _open(request, timeout=15) as response:
             data = response.read(CATALOG_LIMIT + 1)
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, http.client.HTTPException) as exc:
         raise CatalogError(f"{url} could not be read ({getattr(exc, 'reason', exc)}).") from None
     if len(data) > CATALOG_LIMIT:
         raise CatalogError(f"{url} is too large to be a catalog.")
     return data.decode("utf-8", errors="replace")
+
+
+class _HttpsOnly(urllib.request.HTTPRedirectHandler):
+    """Follows redirects only to https addresses (catalog files have no checksum to protect them)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        if not newurl.startswith("https://"):
+            raise urllib.error.URLError(f"it redirects to an address that is not https ({newurl.split('?')[0]})")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open(request: urllib.request.Request, timeout: float):  # noqa: ANN202
+    return urllib.request.build_opener(_HttpsOnly()).open(request, timeout=timeout)
 
 
 def entries(addresses: list[str], fetch: Callable[[str], str] = _fetch) -> tuple[list[dict[str, Any]], list[str]]:
@@ -134,7 +159,7 @@ def installed(models_folder: Path) -> tuple[set[str], set[str]]:
     for manifest in models_folder.glob("*/model.toml") if models_folder.is_dir() else []:
         try:
             data = tomllib.loads(manifest.read_text(encoding="utf-8"))
-        except (OSError, tomllib.TOMLDecodeError):
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
             continue
         source = data.get("source") if isinstance(data.get("source"), dict) else {}
         if source.get("catalog"):
@@ -156,7 +181,7 @@ def download(entry: dict[str, Any], folder: Path, progress: Callable[[int, int],
     h = hashlib.sha256()
     done = 0
     try:
-        with urllib.request.urlopen(request, timeout=30) as response, open(partial, "wb") as out:
+        with _open(request, timeout=30) as response, open(partial, "wb") as out:
             while True:
                 if stop():
                     out.close()
@@ -171,14 +196,22 @@ def download(entry: dict[str, Any], folder: Path, progress: Callable[[int, int],
                 h.update(chunk)
                 out.write(chunk)
                 progress(done, entry["size"])
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except urllib.error.HTTPError as exc:
+        partial.unlink(missing_ok=True)
+        raise CatalogError(f"{entry['name']} could not be downloaded: its address answered {exc.code} "
+                           f"({exc.reason}). The file may have moved; the catalog needs updating.") from None
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, http.client.HTTPException) as exc:
         partial.unlink(missing_ok=True)
         raise CatalogError(f"{entry['name']} could not be downloaded ({getattr(exc, 'reason', exc)}). Check the "
                            "internet connection and try again.") from None
     except CatalogError:
         partial.unlink(missing_ok=True)
         raise
-    if done != entry["size"] or h.hexdigest() != entry["sha256"]:
+    if done < entry["size"]:
+        partial.unlink(missing_ok=True)
+        raise CatalogError(f"The download of {entry['name']} stopped before the end. Check the internet connection "
+                           "and try again.")
+    if h.hexdigest() != entry["sha256"]:
         partial.unlink(missing_ok=True)
         raise CatalogError(f"{entry['name']} did not match the catalog's checksum, so it was not used. The file "
                            "may have changed at its source; the catalog needs updating.")

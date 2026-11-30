@@ -1,5 +1,5 @@
 import { Box, FolderOpen, Gauge, Pencil, RefreshCw, Trash2 } from "lucide-react";
-import { engineText } from "../lib/engines";
+import { engineText, nonCommercial } from "../lib/engines";
 import type { Model } from "../lib/types";
 import { Eyebrow, Tag } from "./controls";
 import { Dialog } from "./Dialog";
@@ -71,7 +71,7 @@ export function ModelDialog({
               {model.licence && (
                 <>
                   {" · "}
-                  <Tag kind={model.licence.includes("NC") ? "warn" : undefined} title="Licence">
+                  <Tag kind={nonCommercial(model.licence) ? "warn" : undefined} title="Licence">
                     {model.licence}
                   </Tag>
                 </>
@@ -121,7 +121,9 @@ export function ModelDialog({
                 {engines.map((e) => (
                   <tr key={`${e.dynamic ? "dyn" : ""}${e.width}x${e.height}${e.precision}${e.gpu}`} className={e.usable === false ? "muted" : undefined}>
                     <td>{engineText(e)}</td>
-                    <td>{e.precision.toUpperCase()}</td>
+                    <td title={e.built_as && e.built_as !== e.precision ? "Built in 32-bit: the model did not work in 16-bit float" : undefined}>
+                      {(e.built_as || e.precision).toUpperCase()}
+                    </td>
                     <td>
                       {e.dynamic
                         ? Object.entries(e.benchmarks ?? {})

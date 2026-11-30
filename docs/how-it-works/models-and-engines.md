@@ -43,8 +43,8 @@ Every key is optional except where Amberkit cannot tell (the scale of a model wh
 **Library > Models > Catalog** lists models you can download. Nothing in it ships with Amberkit: a model downloads from its author's own release when you ask for it.
 
 1. Pick a model and press **Download…**. Its **licence** is shown first, with links to the licence and the model's page. Some models are free for non-commercial use only (licences with NC, such as CC BY-NC-SA); the licence is the author's, so read it before using the model. Nothing downloads until you accept.
-2. The download shows in the queue. It is checked against the size and SHA-256 the catalog gives; a file that does not match is thrown away.
-3. Weights (`.pth`, `.safetensors`) are then converted to ONNX, as when you add them yourself (this needs the convert extra); an `.onnx` file is added as it is.
+2. The download shows in the queue. It is saved under the model's id (never a name taken from the address), and checked against the size and SHA-256 the catalog gives; a file that does not match is thrown away. A download that stops early says so, and an address that no longer answers says the catalog needs updating. If the catalog's entry changed between showing its licence and the download (a different file or licence), the download is refused and the catalog asks to be opened again.
+3. Weights (`.pth`, `.safetensors`) are then converted to ONNX, as when you add them yourself (this needs the convert extra); an `.onnx` file is added as it is, with the scale the catalog gives.
 4. The model package's `model.toml` records its author, licence, page and where it came from (catalog id, address, checksum). The catalog then shows it as **In your models**.
 
 Amberkit's own catalog (`src/amberkit/data/catalog.toml`) starts with models whose licences and downloads were checked:
@@ -57,7 +57,7 @@ Amberkit's own catalog (`src/amberkit/data/catalog.toml`) starts with models who
 | realesr-general-x4v3 | 4× | general, fast | BSD-3-Clause |
 | 2x-AnimeSharpV4, and its Fast version | 2× | anime | CC BY-NC-SA 4.0 |
 
-**More catalogs.** Settings > Models & engines > **Catalog addresses** takes the addresses (https) of more catalog files, separated by spaces or commas, such as a models repository's. They are read when the catalog opens; one that cannot be read is named at the top, and the rest still show. A model id already listed is not listed again.
+**More catalogs.** Settings > Models & engines > **Catalog addresses** takes the addresses (https) of more catalog files, separated by spaces or commas, such as a models repository's. They are read when the catalog opens, following redirects only to https addresses; one that cannot be read (or is not a catalog) is named at the top, and the rest still show. A model id already listed is not listed again.
 
 ### Catalog file format
 
@@ -67,10 +67,11 @@ TOML, with one `[[model]]` table per model:
 format = 1
 
 [[model]]
-id = "my-model-2x"                 # lower-case letters, digits, . _ -; also the model package's folder name
+id = "my-model-2x"                 # lower-case letters, digits, . _ - (not ending in a dot, nor a Windows device name
+                                   # such as con or nul); the model package's folder and the download's file name
 name = "My Model 2x"
 author = "Me"
-scale = 2
+scale = 2                          # 1, 2, 3, 4 or 8; used for an .onnx whose graph does not show it
 description = "What it is good for."
 licence = "CC-BY-4.0"              # required: shown before downloading
 licence_url = "https://..."        # optional links (https)
@@ -88,7 +89,7 @@ Adding a `.pth`, `.pt`, `.safetensors` or `.ckpt` file queues a **conversion**. 
 
 1. The weights are read. Checkpoints from trainers such as neosr and traiNNer keep them under `params_ema` or `params`; Amberkit finds them. `.pth` files are read in PyTorch's safe mode, which loads data only and never runs code from the file.
 2. The network is rebuilt. An **architecture adapter** handles architectures that need special care; everything else goes through [spandrel](https://github.com/chaiNNer-org/spandrel), which knows most published upscaling architectures (ESRGAN, Compact, SPAN, PLKSR, DAT, SwinIR and many more).
-3. It is exported to ONNX (opset 17, 32-bit, any picture size). Some architectures compute sizes in a way the classic exporter fixes to the test picture's size; when the check below finds that, PyTorch's newer exporter is tried instead (opset 18), which keeps the size open.
+3. It is exported to ONNX (opset 17, 32-bit, any picture size). Some architectures compute sizes in a way the classic exporter fixes to the test picture's size; when the check below finds that, PyTorch's newer exporter is tried instead (opset 18), which keeps the size open. The `model.toml` records which exporter and opset were used.
 4. The export is run through ONNX Runtime and compared with PyTorch on a test picture. One that does not match is refused.
 5. It is saved as a model package: a folder in the models folder holding `model.onnx` and a `model.toml` that records the name, scale, the blocks to keep in 32-bit, and which weights file it came from (with its checksum).
 
@@ -126,7 +127,7 @@ The GPU does not run the ONNX file directly. TensorRT turns it into an **engine*
 - The engine's file name records the model's checksum, the size, the precision, the GPU and the TensorRT version. A new GPU, a new TensorRT or an edited model simply builds a new engine; nothing has to be cleared by hand. A driver update alone does not need one.
 - The `.json` beside each engine also records the fp32 islands it was built with and the builder level. If either no longer matches (say `fp32_islands` was changed in a model's `model.toml`), the engine is built again.
 - Every new engine is **checked before it is used**. A test picture (gradients, edges and fine detail) goes through it, and a crop of the same picture goes through the model itself, run on the CPU by ONNX Runtime in the model's own precision. The inside of the crop is compared (a model sees past a crop's edges, so its border is left out); the crop keeps the CPU's part to a second or two even for heavy models, and is placed on a 64-pixel grid so models that work in windows (transformers) see the same windows. A working 16-bit engine differs by about 0.001 on average (on a 0 to 1 scale); more than 0.03 means the engine is wrong. The log says how close it came. An engine that gives invalid numbers (NaN or infinity) is refused.
-- **Automatic precision fallback.** When a 16-bit engine of a 32-bit model does not match (blocks that overflow in 16-bit, which Amberkit does not know of for that model), it is built again in 32-bit, slower but right, and the log says so. Its `.json` records `built_as = "fp32"`. A model that takes only one fixed picture size, or one ONNX Runtime cannot run, is checked for invalid numbers only, and the log says why.
+- **Automatic precision fallback.** When a 16-bit engine of a 32-bit model does not match (blocks that overflow in 16-bit, which Amberkit does not know of for that model), it is built again in 32-bit, slower but right, and the log says so. Its `.json` records `built_as = "fp32"`, the model's details list it as FP32, and later engines of that model on the same GPU and TensorRT are built in 32-bit straight away. A model that takes only one fixed picture size, or one ONNX Runtime cannot run, is checked for invalid numbers only, and the log says why.
 - Engines are kept apart from models, in Amberkit's data folder under `engines` (on Linux `~/.local/share/Amberkit/engines`, on Windows `%APPDATA%\Amberkit\engines`), or in Settings > Models & engines > Engine cache folder. **Library > Models > Engines folder** opens it. Each engine has a `.json` beside it saying which model, size, GPU and TensorRT it was built for. Deleting them is safe: they are built again when needed.
 
 ### Seeing what is built
@@ -144,7 +145,7 @@ TensorRT reports its build in phases. The longest is timing each layer of the mo
 Settings > Models & engines > **Engine shapes**:
 
 - **Static** (the default) builds an engine for each picture size. It is the fastest way, and a folder of one size needs one build.
-- **Dynamic** builds one engine per model that takes any size from 64×64 up to 1920×1088, or up to the largest size it is built for if that is bigger (sizes are rounded up to a multiple of 8). A folder of mixed sizes (DVD, 720p and 1080p episodes) then needs one build. It is tuned for the size it was first built for and runs other sizes a little slower. The file name says `dyn1920x1088` instead of one size.
+- **Dynamic** builds one engine per model that takes any size from 64×64 up to 1920×1088, or up to the largest size it is built for if that is bigger (sizes are rounded up to a multiple of 8). A folder of mixed sizes (DVD, 720p and 1080p episodes) then needs one build. It is tuned for the size it was first built for and runs other sizes a little slower. The file name says `dyn1920x1088` instead of one size. A picture with a side under 64 pixels gets an engine of its own size instead.
 
 **Right-click a model > Build a dynamic engine** (or the button in its details) builds one by hand, whatever the setting says: it covers 1920×1088, or the largest open file when that is larger.
 
@@ -162,7 +163,9 @@ Right-click a model in **Library > Models**:
 - **Delete its engines** removes the engines built for that model; they are built again when a job needs them.
 - **Delete** removes the model from your models folder (its package folder, or its `.onnx` file) with its engines, after asking. A model a waiting or running job uses cannot be deleted: cancel the job first.
 
-The **Engines** button in Library > Models shows the engine cache's size and clears every engine (and the timing caches), after asking. Clearing waits while an engine build, a benchmark or a job using a model is in the queue.
+The **Engines** button in Library > Models shows the engine cache's size and clears every engine (and the timing caches), after asking. Clearing waits while an engine build, a benchmark or a job using a model is in the queue, waiting or running.
+
+A file that cannot be removed (on Windows, usually one a program still has open) stops a delete with a message naming it. A model is deleted in one step, so it is either still there whole or gone; engines left behind by a model that is gone are never used, and Engines clears them.
 
 ### Precision
 

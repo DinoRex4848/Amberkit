@@ -150,7 +150,7 @@ export interface Model {
   description?: string;
   arch?: string;
   /** Engines already built for this model on this computer. */
-  engines?: { width: number; height: number; precision: string; gpu: string; usable?: boolean; fps?: number | null; dynamic?: boolean; benchmarks?: Record<string, number> }[];
+  engines?: { width: number; height: number; precision: string; gpu: string; usable?: boolean; fps?: number | null; dynamic?: boolean; benchmarks?: Record<string, number>; built_as?: string }[];
   /** Who made it and its licence, when its model.toml says (catalog downloads). */
   author?: string;
   licence?: string;
