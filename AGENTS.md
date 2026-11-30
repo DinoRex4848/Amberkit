@@ -6,7 +6,7 @@ Instructions for anyone changing this repo, person or AI. Read this before writi
 
 Amberkit is an open-source media toolkit for Linux and Windows: AI upscaling (VapourSynth + vs-mlrt/TensorRT), VapourSynth filters, re-encoding, remuxing and metadata, on single files or whole season folders. A Python core, a web UI (React + TypeScript + Vite) shown in a PySide6 Qt WebEngine window, talking over a loopback HTTP + WebSocket server.
 
-Start with [docs/developer/architecture.md](docs/developer/architecture.md) and [docs/developer/setup.md](docs/developer/setup.md).
+Start with [docs/developer/architecture.md](docs/developer/architecture.md) and [docs/developer/setup.md](docs/developer/setup.md). What is left to do, before and for the release, is in [docs/developer/roadmap.md](docs/developer/roadmap.md): pick work from there, and remove an item in the same change that finishes it.
 
 ## Rules of the road
 

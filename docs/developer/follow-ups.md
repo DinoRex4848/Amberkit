@@ -1,6 +1,6 @@
 # Follow-ups
 
-Known gaps that were found in review but cannot be finished or properly tested yet. Each one names the milestone where it should be settled. When you fix one, delete its entry in the same change.
+Known gaps that were found in review but cannot be finished or properly tested yet, in detail. [What's left](roadmap.md) is the overview of all remaining work. When you fix one, delete its entry here and there in the same change.
 
 ## Release checks
 

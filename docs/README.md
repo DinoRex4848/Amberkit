@@ -27,6 +27,7 @@ More arrives with each feature: getting started, use cases, reference and troubl
 - [Development setup](developer/setup.md): Linux and Windows
 - [Architecture overview](developer/architecture.md): how the pieces fit together
 - [Design language](design-language.md): colour tokens, type, controls, layout
+- [What's left](developer/roadmap.md): the work remaining before and for the release
 - [Follow-ups](developer/follow-ups.md): known gaps to settle in later milestones
 
 ## Status
