@@ -13,7 +13,7 @@ need uv "Install it from https://docs.astral.sh/uv/getting-started/installation/
 need npm "Install Node.js 20 or newer from https://nodejs.org/"
 
 echo "--- Python environment"
-uv sync --extra desktop --extra runtime --extra convert
+uv sync --extra desktop --extra runtime --extra convert --extra vsjetpack
 
 echo "--- Frontend packages"
 (cd frontend && npm ci)

@@ -1,6 +1,6 @@
 # VS filters
 
-A **VS filter** is a saved piece of VapourSynth script that works on the picture as it passes through a video layer. Amberkit ships eight; your own are the same kind of file, so anything Amberkit ships can also be made by hand (rule 6).
+A **VS filter** is a saved piece of VapourSynth script that works on the picture as it passes through a video layer. Amberkit ships nine; your own are the same kind of file, so anything Amberkit ships can also be made by hand (rule 6).
 
 ## The built-in filters
 
@@ -12,12 +12,27 @@ A **VS filter** is a saved piece of VapourSynth script that works on the picture
 | Denoise (Light) | Denoise | Gentle non-local means denoise on the graphics card. | knlm (KNLMeansCL, OpenCL) |
 | Denoise (Strong) | Denoise | The same over neighbouring frames, for grainy sources. | knlm |
 | Deband | Clean up | Smooths banding in gradients, leaving edges alone. | built in |
+| Deep Clean | Clean up | A thorough clean-up for compressed Blu-ray and web sources. See below. | vsjetpack (optional extra) |
 | Sharpen | Detail | Contrast Adaptive Sharpening. | cas |
 | Grain | Detail | Fine grain that changes every frame. | akarin |
 
-The plugins are installed with Amberkit's runtime (`pyproject.toml`, the `runtime` extra), at exact versions (rule 11). A filter whose plugin is missing is refused before the job starts, naming the plugin.
+The plugins are installed with Amberkit's runtime (`pyproject.toml`, the `runtime` extra), at exact versions (rule 11). Deep Clean's are the exception: they come in the optional `vsjetpack` extra (below). A filter whose plugin is missing is refused before the job starts, naming the plugin.
 
 A filter at 0 (Denoise strength, Sharpen sharpness, Deband threshold, Grain amount) is left out of the job entirely (rule 7).
+
+### Deep Clean
+
+Several clean-up steps in one layer, built on [vsjetpack](https://github.com/Jaded-Encoding-Thaumaturgy/vs-jetpack). It is slower than the other filters, and much better on compression noise (the "mosquito" noise around lines and in flat areas). Put it above any model layer. The steps run in this order, each only when its setting asks for it:
+
+1. **Descale**: undoes the studio's upscale to its native height with the chosen kernel, then enlarges again with NNEDI3. Only the brightness is redone, and the picture keeps its size. Off at 0; use it only once you know the native height and kernel, as wrong values make the picture worse.
+2. **Denoise**: MVTools degrain (averaging the same object across neighbouring frames), then BM3D or DFTTest on the fine noise. BM3D runs on an NVIDIA card through vszipcu when it can, otherwise on the CPU. Try DFTTest if BM3D makes backgrounds look waxy: it is light on shapes and shading and strongest on the finest detail.
+3. **Dehalo**: removes bright rings around lines.
+4. **Anti-alias**: smooths jagged lines with NNEDI3 and EEDI3, near lines only.
+5. **Deband**: smooths banding in flat areas, protecting lines and detail with a mask.
+
+**Denoise strength** (Off, Light, Medium, Strong) sets the degrain, BM3D and DFTTest strengths and the deband threshold together. Start on Light. Dehalo, Anti-alias and Descale are off by default; they mostly help animation.
+
+Deep Clean needs vsjetpack and about 17 plugin packages (around 150 MB), in the optional `vsjetpack` extra in `pyproject.toml`, at exact versions. The development setup installs it. Without it, a job with Deep Clean is refused before it starts, naming the missing plugin (`mvu`, `vszip`, `dfttest2_cpu`). vsjetpack needs Python 3.13.
 
 ## Using them
 

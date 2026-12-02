@@ -1,7 +1,7 @@
 # A VS filter shipped with Amberkit. Read-only: duplicate it to change it.
 # Format: docs/how-it-works/vs-filters.md
 
-order = 7
+order = 8
 name = "Sharpen"
 category = "Detail"
 description = "Contrast Adaptive Sharpening: adds edge contrast without much ringing. 0 switches it off."

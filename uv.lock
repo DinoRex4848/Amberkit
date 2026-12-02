@@ -50,6 +50,25 @@ runtime = [
     { name = "vapoursynth-knlmeanscl" },
     { name = "vapoursynth-zsmooth" },
 ]
+vsjetpack = [
+    { name = "dfttest2", marker = "python_full_version >= '3.13'" },
+    { name = "vapoursynth-awarp", marker = "python_full_version >= '3.13'" },
+    { name = "vapoursynth-bm3d", marker = "python_full_version >= '3.13'" },
+    { name = "vapoursynth-descale", marker = "python_full_version >= '3.13'" },
+    { name = "vapoursynth-dfttest2-cpu", marker = "python_full_version >= '3.13'" },
+    { name = "vapoursynth-dfttest2-nvrtc", marker = "python_full_version >= '3.13'" },
+    { name = "vapoursynth-edgemasks", marker = "python_full_version >= '3.13'" },
+    { name = "vapoursynth-eedi3", marker = "python_full_version >= '3.13'" },
+    { name = "vapoursynth-hysteresis", marker = "python_full_version >= '3.13'" },
+    { name = "vapoursynth-mvutensils", marker = "python_full_version >= '3.13'" },
+    { name = "vapoursynth-resize2", marker = "python_full_version >= '3.13'" },
+    { name = "vapoursynth-sneedif", marker = "python_full_version >= '3.13'" },
+    { name = "vapoursynth-vszip", marker = "python_full_version >= '3.13'" },
+    { name = "vapoursynth-vszipcu", marker = "python_full_version >= '3.13'" },
+    { name = "vapoursynth-znedi3", marker = "python_full_version >= '3.13'" },
+    { name = "vs-placebo", marker = "python_full_version >= '3.13'" },
+    { name = "vsjetpack", marker = "python_full_version >= '3.13'" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -60,6 +79,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "cuda-bindings", marker = "extra == 'runtime'", specifier = "==12.9.11" },
+    { name = "dfttest2", marker = "python_full_version >= '3.13' and extra == 'vsjetpack'", specifier = "==11.1.1" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "numpy", marker = "extra == 'runtime'", specifier = ">=2.1,<3" },
     { name = "onnx", marker = "extra == 'runtime'", specifier = "==1.23.2" },
@@ -77,14 +97,30 @@ requires-dist = [
     { name = "uvicorn", specifier = ">=0.35" },
     { name = "vapoursynth", marker = "extra == 'runtime'", specifier = "==82" },
     { name = "vapoursynth-akarin", marker = "extra == 'runtime'", specifier = "==1.5.0" },
+    { name = "vapoursynth-awarp", marker = "python_full_version >= '3.13' and extra == 'vsjetpack'", specifier = "==3.1" },
     { name = "vapoursynth-bestsource", marker = "extra == 'runtime'", specifier = "==23" },
+    { name = "vapoursynth-bm3d", marker = "python_full_version >= '3.13' and extra == 'vsjetpack'", specifier = "==12.0" },
     { name = "vapoursynth-bwdif", marker = "extra == 'runtime'", specifier = "==5.1" },
     { name = "vapoursynth-cas", marker = "extra == 'runtime'", specifier = "==3.0" },
+    { name = "vapoursynth-descale", marker = "python_full_version >= '3.13' and extra == 'vsjetpack'", specifier = "==12" },
+    { name = "vapoursynth-dfttest2-cpu", marker = "python_full_version >= '3.13' and extra == 'vsjetpack'", specifier = "==11.2.0" },
+    { name = "vapoursynth-dfttest2-nvrtc", marker = "python_full_version >= '3.13' and extra == 'vsjetpack'", specifier = "==11.2.0" },
+    { name = "vapoursynth-edgemasks", marker = "python_full_version >= '3.13' and extra == 'vsjetpack'", specifier = "==5.0" },
+    { name = "vapoursynth-eedi3", marker = "python_full_version >= '3.13' and extra == 'vsjetpack'", specifier = "==10.0" },
+    { name = "vapoursynth-hysteresis", marker = "python_full_version >= '3.13' and extra == 'vsjetpack'", specifier = "==1.5.0" },
     { name = "vapoursynth-knlmeanscl", marker = "extra == 'runtime'", specifier = "==1.3" },
+    { name = "vapoursynth-mvutensils", marker = "python_full_version >= '3.13' and extra == 'vsjetpack'", specifier = "==10" },
+    { name = "vapoursynth-resize2", marker = "python_full_version >= '3.13' and extra == 'vsjetpack'", specifier = "==0.5.1" },
+    { name = "vapoursynth-sneedif", marker = "python_full_version >= '3.13' and extra == 'vsjetpack'", specifier = "==4.3" },
+    { name = "vapoursynth-vszip", marker = "python_full_version >= '3.13' and extra == 'vsjetpack'", specifier = "==24.0.0" },
+    { name = "vapoursynth-vszipcu", marker = "python_full_version >= '3.13' and extra == 'vsjetpack'", specifier = "==1.2.0" },
+    { name = "vapoursynth-znedi3", marker = "python_full_version >= '3.13' and extra == 'vsjetpack'", specifier = "==3.3" },
     { name = "vapoursynth-zsmooth", marker = "extra == 'runtime'", specifier = "==0.20.0" },
+    { name = "vs-placebo", marker = "python_full_version >= '3.13' and extra == 'vsjetpack'", specifier = "==2.0.5" },
+    { name = "vsjetpack", marker = "python_full_version >= '3.13' and extra == 'vsjetpack'", specifier = "==3.0.0" },
     { name = "websockets", specifier = ">=13" },
 ]
-provides-extras = ["desktop", "runtime", "convert"]
+provides-extras = ["desktop", "runtime", "convert", "vsjetpack"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -175,6 +211,18 @@ version = "1.9.1"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/62/8e/e6101ff068e7e78b362879ffc0c7cbfe68c9742943c9b034f009fe19f88f/cuda_pathfinder-1.9.1-py3-none-any.whl", hash = "sha256:b743c132f90ad2d1e71d43fd28f31ebcde518f943e50fd44aca62b2a80d5230d", size = 63462, upload-time = "2026-11-19T04:26:29.241Z" },
+]
+
+[[package]]
+name = "dfttest2"
+version = "11.1.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "vapoursynth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/8d/71/811f132feebbfff708ca2c5e0f982e08819a83d39ac4a20947cdf8d97ac3/dfttest2-11.1.1.tar.gz", hash = "sha256:bc54347323f7227bd4062b65b28d579beb776d0f3ceee6d038f4e6e8d25c361e", size = 364973, upload-time = "2026-11-06T22:29:48.683Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/46/fb/d3f82eb02bf372890596156381c2b03bce17abe329508ad5231b34d18a8e/dfttest2-11.1.1-py3-none-any.whl", hash = "sha256:e89f40a20a32ad439e7ecee5aa314f2b3c996695c8d2482eb450524b1fb1dcf2", size = 21261, upload-time = "2026-11-06T22:29:47.288Z" },
 ]
 
 [[package]]
@@ -297,6 +345,18 @@ wheels = [
 ]
 
 [[package]]
+name = "jetpytools"
+version = "3.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "typing-extensions", marker = "python_full_version < '3.15'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/87/37/6c941547913727f6479464d557d35a0b38574d2d1047bc09285e076bcdfc/jetpytools-3.2.0.tar.gz", hash = "sha256:d40b52b97e0e891bd827b1d8452f6da1da78f90b1ea814bc21c2117c864a6a79", size = 28585, upload-time = "2026-10-10T19:20:43.677Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c3/13/c0241774de10eddb51c7b7c92b9c21d6af130989ffa36d7bdb63dd290f87/jetpytools-3.2.0-py3-none-any.whl", hash = "sha256:848594ca3eba0e8d1fd3a87ade3a05956c056172cbc0ac914e0920aa1befbe85", size = 32979, upload-time = "2026-10-10T19:20:42.051Z" },
+]
+
+[[package]]
 name = "jinja2"
 version = "3.1.6"
 source = { registry = "https://pypi.org/simple" }
@@ -306,6 +366,18 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/df/bf/f7da0350254c0ed7c72f3e33cef02e048281fec7ecec5f032d4aac52226b/jinja2-3.1.6.tar.gz", hash = "sha256:0137fb05990d35f1275a587e9aee6d56da821fc83491a0fb838183be43f66d6d", size = 245115, upload-time = "2025-03-05T20:05:02.478Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/62/a1/3d680cbfd5f4b8f15abc1d571870c5fc3e594bb582bc3b64ea099db13e56/jinja2-3.1.6-py3-none-any.whl", hash = "sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67", size = 134899, upload-time = "2025-03-05T20:05:00.369Z" },
+]
+
+[[package]]
+name = "markdown-it-py"
+version = "4.3.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "mdurl" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/16/fc/cee2c45553c9a9bf77d8b0c391560c556d7ed756b1f0bb35eb5d48db09ea/markdown_it_py-4.3.0.tar.gz", hash = "sha256:91a58fa5b72c71a40cf7177250fd767480d7a2bb3ac426ccfb76fb90305fdaaa", size = 242701, upload-time = "2026-11-10T16:18:30.467Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c9/31/5f0ac2f1a1c67423c995c731a11cd4ad05d081a2be969d74f868bdb9cc70/markdown_it_py-4.3.0-py3-none-any.whl", hash = "sha256:7aa1511a46c39138de78d9eba92ce47e63124d8003fc98b3a351909e04239efa", size = 96951, upload-time = "2026-11-10T16:18:28.975Z" },
 ]
 
 [[package]]
@@ -419,6 +491,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/81/99/157e10966b033b363aeda5263e82596ee232a0b1d082fdbf90aa417ff083/markupsafe-3.0.4-cp315-cp315t-win32.whl", hash = "sha256:e49fb0d1ce92cfa0cb198cc5b1b11cdf9d0638658e2a2db2687e39db7c87fc78", size = 14300, upload-time = "2026-10-02T23:06:53.241Z" },
     { url = "https://files.pythonhosted.org/packages/33/05/55884815414c9706a23deca150b72c25a62109e65b0b6ce232077802c719/markupsafe-3.0.4-cp315-cp315t-win_amd64.whl", hash = "sha256:4f6e0852a0283b1b1fd776eeb7b766a5f440b3e2bd31ab51af3b400585f3965c", size = 14522, upload-time = "2026-10-02T23:06:54.729Z" },
     { url = "https://files.pythonhosted.org/packages/92/f9/ecbde7149e95b8a0f18e16d5d747f7dc06049d5da2e4f77f6f5e4a1f46a8/markupsafe-3.0.4-cp315-cp315t-win_arm64.whl", hash = "sha256:39dbacefc411633db5b4378b066a9aca70a3d7e2922c9e578d825f844026eeba", size = 14417, upload-time = "2026-10-02T23:06:56.246Z" },
+]
+
+[[package]]
+name = "mdurl"
+version = "0.1.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d6/54/cfe61301667036ec958cb99bd3efefba235e65cdeb9c84d24a8293ba1d90/mdurl-0.1.2.tar.gz", hash = "sha256:bb413d29f5eea38f31dd4754dd7377d4465116fb207585f97bf925588687c1ba", size = 8729, upload-time = "2022-08-14T12:40:10.846Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl", hash = "sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8", size = 9979, upload-time = "2022-08-14T12:40:09.779Z" },
 ]
 
 [[package]]
@@ -551,6 +632,17 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/99/3a/ab02c902cb380d0b950eccda4f0b67ac4f66ba490c98756d38adc4b3ccb5/numpy-2.5.5-cp315-cp315t-win32.whl", hash = "sha256:b5d08742de581c9eb61102768ccca125a2982913de399611b56981a07278de74", size = 6344124, upload-time = "2026-11-15T21:32:22.058Z" },
     { url = "https://files.pythonhosted.org/packages/fd/49/b04b1f12231e6fbcf26fd5e7949f629530e11c46a6fcd91923f61b017243/numpy-2.5.5-cp315-cp315t-win_amd64.whl", hash = "sha256:410eab02c6718cb42d06ccbb8604659f3522d2ce06ae70cacd5042092659f5af", size = 12898288, upload-time = "2026-11-15T21:32:23.871Z" },
     { url = "https://files.pythonhosted.org/packages/36/7b/935a5896b0bd441c6dd6da81f39bc5ebf8d5da891b7dcff768e1e1c088b5/numpy-2.5.5-cp315-cp315t-win_arm64.whl", hash = "sha256:b6ecbc1ff292c6799067d8064a4dd35cd25ba9d1a24aa41dd635d701691a49b5", size = 10891314, upload-time = "2026-11-15T21:32:26.357Z" },
+]
+
+[[package]]
+name = "nvidia-cuda-nvrtc"
+version = "13.5.37"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a9/54/db4e7f650746265f61c05cf1f8f556dd8c6739b58c823fbc9a7d6fda3247/nvidia_cuda_nvrtc-13.5.37-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl", hash = "sha256:86b4d68058807988b7d9af5b44917a0601e9c337f35ccd657bfb3c759ff8d8bc", size = 58185930, upload-time = "2026-11-04T23:23:57.537Z" },
+    { url = "https://files.pythonhosted.org/packages/4e/9f/e8321dfd9dcd923c864213fed3da815da474800ead891a99b6322bdd2039/nvidia_cuda_nvrtc-13.5.37-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:36e4fa2a8ada293f5693d308e531c196ab6f91cf7a0ff479bf96a537d43a6096", size = 56419462, upload-time = "2026-11-04T23:23:44.768Z" },
+    { url = "https://files.pythonhosted.org/packages/9f/6c/241c5155199a6de55bad8862213ed64b487dc9526aae817e4af31afea1a4/nvidia_cuda_nvrtc-13.5.37-py3-none-win_amd64.whl", hash = "sha256:e8e6c10b251385707ae3abd7b4ee118de6736fd7678d0f0f4eab4d759f679c21", size = 49248991, upload-time = "2026-11-04T23:35:13.589Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/62/b858b2e6da4d9f4ab2744dcd337dc31c75bc4db4ad35543a04ee07bb3eab/nvidia_cuda_nvrtc-13.5.37-py3-none-win_arm64.whl", hash = "sha256:d47388d9054a9f16c705d86e59d7e6c57e85beece36d23d1657833531fa913aa", size = 45119472, upload-time = "2026-11-04T23:40:19.254Z" },
 ]
 
 [[package]]
@@ -773,6 +865,34 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/fc/1b/dcc64f358fcb51811b58ae40b3d28f820725f116d86487cc20bd4b130701/protobuf-7.36.2-cp310-abi3-win32.whl", hash = "sha256:912c1221170e16c08d1f086762f563dd61ff83c18b5fa6652952dfaded66f728", size = 442998, upload-time = "2026-09-17T20:07:55.826Z" },
     { url = "https://files.pythonhosted.org/packages/8a/55/b77bda4e5e5f5971fb51b07663694690e9afdb9402136c16a522bd621cad/protobuf-7.36.2-cp310-abi3-win_amd64.whl", hash = "sha256:a300819d441e078a5608c0d3c709796bb548136058fda017ae51d425b44fd353", size = 456514, upload-time = "2026-09-17T20:07:57.188Z" },
     { url = "https://files.pythonhosted.org/packages/e4/04/d52c7016b04b6c5108f26691f9d33ec82a9b65d041f1a9c771137693d618/protobuf-7.36.2-py3-none-any.whl", hash = "sha256:bdb3a345d48db958e6ce1f18e508beb0cc981d64f24088427549c866cd039f1e", size = 179806, upload-time = "2026-09-17T20:07:58.211Z" },
+]
+
+[[package]]
+name = "psutil"
+version = "7.2.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/aa/c6/d1ddf4abb55e93cebc4f2ed8b5d6dbad109ecb8d63748dd2b20ab5e57ebe/psutil-7.2.2.tar.gz", hash = "sha256:0746f5f8d406af344fd547f1c8daa5f5c33dbc293bb8d6a16d80b4bb88f59372", size = 493740, upload-time = "2026-01-28T18:14:54.428Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/51/08/510cbdb69c25a96f4ae523f733cdc963ae654904e8db864c07585ef99875/psutil-7.2.2-cp313-cp313t-macosx_10_13_x86_64.whl", hash = "sha256:2edccc433cbfa046b980b0df0171cd25bcaeb3a68fe9022db0979e7aa74a826b", size = 130595, upload-time = "2026-01-28T18:14:57.293Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/f5/97baea3fe7a5a9af7436301f85490905379b1c6f2dd51fe3ecf24b4c5fbf/psutil-7.2.2-cp313-cp313t-macosx_11_0_arm64.whl", hash = "sha256:e78c8603dcd9a04c7364f1a3e670cea95d51ee865e4efb3556a3a63adef958ea", size = 131082, upload-time = "2026-01-28T18:14:59.732Z" },
+    { url = "https://files.pythonhosted.org/packages/37/d6/246513fbf9fa174af531f28412297dd05241d97a75911ac8febefa1a53c6/psutil-7.2.2-cp313-cp313t-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:1a571f2330c966c62aeda00dd24620425d4b0cc86881c89861fbc04549e5dc63", size = 181476, upload-time = "2026-01-28T18:15:01.884Z" },
+    { url = "https://files.pythonhosted.org/packages/b8/b5/9182c9af3836cca61696dabe4fd1304e17bc56cb62f17439e1154f225dd3/psutil-7.2.2-cp313-cp313t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:917e891983ca3c1887b4ef36447b1e0873e70c933afc831c6b6da078ba474312", size = 184062, upload-time = "2026-01-28T18:15:04.436Z" },
+    { url = "https://files.pythonhosted.org/packages/16/ba/0756dca669f5a9300d0cbcbfae9a4c30e446dfc7440ffe43ded5724bfd93/psutil-7.2.2-cp313-cp313t-win_amd64.whl", hash = "sha256:ab486563df44c17f5173621c7b198955bd6b613fb87c71c161f827d3fb149a9b", size = 139893, upload-time = "2026-01-28T18:15:06.378Z" },
+    { url = "https://files.pythonhosted.org/packages/1c/61/8fa0e26f33623b49949346de05ec1ddaad02ed8ba64af45f40a147dbfa97/psutil-7.2.2-cp313-cp313t-win_arm64.whl", hash = "sha256:ae0aefdd8796a7737eccea863f80f81e468a1e4cf14d926bd9b6f5f2d5f90ca9", size = 135589, upload-time = "2026-01-28T18:15:08.03Z" },
+    { url = "https://files.pythonhosted.org/packages/81/69/ef179ab5ca24f32acc1dac0c247fd6a13b501fd5534dbae0e05a1c48b66d/psutil-7.2.2-cp314-cp314t-macosx_10_15_x86_64.whl", hash = "sha256:eed63d3b4d62449571547b60578c5b2c4bcccc5387148db46e0c2313dad0ee00", size = 130664, upload-time = "2026-01-28T18:15:09.469Z" },
+    { url = "https://files.pythonhosted.org/packages/7b/64/665248b557a236d3fa9efc378d60d95ef56dd0a490c2cd37dafc7660d4a9/psutil-7.2.2-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:7b6d09433a10592ce39b13d7be5a54fbac1d1228ed29abc880fb23df7cb694c9", size = 131087, upload-time = "2026-01-28T18:15:11.724Z" },
+    { url = "https://files.pythonhosted.org/packages/d5/2e/e6782744700d6759ebce3043dcfa661fb61e2fb752b91cdeae9af12c2178/psutil-7.2.2-cp314-cp314t-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:1fa4ecf83bcdf6e6c8f4449aff98eefb5d0604bf88cb883d7da3d8d2d909546a", size = 182383, upload-time = "2026-01-28T18:15:13.445Z" },
+    { url = "https://files.pythonhosted.org/packages/57/49/0a41cefd10cb7505cdc04dab3eacf24c0c2cb158a998b8c7b1d27ee2c1f5/psutil-7.2.2-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:e452c464a02e7dc7822a05d25db4cde564444a67e58539a00f929c51eddda0cf", size = 185210, upload-time = "2026-01-28T18:15:16.002Z" },
+    { url = "https://files.pythonhosted.org/packages/dd/2c/ff9bfb544f283ba5f83ba725a3c5fec6d6b10b8f27ac1dc641c473dc390d/psutil-7.2.2-cp314-cp314t-win_amd64.whl", hash = "sha256:c7663d4e37f13e884d13994247449e9f8f574bc4655d509c3b95e9ec9e2b9dc1", size = 141228, upload-time = "2026-01-28T18:15:18.385Z" },
+    { url = "https://files.pythonhosted.org/packages/f2/fc/f8d9c31db14fcec13748d373e668bc3bed94d9077dbc17fb0eebc073233c/psutil-7.2.2-cp314-cp314t-win_arm64.whl", hash = "sha256:11fe5a4f613759764e79c65cf11ebdf26e33d6dd34336f8a337aa2996d71c841", size = 136284, upload-time = "2026-01-28T18:15:19.912Z" },
+    { url = "https://files.pythonhosted.org/packages/e7/36/5ee6e05c9bd427237b11b3937ad82bb8ad2752d72c6969314590dd0c2f6e/psutil-7.2.2-cp36-abi3-macosx_10_9_x86_64.whl", hash = "sha256:ed0cace939114f62738d808fdcecd4c869222507e266e574799e9c0faa17d486", size = 129090, upload-time = "2026-01-28T18:15:22.168Z" },
+    { url = "https://files.pythonhosted.org/packages/80/c4/f5af4c1ca8c1eeb2e92ccca14ce8effdeec651d5ab6053c589b074eda6e1/psutil-7.2.2-cp36-abi3-macosx_11_0_arm64.whl", hash = "sha256:1a7b04c10f32cc88ab39cbf606e117fd74721c831c98a27dc04578deb0c16979", size = 129859, upload-time = "2026-01-28T18:15:23.795Z" },
+    { url = "https://files.pythonhosted.org/packages/b5/70/5d8df3b09e25bce090399cf48e452d25c935ab72dad19406c77f4e828045/psutil-7.2.2-cp36-abi3-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:076a2d2f923fd4821644f5ba89f059523da90dc9014e85f8e45a5774ca5bc6f9", size = 155560, upload-time = "2026-01-28T18:15:25.976Z" },
+    { url = "https://files.pythonhosted.org/packages/63/65/37648c0c158dc222aba51c089eb3bdfa238e621674dc42d48706e639204f/psutil-7.2.2-cp36-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:b0726cecd84f9474419d67252add4ac0cd9811b04d61123054b9fb6f57df6e9e", size = 156997, upload-time = "2026-01-28T18:15:27.794Z" },
+    { url = "https://files.pythonhosted.org/packages/8e/13/125093eadae863ce03c6ffdbae9929430d116a246ef69866dad94da3bfbc/psutil-7.2.2-cp36-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:fd04ef36b4a6d599bbdb225dd1d3f51e00105f6d48a28f006da7f9822f2606d8", size = 148972, upload-time = "2026-01-28T18:15:29.342Z" },
+    { url = "https://files.pythonhosted.org/packages/04/78/0acd37ca84ce3ddffaa92ef0f571e073faa6d8ff1f0559ab1272188ea2be/psutil-7.2.2-cp36-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:b58fabe35e80b264a4e3bb23e6b96f9e45a3df7fb7eed419ac0e5947c61e47cc", size = 148266, upload-time = "2026-01-28T18:15:31.597Z" },
+    { url = "https://files.pythonhosted.org/packages/b4/90/e2159492b5426be0c1fef7acba807a03511f97c5f86b3caeda6ad92351a7/psutil-7.2.2-cp37-abi3-win_amd64.whl", hash = "sha256:eb7e81434c8d223ec4a219b5fc1c47d0417b12be7ea866e24fb5ad6e84b3d988", size = 137737, upload-time = "2026-01-28T18:15:33.849Z" },
+    { url = "https://files.pythonhosted.org/packages/8c/c7/7bb2e321574b10df20cbde462a94e2b71d05f9bbda251ef27d104668306a/psutil-7.2.2-cp37-abi3-win_arm64.whl", hash = "sha256:8c233660f575a5a89e6d4cb65d9f938126312bca76d8fe087b947b3a1aaac9ee", size = 134617, upload-time = "2026-01-28T18:15:36.514Z" },
 ]
 
 [[package]]
@@ -1000,6 +1120,19 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/79/42/bb4641652e58dedeac2ec51abc1f8cae4fee4ec63899a0999016229a0f2a/pytest-9.2.0.tar.gz", hash = "sha256:97c4f3b1f3c7414aa36465e09b8220f1d03627993bd51b1282e193753c80557b", size = 1797555, upload-time = "2026-10-27T21:30:20.728Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/51/39/1f5d8c8877a0fa327db959c19341d4be61660de1ab6b7391f9eb805bcd67/pytest-9.2.0-py3-none-any.whl", hash = "sha256:07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588", size = 411776, upload-time = "2026-10-27T21:30:19.131Z" },
+]
+
+[[package]]
+name = "rich"
+version = "15.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "markdown-it-py" },
+    { name = "pygments" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c0/8f/0722ca900cc807c13a6a0c696dacf35430f72e0ec571c4275d2371fca3e9/rich-15.0.0.tar.gz", hash = "sha256:edd07a4824c6b40189fb7ac9bc4c52536e9780fbbfbddf6f1e2502c31b068c36", size = 230680, upload-time = "2026-04-12T08:24:00.75Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl", hash = "sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb", size = 310654, upload-time = "2026-04-12T08:24:02.83Z" },
 ]
 
 [[package]]
@@ -1342,6 +1475,24 @@ wheels = [
 ]
 
 [[package]]
+name = "vapoursynth-awarp"
+version = "3.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "vapoursynth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/77/ef/d6b86bfc7232c1ba2538bf8c732dabe36834a5eb7e9efd93426ac89a309c/vapoursynth_awarp-3.1.tar.gz", hash = "sha256:342940b789480758767b1705715663555ece2d24445ee8e1f10d7bd115971516", size = 7535, upload-time = "2026-05-04T15:09:57.98Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c1/f1/79a33def5c2cb82a013b1368ed20f05e77feff44eaf8c0db8ba9b7a0dd67/vapoursynth_awarp-3.1-py3-none-macosx_10_15_x86_64.whl", hash = "sha256:30384758e91ec01b411a6fc2668bbf036c9cf7986e37d265b19b6dc5b173a7bc", size = 10137, upload-time = "2026-05-04T15:09:49.499Z" },
+    { url = "https://files.pythonhosted.org/packages/be/b4/739669ee585969a89f5eb88d27c33b6c38b84f5dcaf0925dfdfd18b0f229/vapoursynth_awarp-3.1-py3-none-macosx_11_0_arm64.whl", hash = "sha256:60ab0fa93c48279e2215361f660845d092a342408ac8f21255a77a5a75096711", size = 10368, upload-time = "2026-05-04T15:09:50.5Z" },
+    { url = "https://files.pythonhosted.org/packages/38/5f/7abd3da13edba50fbe1eeefb2a186884412e110b1af54a8923a19cac0ff1/vapoursynth_awarp-3.1-py3-none-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:98416aaec16697dc32906d5c269fbb58d6748ad4deac43fe940198a181136e28", size = 166579, upload-time = "2026-05-04T15:09:51.537Z" },
+    { url = "https://files.pythonhosted.org/packages/37/52/73dd85ff4813312b9195900d5fdc505672d0779de3d247abc770e71e7f10/vapoursynth_awarp-3.1-py3-none-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:758038cb44ccdc9d74e2a4dbe5eec29ba136a76f489991de1f34d99ad460e0c3", size = 177543, upload-time = "2026-05-04T15:09:52.84Z" },
+    { url = "https://files.pythonhosted.org/packages/c6/d9/0fdc2d04bebd5ab8e56bf0cca7af216f99dd4c9e408e494391200aca5fa4/vapoursynth_awarp-3.1-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:1a14be4faf0722217553678b2614e68f14e72bab5ba6efa2447b3e9c95502d34", size = 997026, upload-time = "2026-05-04T15:09:54.078Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/7e/47a1fcc42a89b88e2e4dbc1e31a2ca67ed0e163129c89ae5cf14e37326a5/vapoursynth_awarp-3.1-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:aa2f53b5855b64f6964bbd9ef60512ebd2aa48f3da862192298968bb8f95da2f", size = 1048126, upload-time = "2026-05-04T15:09:55.636Z" },
+    { url = "https://files.pythonhosted.org/packages/cb/ef/e5ec833e519288166dc24f6c7564218f960057e5ed0e4f30387a478cb8c6/vapoursynth_awarp-3.1-py3-none-win_amd64.whl", hash = "sha256:49112a785ab9626b03c7c423371d14061911afc6de5a4c5e5f428afb12e38eba", size = 107502, upload-time = "2026-05-04T15:09:56.965Z" },
+]
+
+[[package]]
 name = "vapoursynth-bestsource"
 version = "23"
 source = { registry = "https://pypi.org/simple" }
@@ -1357,6 +1508,24 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/49/d3/b2c435b7fbc9fe6bf257376dac0724e76e6580fd4c5577eecadf0ec151ac/vapoursynth_bestsource-23-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:8fadf2479c19e693e5dd80f34627b75b6c5b321a19131a0225d9d9414b46e1b9", size = 13511993, upload-time = "2026-10-28T19:07:15.088Z" },
     { url = "https://files.pythonhosted.org/packages/46/3c/33b16e0232f50e7542b9b3b23c2b5870182bbdee68acfa3061bc99f8af92/vapoursynth_bestsource-23-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:bed6fa66ee7efe35a974e8e2a9c1d38839b982cdadd92a7b4742ac08b29f572d", size = 14953066, upload-time = "2026-10-28T19:07:17.334Z" },
     { url = "https://files.pythonhosted.org/packages/dd/c1/878c1b873c25b1ca6da2ff66fc0968a0fb795f0778446142b4bc0b3ef0bb/vapoursynth_bestsource-23-py3-none-win_amd64.whl", hash = "sha256:b9fe5a88aa0e6501e45320049f9cf8d2d6978e77d8e75ee84ea6090e9ecca2fa", size = 16086999, upload-time = "2026-10-28T19:07:19.651Z" },
+]
+
+[[package]]
+name = "vapoursynth-bm3d"
+version = "12.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "vapoursynth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7b/b5/f7c6b2035409be2c3417f44426f29d9434075a42e5fcfd477ad765183f11/vapoursynth_bm3d-12.0.tar.gz", hash = "sha256:576abdee38944001a545804b4fbecd65d8789dd2ebc11eaea13e0b4e95223896", size = 61907, upload-time = "2026-10-18T14:51:33.955Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4c/86/68bffbd74bb15a9e7e3909fee360ffbb603f13cb21f1b93226103abdc645/vapoursynth_bm3d-12.0-py3-none-macosx_15_0_arm64.whl", hash = "sha256:296b33768fabb01f190162671e6bc973a6eb374f9625cb4550346ef4cb2f93f9", size = 476903, upload-time = "2026-10-18T14:51:22.618Z" },
+    { url = "https://files.pythonhosted.org/packages/17/86/e8a64aae5edd8b4b17490ef445869988ebb195ea69f77b9bbf457bfc04f6/vapoursynth_bm3d-12.0-py3-none-macosx_15_0_x86_64.whl", hash = "sha256:3fd252d550a197527af4f8fa32045cdea821e4eb185a85c91968657eb5a3644c", size = 1405675, upload-time = "2026-10-18T14:51:24.342Z" },
+    { url = "https://files.pythonhosted.org/packages/40/88/ce9ff3df27094888661e2cc141571e44202c555ebe5fa58205a848890f38/vapoursynth_bm3d-12.0-py3-none-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:16baa580c46313aba31accc3d0de45e5995241347d477f57a4d8319b59bdd402", size = 588872, upload-time = "2026-10-18T14:51:26.044Z" },
+    { url = "https://files.pythonhosted.org/packages/03/74/d0ab1626d9ee8e256d8f4185a315012db0217e0257b358b4acc31eaaf345/vapoursynth_bm3d-12.0-py3-none-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:323214bc7782be3c5d352d3553d9b509297766e2c733afd071603980c29d5bb3", size = 1085724, upload-time = "2026-10-18T14:51:27.533Z" },
+    { url = "https://files.pythonhosted.org/packages/b1/7c/669eb1259f250ff110ae780d7b06295bef2ef810ff5e44a6c23f72bd3183/vapoursynth_bm3d-12.0-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:721bbc706942de8d808adf64e25ee0dbadbde74c94eb08f23800f13a66e00c72", size = 1863626, upload-time = "2026-10-18T14:51:28.915Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/02/034e873ca5e4154e3bf6585a063a571672165eb48244ae7664df691f2931/vapoursynth_bm3d-12.0-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:342bce08db35cf654900bc23e769a25afab48ff2741d9e54051301745d3a1811", size = 2051449, upload-time = "2026-10-18T14:51:30.453Z" },
+    { url = "https://files.pythonhosted.org/packages/2b/da/f8644d70aec4c248fbb29989ddf9f55d7e1d60d34d010d2a09a6b2766f88/vapoursynth_bm3d-12.0-py3-none-win_amd64.whl", hash = "sha256:f8e65dd2ac2381b0326953ef267a97d3cfcfdd62fe4e6f0da388be3787ce9b75", size = 2098793, upload-time = "2026-10-18T14:51:32.287Z" },
 ]
 
 [[package]]
@@ -1396,6 +1565,103 @@ wheels = [
 ]
 
 [[package]]
+name = "vapoursynth-descale"
+version = "12"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "vapoursynth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0e/67/b9336f58a1f8b45d9e811715db936e2a36fafba3b33dfaa1865a41b37aa7/vapoursynth_descale-12.tar.gz", hash = "sha256:c64d8bd37cad9d455cbe8e3f3139a61c8b97af4425aba48d48ff31989a1f5a89", size = 25488, upload-time = "2026-04-12T15:02:04.211Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1f/c5/4951c7f7cb9c309c7b62e539d9cd126acaefe761568f0c02fabf81bb5fde/vapoursynth_descale-12-py3-none-macosx_10_13_x86_64.whl", hash = "sha256:9206419849d74db3bac8fb5821f3feb5286450ad2df5f31776ba1e3ba6140347", size = 35681, upload-time = "2026-04-12T15:01:56Z" },
+    { url = "https://files.pythonhosted.org/packages/ab/56/5ebbaa1734f423df497a3fca46b9ce1d134b71ae724422e35b9e0437436f/vapoursynth_descale-12-py3-none-macosx_11_0_arm64.whl", hash = "sha256:101f146b32a3d5f7439f4aba663576fb74ab146b29cce520bb1d0b240bb1b2d2", size = 24994, upload-time = "2026-04-12T15:01:57.413Z" },
+    { url = "https://files.pythonhosted.org/packages/e7/a9/99c648526f966cd00ca8decbb71194f51536e49e018738a87cd540404427/vapoursynth_descale-12-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:4a4b3494ac88b769333070ab279bb2d6590f37947f1669a6d628107007456793", size = 25590, upload-time = "2026-04-12T15:01:58.523Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/d1/a819ce28422ab16ecce9c0bfbb9a9683f143fba6e3558a08f4c587fbd7e6/vapoursynth_descale-12-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:9969dca2a6feb7cd5ff2b60e9198aa529f3db02f49d5c88556b3fbcaa822f05d", size = 37698, upload-time = "2026-04-12T15:01:59.845Z" },
+    { url = "https://files.pythonhosted.org/packages/4d/67/96847fae3818d0a5314f7e9b5f88fef314ff92e88bf221834d31251b93d7/vapoursynth_descale-12-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:038d1e6f9cff7a0c1bdb6fe7cd22d4e0a43cca7847b1516c9fe597c784445fc9", size = 25470, upload-time = "2026-04-12T15:02:01.135Z" },
+    { url = "https://files.pythonhosted.org/packages/c7/e0/719b80d3d358d156177186422f479003ab53d29df658d1ea4a847991abb9/vapoursynth_descale-12-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:9730cbd412d836da4cbc98ac03488b2776a9ebe2b15d0436441dd79e6a008b02", size = 38150, upload-time = "2026-04-12T15:02:02.233Z" },
+    { url = "https://files.pythonhosted.org/packages/f8/3b/f4490aed9b49376894e84509b408a35dffeae047d326d8dca3ddae32d6e5/vapoursynth_descale-12-py3-none-win_amd64.whl", hash = "sha256:a0b258a281f6f110a450396194d44bc00b77d2395392f9d1fbee832dfdb5c0de", size = 39770, upload-time = "2026-04-12T15:02:03.229Z" },
+]
+
+[[package]]
+name = "vapoursynth-dfttest2-cpu"
+version = "11.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "vapoursynth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/9a/26/951dfe9ccc9d892d669f2ba28470fe34e3fe0a1a92ba58c5f06d46ed9eb0/vapoursynth_dfttest2_cpu-11.2.0.tar.gz", hash = "sha256:642f7012eb5c2595efcb0a97016495bfff965ba65cbedaecce212346e8f80927", size = 364903, upload-time = "2026-11-29T00:40:23.314Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/47/53/18d011ddc5b95edfa8cf83a13567ce2ab320c694a626d9de694e5433ee1a/vapoursynth_dfttest2_cpu-11.2.0-py3-none-macosx_10_13_x86_64.whl", hash = "sha256:fb7e6f3a860fcc35dd8ab1f803a2800f34904c4483ccc5e9e2e5750011f23c79", size = 162877, upload-time = "2026-11-29T00:40:18.104Z" },
+    { url = "https://files.pythonhosted.org/packages/fb/c5/e0eee6a0cba4bad977d649c3fce2d70ce9c613f84e6c5da4837b849e4ca8/vapoursynth_dfttest2_cpu-11.2.0-py3-none-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:8f2aa831c0ad35a32f9ba953100277e415bc89f458bb4b97e730120f16cc5ca5", size = 164154, upload-time = "2026-11-29T00:40:19.519Z" },
+    { url = "https://files.pythonhosted.org/packages/48/1f/45b9c31409ca989bbdda28de635a9e30545786c2ea804508f3b9e1dd85d2/vapoursynth_dfttest2_cpu-11.2.0-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:66146f4b70fc10e75d7934bad9de600762a64386c5dd9c79ae06d5b4e75afada", size = 1196115, upload-time = "2026-11-29T00:40:20.677Z" },
+    { url = "https://files.pythonhosted.org/packages/a9/70/e1d8a086f3e3824200c295d0c54b5204a65a53e578c170dba140eec22079/vapoursynth_dfttest2_cpu-11.2.0-py3-none-win_amd64.whl", hash = "sha256:8852ffbac9956e6aa1596d7a04c8c354a5a1729bd5499ebebb19cc91ff030b67", size = 230202, upload-time = "2026-11-29T00:40:22.1Z" },
+]
+
+[[package]]
+name = "vapoursynth-dfttest2-nvrtc"
+version = "11.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "vapoursynth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ca/26/ee97ff0e030d042459e0e38f35a6b2dc59c3e532492a0a3f450a865e7925/vapoursynth_dfttest2_nvrtc-11.2.0.tar.gz", hash = "sha256:a04ead6d73de4630bdb7455c2252f456d48aab27561116ce0e2221f179b2bc2e", size = 365078, upload-time = "2026-11-29T00:55:43.255Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f0/c0/ef11fb70dc1cba0f54d4ea08529379199019331a245f83d75257d4c26e99/vapoursynth_dfttest2_nvrtc-11.2.0-py3-none-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:38e37b86aed82920d29da90eb7e689f6af0be973c14cfec1acdf88a1840fb98e", size = 6505296, upload-time = "2026-11-29T00:55:37.434Z" },
+    { url = "https://files.pythonhosted.org/packages/43/29/27b0e12c2ff2ce0fbd0ce5a311796ed488ea46d476916f4999ab8df75b65/vapoursynth_dfttest2_nvrtc-11.2.0-py3-none-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:dbe269b0e8675804ed5d0643b23a65de0db18b83cd8834aecacb8fd0c157884c", size = 6523862, upload-time = "2026-11-29T00:55:39.345Z" },
+    { url = "https://files.pythonhosted.org/packages/1e/74/6ea24f0b6a6d0f8e299f6256999812586bbdff13ad09789f0b053a89d5bc/vapoursynth_dfttest2_nvrtc-11.2.0-py3-none-win_amd64.whl", hash = "sha256:6ec17ed64131bb5c39a72322befa829836b6b53e5ad541f831b96e80762de012", size = 6648836, upload-time = "2026-11-29T00:55:41.477Z" },
+]
+
+[[package]]
+name = "vapoursynth-edgemasks"
+version = "5.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "vapoursynth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/72/f3/573bdddc36469e3bb4b7a97a53adc3003a8c8c8da9af0be284ca18d42ebe/vapoursynth_edgemasks-5.0.tar.gz", hash = "sha256:763f6ddc4e7b1a50bc4e15b881d08bf2ed5081d18d14d5e339dab71c07250d66", size = 287079, upload-time = "2026-11-17T13:49:31.863Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/26/69/5b5d48534fde3e78f506d3776f7d70b5b3ef324ea099bdfbbc11fa39594f/vapoursynth_edgemasks-5.0-py3-none-macosx_13_0_arm64.whl", hash = "sha256:16d1753a0f60967430f418beaf07e8cd8f19194d41701492ffdd96feb214a99b", size = 66722, upload-time = "2026-11-17T13:49:21.891Z" },
+    { url = "https://files.pythonhosted.org/packages/58/dc/6f9aa76c1bc68fd5fc2c83fa8bce1b4e1b23467bbc02bd0912affe8c9dbf/vapoursynth_edgemasks-5.0-py3-none-macosx_13_0_x86_64.whl", hash = "sha256:6471d334976bcee1e448fd54587810a0757fe4a68d5ed360185274d34b77abab", size = 162181, upload-time = "2026-11-17T13:49:23.151Z" },
+    { url = "https://files.pythonhosted.org/packages/e3/50/9f5121b022187958425685d43b6f0d570b0ba7c11cace043a1ce65f82bac/vapoursynth_edgemasks-5.0-py3-none-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:a7e64ee1dad559ed2e281a1ffde8e2a6bddf2fa369f9e1624ad9c6f38a2d79ab", size = 109865, upload-time = "2026-11-17T13:49:24.307Z" },
+    { url = "https://files.pythonhosted.org/packages/54/02/37f3e149faf5dca42d192648a8f4c7619bc83a5075c3240dd7a94289ea7c/vapoursynth_edgemasks-5.0-py3-none-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:c0c00f18b821f78e84db6471c6edb375ed705e1112deaa7fb4bf0e00ea251d1d", size = 229055, upload-time = "2026-11-17T13:49:25.476Z" },
+    { url = "https://files.pythonhosted.org/packages/62/31/e13458d5d4e3359dfe75f3b92c18e719584756943b9f898a5f2300fd4760/vapoursynth_edgemasks-5.0-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:b7e93d7079046178fa4e748579c33fd044bbe6f5b3e596694b8df9e83937feaf", size = 1091690, upload-time = "2026-11-17T13:49:26.79Z" },
+    { url = "https://files.pythonhosted.org/packages/3c/a2/4b83e1fc8fa29c2d36592c17bcac55e50ba81d6dbf3acc8eebdf99ca3a73/vapoursynth_edgemasks-5.0-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:9c946d579b484e085061afe39ebd5322fcddbe43c4c313822aa80f5afee446a3", size = 1264047, upload-time = "2026-11-17T13:49:29.289Z" },
+    { url = "https://files.pythonhosted.org/packages/b2/65/82e9da21f0b12eca044cfca7e96797f22aafc67ef00de24d653eea533d7d/vapoursynth_edgemasks-5.0-py3-none-win_amd64.whl", hash = "sha256:9e89c2a0ebc29c8c9931943f7b7538d0ad7a68392e2f4ee8732290bc17453432", size = 299867, upload-time = "2026-11-17T13:49:30.658Z" },
+]
+
+[[package]]
+name = "vapoursynth-eedi3"
+version = "10.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "vapoursynth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/98/5d/d497fef0bb613aca741ca15b3dce2a9fc743f44e9be400eb51411d7a7092/vapoursynth_eedi3-10.0.tar.gz", hash = "sha256:0023fa2360340a156b7fa036585904a5de0784f803a82a5f042cdaca196698c1", size = 280379, upload-time = "2026-05-13T14:52:49.277Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d8/1e/a2c39fd4f3618baf5c683b4a2b58eed6dbc06cd7541757e7fd59216fefbc/vapoursynth_eedi3-10.0-py3-none-macosx_10_15_x86_64.whl", hash = "sha256:5a4086aa40184b4abe85080b0b1e74f30d626721c3d8fbed5679abc973a924ef", size = 89353, upload-time = "2026-05-13T14:52:38.393Z" },
+    { url = "https://files.pythonhosted.org/packages/ec/7a/5f7ad99d9086d835d1f81aa7db9dd0eabb761484069d329f8c6060dcb6b4/vapoursynth_eedi3-10.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:8c2f3ba76e312ccc434c443a7ea1147effc78cbd4762ec3edd86c58c7da50896", size = 43333, upload-time = "2026-05-13T14:52:39.815Z" },
+    { url = "https://files.pythonhosted.org/packages/2a/22/35db73a6a57375b8127b4594b4321a02fa84aca484dab3902c284ff988ea/vapoursynth_eedi3-10.0-py3-none-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:f446137944538395a7b1bf292ec64aaaea658f44abbac64adf2516d4454347b7", size = 202768, upload-time = "2026-05-13T14:52:41.052Z" },
+    { url = "https://files.pythonhosted.org/packages/e4/7a/4e24efe01a8c828e13258284ff2f8928c80882806ec5e72ac111a1665ac8/vapoursynth_eedi3-10.0-py3-none-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:a1f2e0a5fb7ae58ed88857835952259dd72fbf975eb03f9ce2407381e7e0426a", size = 255402, upload-time = "2026-05-13T14:52:42.605Z" },
+    { url = "https://files.pythonhosted.org/packages/dc/d6/9ddaf38944463c4dc32ab3b39f6324e7ed8110bf618279cdee452c9282f8/vapoursynth_eedi3-10.0-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:ce692f32b1df46f6ef6c0f873f6953125e9668d0e58ee17e01dd545e1d48a80f", size = 1033366, upload-time = "2026-05-13T14:52:44.066Z" },
+    { url = "https://files.pythonhosted.org/packages/e8/49/a76e56e117bbf5fb10da3039f2478b6c48f0f64f73450f25278aae69ce4e/vapoursynth_eedi3-10.0-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:9a6dedc4c34bd707407925e97d81e814409492a40210c0415185f1c11671a8c0", size = 1125741, upload-time = "2026-05-13T14:52:45.611Z" },
+    { url = "https://files.pythonhosted.org/packages/6a/9d/e4c27079e97008953fc79fccaccb2ca348edf9b158bee43aed9c5493ab5d/vapoursynth_eedi3-10.0-py3-none-win_amd64.whl", hash = "sha256:b509f489badb3b5f10d95c9a8754a35b502a9de82b47f3521bfb6a1a3b2f6eb7", size = 186822, upload-time = "2026-05-13T14:52:47.638Z" },
+]
+
+[[package]]
+name = "vapoursynth-hysteresis"
+version = "1.5.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "vapoursynth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/88/1c/ffc2e5afc5b10b3f85b6184058c8dc892005212303c23057e2fcdfc778e5/vapoursynth_hysteresis-1.5.0.tar.gz", hash = "sha256:22671b2f50168ff804de92256e5e002b253e8a4af16c13667307c0009f14b85a", size = 19222, upload-time = "2026-11-17T22:22:16.702Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e4/12/908818688c3fd319b9b1c6813c5f34055738967bb800cfc68314fae7f755/vapoursynth_hysteresis-1.5.0-py3-none-macosx_13_0_arm64.whl", hash = "sha256:ba2048b92dd155f4721f64c7c3f59ce17e4c59f1e030d34925176a460263e90f", size = 162157, upload-time = "2026-11-17T22:22:12.554Z" },
+    { url = "https://files.pythonhosted.org/packages/31/b9/567236a0668a9ecfbe2db73a8a8898d7219097ffd526a2e21fe680e23124/vapoursynth_hysteresis-1.5.0-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:42ae7534ea997638d40c5e9c092f8fdb80fe8e961f2a34832d04ac576622d79c", size = 499266, upload-time = "2026-11-17T22:22:14.111Z" },
+    { url = "https://files.pythonhosted.org/packages/a2/74/039b3291d402be943a15326ffebef9ae15c035e52e62286b68c65f48b759/vapoursynth_hysteresis-1.5.0-py3-none-win_amd64.whl", hash = "sha256:9c7c1dd61dd46179a29a94e0e8252e2e8bf41e2b533609f53db653eefeafad08", size = 215181, upload-time = "2026-11-17T22:22:15.556Z" },
+]
+
+[[package]]
 name = "vapoursynth-knlmeanscl"
 version = "1.3"
 source = { registry = "https://pypi.org/simple" }
@@ -1409,6 +1675,110 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/c7/9f/352518601296a2c6055bc305e6630d1ecb24e1093be8d15fba6e2640e675/vapoursynth_knlmeanscl-1.3-py3-none-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:adb528054ae57aec3710362975453a204bee07438d910cd43b4240d95e8e574d", size = 619281, upload-time = "2026-05-10T00:20:54.423Z" },
     { url = "https://files.pythonhosted.org/packages/a8/07/c177a809cc93508e4cebdf41e664a7e59a17690fe1265caf6df3ddd539f6/vapoursynth_knlmeanscl-1.3-py3-none-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:87c7b34bb86518a430b8d8b2ea6c6f5878a94cf6af75a34df2b65b97a2cb03be", size = 637561, upload-time = "2026-05-10T00:20:55.997Z" },
     { url = "https://files.pythonhosted.org/packages/af/bd/1ca191f9f998a3adc1ade6c6642e722a16f0cd3dfba62cd3365cb485b470/vapoursynth_knlmeanscl-1.3-py3-none-win_amd64.whl", hash = "sha256:6ba28e0c24240479f1c398a7a01b1dbc9b89a34aeb340399389f4d73df2b278b", size = 187293, upload-time = "2026-05-10T00:20:57.521Z" },
+]
+
+[[package]]
+name = "vapoursynth-mvutensils"
+version = "10"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "vapoursynth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/b2/ba/306693a7c70c157e4c853efdc173219f655970184ec8f978a7db7f74823d/vapoursynth_mvutensils-10.tar.gz", hash = "sha256:aa2ae5f47a234b44328ac434bdf0b52b3c9b61812cc3f078649c294b019ddd2a", size = 182665, upload-time = "2026-10-08T13:35:28.802Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e8/96/417599c0e8c55de70684a1b3c1b3a2a2ec15de420b4ab375ac1b4fca0c5c/vapoursynth_mvutensils-10-py3-none-macosx_15_0_arm64.whl", hash = "sha256:d5e1fd38118b78766683bc141bac966f70c6f67bd79b34ab9a6b0b8ace0e4437", size = 2018611, upload-time = "2026-10-08T13:35:16.125Z" },
+    { url = "https://files.pythonhosted.org/packages/62/c2/7ed753c5d7ce9b1e4ab8a1dcad3008cb92b7ca3c60e470c137c08fa2441f/vapoursynth_mvutensils-10-py3-none-macosx_15_0_x86_64.whl", hash = "sha256:84461a5ef98a0be4a8cab99a6242bc1dcd7fb3f67efe07fecf55ff1a923e08aa", size = 8330191, upload-time = "2026-10-08T13:35:17.692Z" },
+    { url = "https://files.pythonhosted.org/packages/cd/67/03871dd24c4c8af4680dc3af6f80405b75f19381fe6f4cb5f8d5e8df13d3/vapoursynth_mvutensils-10-py3-none-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:69881f82b361eb9d2c107c126746b6d1763bed55012d8c0e48ece2d52ca228f6", size = 1712402, upload-time = "2026-10-08T13:35:19.599Z" },
+    { url = "https://files.pythonhosted.org/packages/82/0a/8a7a1a06666a016c45cf7fe835720b187ccfd3a82ec509b4edf1d23ca3f9/vapoursynth_mvutensils-10-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:225b5a27c01429da9ff3c5a88fccf20550a4ef2be7bd77e7de396cee5986189a", size = 5712527, upload-time = "2026-10-08T13:35:21.164Z" },
+    { url = "https://files.pythonhosted.org/packages/c5/25/dcefdaa97342b6dccc7ef74093cded653ccd30713fe5cbb332623d762eb0/vapoursynth_mvutensils-10-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:7062f0ab407566d96e6c85b71b4a8c6a218970864183dfd300b58e8d410f0b9b", size = 3004842, upload-time = "2026-10-08T13:35:23.133Z" },
+    { url = "https://files.pythonhosted.org/packages/24/b9/90fa9cd13aa4a1623455966f4ec9f0024cd497f1da3e5a1779c8eefa9e2b/vapoursynth_mvutensils-10-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:882634e90cd67f7f0c5c039ea4715c03cedaeb7fc6708362b2a46496a8076df8", size = 6711652, upload-time = "2026-10-08T13:35:24.875Z" },
+    { url = "https://files.pythonhosted.org/packages/7a/bc/f78066bab517574c851fafcff710270f6fc601e125656329d503e3f07134/vapoursynth_mvutensils-10-py3-none-win_amd64.whl", hash = "sha256:0290dc5881931973a61afbae45496dc17a1af40a333dc2bbc0143e860e050ea2", size = 12507533, upload-time = "2026-10-08T13:35:26.784Z" },
+]
+
+[[package]]
+name = "vapoursynth-resize2"
+version = "0.5.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "vapoursynth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/80/71/b43f7f9174ce6b2306b0cdc008bc010aab594805338813b09342e23f21b5/vapoursynth_resize2-0.5.1.tar.gz", hash = "sha256:ef83b418f1b5a2c24a01e9fd32f114205216008a61fad4d2ef217c6a0c08bc59", size = 32767, upload-time = "2026-08-25T15:06:05.713Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1b/51/eb05589785900e58a1f601039573a10dff4fa4ad7e7c2d9ba4d045d7a98f/vapoursynth_resize2-0.5.1-py3-none-macosx_13_0_arm64.whl", hash = "sha256:59be8beef3668dcc5edc6cd80100dedb905e9e6024700f64ff714ddc12d47798", size = 224448, upload-time = "2026-08-25T15:05:55.652Z" },
+    { url = "https://files.pythonhosted.org/packages/43/6a/6f00c033051fa08a2f97a07cb09e844d459f967928155b28d693780b7791/vapoursynth_resize2-0.5.1-py3-none-macosx_13_0_x86_64.whl", hash = "sha256:b7935d1b59793f9cc86e3540cd4a6ded1d1df9ee34a3208e6555e1c0f20503af", size = 370684, upload-time = "2026-08-25T15:05:57.187Z" },
+    { url = "https://files.pythonhosted.org/packages/97/42/f533e265220dade4a78513a2a0d888059e0db397eacd36b6513e8eab00e3/vapoursynth_resize2-0.5.1-py3-none-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:f57b1c72c43d46ff8396305ec3b556bc94baa3218a0675f3d39a446b740c46e9", size = 262046, upload-time = "2026-08-25T15:05:58.676Z" },
+    { url = "https://files.pythonhosted.org/packages/83/e7/148ec605d2ef7e2188e47788d79507bae66402d3c4b16b85861e32953d87/vapoursynth_resize2-0.5.1-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:77622ffc40af926aaf5f1a136837a8c0c01670155ed1f01ece808c2c0c18ba31", size = 397759, upload-time = "2026-08-25T15:05:59.9Z" },
+    { url = "https://files.pythonhosted.org/packages/b8/fc/c6f6e753455e1a3aab5ec84d2f2459ca1c1cc2dda68af258229989b09c12/vapoursynth_resize2-0.5.1-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:aa98d21e36541d9e9581e836109cedf2115d471d6f9b38e142745ab6fa52f8ef", size = 1246640, upload-time = "2026-08-25T15:06:01.357Z" },
+    { url = "https://files.pythonhosted.org/packages/82/d9/f38e8b392f589fd75da99e5114d02e7b62561372e59dd8d311dce193381d/vapoursynth_resize2-0.5.1-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:00bbd7b39534db1983303b2c85b38c8409c2d4e17cfe6b9dedaa4e0fe8c2bb35", size = 1433251, upload-time = "2026-08-25T15:06:02.874Z" },
+    { url = "https://files.pythonhosted.org/packages/5d/22/76482268f01d7b1fb9b8fc3b9e7065eafc0818214297accc57cfc3000ceb/vapoursynth_resize2-0.5.1-py3-none-win_amd64.whl", hash = "sha256:c7e8d44cc800b1f2d43151e908794754e11fdd489a27be2f46d26b265d5af03f", size = 258958, upload-time = "2026-08-25T15:06:04.541Z" },
+]
+
+[[package]]
+name = "vapoursynth-sneedif"
+version = "4.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "vapoursynth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/85/d0/6169c36fc41d498483db7a0e7b49c6b8f3029027f71cdff3066be2a90c16/vapoursynth_sneedif-4.3.tar.gz", hash = "sha256:5c90b0a5b06fe4617e07804d63e87d51a522ab8c6f7143d2ea0df2b6748c76fd", size = 12700286, upload-time = "2026-05-09T21:59:42.054Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1e/0b/b986c26275e82d1dcb767eb89fc3bd3c6ad1b3f90b65227365fde278d02c/vapoursynth_sneedif-4.3-py3-none-macosx_15_0_arm64.whl", hash = "sha256:33869d1ef7429433a52f25c4d8f0320e7770c759655f548858da03cca064159d", size = 12795642, upload-time = "2026-05-09T21:59:24.274Z" },
+    { url = "https://files.pythonhosted.org/packages/19/fd/0d90aa1680933400d60259907fa3f03fc484b0b442974105e87013a6b03b/vapoursynth_sneedif-4.3-py3-none-macosx_15_0_x86_64.whl", hash = "sha256:0c713b5cdb01c72603cc45688d8465b08f023e1f49af2917156dbd815ee43dcc", size = 12802766, upload-time = "2026-05-09T21:59:26.506Z" },
+    { url = "https://files.pythonhosted.org/packages/72/de/4361ecb5378c0296808e5f35d9a87bc02f0aff2a012551b809ee1edcdc7d/vapoursynth_sneedif-4.3-py3-none-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:f5cf1f7b8b66de3cfd5753d95d6f7b84e6902e62721e9652d73e522cac3ed370", size = 12860770, upload-time = "2026-05-09T21:59:28.979Z" },
+    { url = "https://files.pythonhosted.org/packages/64/36/f9a85b375793e6ee931cce6fc122761578cbdb407ef1b80f5d942ca14789/vapoursynth_sneedif-4.3-py3-none-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:32fc26ddf742c530fb6703d7c57ed55fd98f302736b5b791f338e7de3e5619e0", size = 12878705, upload-time = "2026-05-09T21:59:31.516Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/46/98ac91855b15c19eeaf20039f8ae66a9795e03d93b26c6c10cbc317c68f6/vapoursynth_sneedif-4.3-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:59e696012902a5b2b754a3e3445226a067571e96ba3533ff655d7008cb735523", size = 13815780, upload-time = "2026-05-09T21:59:34.238Z" },
+    { url = "https://files.pythonhosted.org/packages/1d/84/623b9c84acd8b9f57ca048495770051adf61f113c80efa89697183aeedb1/vapoursynth_sneedif-4.3-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:a8592737050d8a3abfbcdc96815139e410cd83ffefc4942042f56a490d52b451", size = 13880159, upload-time = "2026-05-09T21:59:37.013Z" },
+    { url = "https://files.pythonhosted.org/packages/73/3e/8d61fcd5b50938cec18b6743984ebb871be57fc81e0f343f9ab5799dfc8a/vapoursynth_sneedif-4.3-py3-none-win_amd64.whl", hash = "sha256:86df0708848e255ea816d2955882a7f1165c797800e2f5635847fccd3a31b852", size = 13263768, upload-time = "2026-05-09T21:59:39.477Z" },
+]
+
+[[package]]
+name = "vapoursynth-vszip"
+version = "24.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "vapoursynth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/73/15/da43c2789c6381fb98897617a7a9d9415b5fa4be198089e12900f7ee7d31/vapoursynth_vszip-24.0.0.tar.gz", hash = "sha256:b2d6157228d0e786a19ac9055814e6141841ffc2c7b42ac1858b0600fc4a69cb", size = 461434, upload-time = "2026-10-30T23:08:12.026Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c7/17/2a2230a06ef94b2523ba0de863cbbf7a2e0acdcd8938245e1c9fb5bd2fd8/vapoursynth_vszip-24.0.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:caa5cd40677cdff14d593cf694fbec817f5aa8a1d7e819494bf978f647c7fb8d", size = 1446981, upload-time = "2026-10-30T23:07:59.487Z" },
+    { url = "https://files.pythonhosted.org/packages/4a/53/73805bc0ed33d23fc23e5886c71312e7d80d851e184e27869167c91c2985/vapoursynth_vszip-24.0.0-py3-none-macosx_11_0_x86_64.whl", hash = "sha256:305adcc3dcab336c04356f98ab4cf313866a290e3d4994ae42eab1ca36f28f45", size = 1832179, upload-time = "2026-10-30T23:08:01.62Z" },
+    { url = "https://files.pythonhosted.org/packages/4c/f5/25e2e739c48f149018fc1f6fd13748516725ef1da7d8415bb83b1cd0d96f/vapoursynth_vszip-24.0.0-py3-none-manylinux_2_17_aarch64.whl", hash = "sha256:8f2a87cd1cbb0a6b5392b6f43c9dd22bb531c7d2021c4c2b66fe6856c8dc7f92", size = 1538386, upload-time = "2026-10-30T23:08:03.108Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/e5/3213ac70eb8796b55f97c5cd7e454d9e6a6edd7dcd0c5300f349b1ffe51d/vapoursynth_vszip-24.0.0-py3-none-manylinux_2_17_x86_64.whl", hash = "sha256:abf1be51f3b4733500eca04f7179236f8383e09b298ac4ca2c8e8959a93a92da", size = 6082465, upload-time = "2026-10-30T23:08:04.58Z" },
+    { url = "https://files.pythonhosted.org/packages/30/49/214ab101069fbf8d118f8c5926f99d84a95ad40de3cf7ca1b1905952424c/vapoursynth_vszip-24.0.0-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:57caf1100942a8fd5ddbcd4c30bd0652f8abfc9e757c7fec6eaa85e944f5083b", size = 1542869, upload-time = "2026-10-30T23:08:06.068Z" },
+    { url = "https://files.pythonhosted.org/packages/49/cc/9c9c24b0cffd68a8d2ec47107d39aa0e31bb0cd80ee7eee6196e6eb2ee9c/vapoursynth_vszip-24.0.0-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:e953ad8e8b59ea74d387304f357e1179a8d71d8a0ee167b7933d52d467b9518b", size = 6102074, upload-time = "2026-10-30T23:08:07.936Z" },
+    { url = "https://files.pythonhosted.org/packages/90/83/1ab8d644ee63a60a5b8b714d58445fe26cae8b85dfb628018b2b22aa4912/vapoursynth_vszip-24.0.0-py3-none-win_amd64.whl", hash = "sha256:95c635d0f1fdd870dd0f08583fa2d9842a7d9bbee36a70158527f9935f0b0761", size = 6404392, upload-time = "2026-10-30T23:08:09.848Z" },
+]
+
+[[package]]
+name = "vapoursynth-vszipcu"
+version = "1.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "nvidia-cuda-nvrtc" },
+    { name = "vapoursynth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e1/b0/6ae895af5a15a2c63933178f542cf547c885ae627965931b5fc742614358/vapoursynth_vszipcu-1.2.0.tar.gz", hash = "sha256:43a12a562b386e42d718cd19a57948b6e53f626900c36613a327ae039ba1e828", size = 12825790, upload-time = "2026-07-14T16:06:06.383Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ad/af/3906459e05a23e5cbfb88037bd8e2de3ef8de0cdeae961acb2d21e1b9bcc/vapoursynth_vszipcu-1.2.0-py3-none-manylinux_2_17_x86_64.whl", hash = "sha256:e3f4d5f1f5eeebb1e507c6aee2b554a69b52ac716b574bc4f67f2701505cf7d7", size = 12954947, upload-time = "2026-07-14T16:06:01.875Z" },
+    { url = "https://files.pythonhosted.org/packages/06/27/8977bc201fe31508f7af00aa261132f73af32ad4cf8bb39d31dd92dd48a1/vapoursynth_vszipcu-1.2.0-py3-none-win_amd64.whl", hash = "sha256:7c71247a8caf82883187b2560c690807cf2ea4a2db465f935cbd923ef21251fd", size = 13017813, upload-time = "2026-07-14T16:06:04.148Z" },
+]
+
+[[package]]
+name = "vapoursynth-znedi3"
+version = "3.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "vapoursynth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d6/c9/774a61d0e213f75a2eaf36dba9c88b84689b9d2550c1370b8112e77b4d07/vapoursynth_znedi3-3.3.tar.gz", hash = "sha256:8d94d6d74296adcf0d03d63ee204445526fed1c771be2fa8e998bffc0c32d8e4", size = 13783995, upload-time = "2026-07-11T07:30:14.273Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/06/cb/090b6eb10abea0bd0236fe24a4956f217222901b1a55568b4d31eee46c8f/vapoursynth_znedi3-3.3-py3-none-macosx_15_0_arm64.whl", hash = "sha256:886af071df4b07254df44be91d6b88c4e489a547a9c34b5f6f1de778881f071d", size = 12730337, upload-time = "2026-07-11T07:29:59.228Z" },
+    { url = "https://files.pythonhosted.org/packages/54/b2/ee40afdeb83747a840fff8b21b7cd3e3ef0efd221b68b43b1c2b250ee99f/vapoursynth_znedi3-3.3-py3-none-macosx_15_0_x86_64.whl", hash = "sha256:f751c69561027238b0ddfc14ecd793979ecd29ae8740ce6d10a8bebd8fdf46ec", size = 12765185, upload-time = "2026-07-11T07:30:01.602Z" },
+    { url = "https://files.pythonhosted.org/packages/da/c8/9ff54092ce476d618d1d42aabe657af3a2d3b256c5c2c9036ee2df792f15/vapoursynth_znedi3-3.3-py3-none-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:2c5e91a0ae760c150b56fb8e8c4ff521c20edca46cb53c4c7764bd8887660601", size = 12890612, upload-time = "2026-07-11T07:30:03.704Z" },
+    { url = "https://files.pythonhosted.org/packages/81/18/05910dd731033fa0ac988caa8cccca430955aef5263fd2c5d9f548c3775a/vapoursynth_znedi3-3.3-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:4bfb62f6746e94fd526d4b8c5d88eb1b732f9a5b21e8a08d9d8c7bb4cc536478", size = 12937546, upload-time = "2026-07-11T07:30:05.799Z" },
+    { url = "https://files.pythonhosted.org/packages/7a/46/ea6ecdb0eb5caebefb588cc05ce68cb5e046bd160f90dd67cd6b7cbc66b6/vapoursynth_znedi3-3.3-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:6e00688e90ce88278fcf3225e2a02f14e0f1a7aa143420f6cd81a64ddb9c9e8a", size = 13722992, upload-time = "2026-07-11T07:30:07.93Z" },
+    { url = "https://files.pythonhosted.org/packages/eb/8f/03ef6395d9ee95d7b3a394d8b700ee6b200fced1e9277ea5524975b0453d/vapoursynth_znedi3-3.3-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:82b12eab8b39ea454ee997e995166e0a787cb81c66d38ad62122376db13cbd8a", size = 13810732, upload-time = "2026-07-11T07:30:10.026Z" },
+    { url = "https://files.pythonhosted.org/packages/99/8e/fb2e045b4fbeda28df0ed6773563a04345a45ca878ad8ce1cb017005fde8/vapoursynth_znedi3-3.3-py3-none-win_amd64.whl", hash = "sha256:28115bbef036b746f68e0b79359de8a69fe0cdcae3320bad55eabb73982bf504", size = 13179222, upload-time = "2026-07-11T07:30:12.076Z" },
 ]
 
 [[package]]
@@ -1427,6 +1797,42 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/30/7a/c91926754f18ee53462543340b368d8c380195c206781060122467b49d14/vapoursynth_zsmooth-0.20.0-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:d9cea4230b15ec2535dc06886854927f48bcd4e6c046c6339d4073bfd58745cc", size = 2459155, upload-time = "2026-08-05T17:40:29.959Z" },
     { url = "https://files.pythonhosted.org/packages/a9/19/687baf5856b4d5b2df6df7731132d72da26937083b26848740da9493d240/vapoursynth_zsmooth-0.20.0-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:e22ef170a57e7dfa059f1414a97832c45e5f05de804d91f29ae9cf7aa7a97eec", size = 11152871, upload-time = "2026-08-05T17:40:31.838Z" },
     { url = "https://files.pythonhosted.org/packages/f1/6f/9c75346fa11c76e8350a39c65b579eb9aecc7c8a3df462f629657e45ebc2/vapoursynth_zsmooth-0.20.0-py3-none-win_amd64.whl", hash = "sha256:cdf00644eed5325c1916d96d0368e01572a20bf5d84dd1dc19ec2d84a45dbc5c", size = 10909304, upload-time = "2026-08-05T17:40:34.301Z" },
+]
+
+[[package]]
+name = "vs-placebo"
+version = "2.0.5"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "vapoursynth" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/a4/d2/aae144749b8276b0b5f711277713929a6d528132f6257a1ad8c8e48829f1/vs_placebo-2.0.5.tar.gz", hash = "sha256:c59ac9ef754f17cb60ed030955b8887a86febc188b50f65759525dc46cf145d1", size = 45692, upload-time = "2026-11-05T02:53:52.767Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b7/cf/1e8e9d6a543184d76c52e22b7fac8549a37e48645e70b874d4f0b4103731/vs_placebo-2.0.5-py3-none-macosx_15_0_arm64.whl", hash = "sha256:ad8b6591921c5cd41f36d22bf3caf9490571217bc84908fc999850382851d27b", size = 3247621, upload-time = "2026-11-05T02:53:40.899Z" },
+    { url = "https://files.pythonhosted.org/packages/a1/65/de91aa98fbcec5c79e68a7e2a39609bd877ad5638667f8c21f92ce1acd2b/vs_placebo-2.0.5-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:23764df853b2978dfda3dd48c7989ec21325a1ba4aa06640087aadb82666c0ec", size = 5042398, upload-time = "2026-11-05T02:53:43.332Z" },
+    { url = "https://files.pythonhosted.org/packages/84/11/cc6d40e3e893acebfff2804f4fc645a8a686b0a9f7d4689422ce59da373b/vs_placebo-2.0.5-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:c4dc7cef219acb7e811827cc92c4c651a0763f1c4fc8c6da06e3e990e21511cf", size = 5289532, upload-time = "2026-11-05T02:53:45.075Z" },
+    { url = "https://files.pythonhosted.org/packages/11/d7/c63807bb9fab2f8fb077499cdd80231cd19fc45724dc0ee32dbc21711014/vs_placebo-2.0.5-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:9e51e629f17eafa463f9303c16a6f10834696831175538a32175ebb2117b7ee5", size = 5896775, upload-time = "2026-11-05T02:53:47.204Z" },
+    { url = "https://files.pythonhosted.org/packages/04/f5/e28eaeb99da1e8d14f78308bc4f0a5179647a65ad890086ed904e3316141/vs_placebo-2.0.5-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:ad6f23e499a4ca69bdef295278e8feba507dfa83d4d5b9b298d1ae5d4b99363c", size = 6143198, upload-time = "2026-11-05T02:53:48.931Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/ba/b502f5c07e4c81ef6cbf725ceb01232dc2f803936bdaf68dfafee5ece320/vs_placebo-2.0.5-py3-none-win_amd64.whl", hash = "sha256:9fb49e137ca5240f24a588f3dfec85bd5e711974608a916fc8cbf398dff99a38", size = 6382433, upload-time = "2026-11-05T02:53:51.064Z" },
+]
+
+[[package]]
+name = "vsjetpack"
+version = "3.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "jetpytools" },
+    { name = "numpy" },
+    { name = "psutil" },
+    { name = "rich" },
+    { name = "typing-extensions", marker = "python_full_version < '3.15'" },
+    { name = "vapoursynth" },
+    { name = "vapoursynth-akarin" },
+    { name = "vapoursynth-vszip" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/21/62/2b26cba9fbfc0a5075ed9b5f4a1c96e7dff8e5951e3c366f5f4f0923b63d/vsjetpack-3.0.0.tar.gz", hash = "sha256:7b06c85c39ba1b13d2cfdb74d4190dfdeb2c3d74f4034ab3a6636414f6951aa9", size = 602544, upload-time = "2026-11-06T18:21:24.685Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2b/18/e0e105ff148c18e8c42ba20e3b71ff58c5e36e0066e0e138f96451bf7b57/vsjetpack-3.0.0-py3-none-any.whl", hash = "sha256:c60086b69b7cec25284f421e299c27fbc47682a23aaade984b51eed637c31de3", size = 445900, upload-time = "2026-11-06T18:21:22.481Z" },
 ]
 
 [[package]]

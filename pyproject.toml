@@ -46,6 +46,31 @@ convert = [
     # The newer ONNX exporter, for architectures the classic one exports with a fixed picture size.
     "onnxscript==0.7.2",
 ]
+# The Deep Clean VS filter: vsjetpack and the plugins it calls, at exact
+# versions (rule 11). Optional: without it, Deep Clean is refused before a job
+# starts, naming the missing plugin. Not vsjetpack's own "nvidia" extra, which
+# would bring a second TensorRT. vapoursynth-bm3dcuda is left out: it uses a
+# plugin API that VapourSynth 82 no longer loads (vszipcu runs BM3D on the GPU).
+# vsjetpack needs Python 3.13, the version the setup scripts install.
+vsjetpack = [
+    "vsjetpack==3.0.0; python_version >= '3.13'",
+    "dfttest2==11.1.1; python_version >= '3.13'",
+    "vapoursynth-mvutensils==10; python_version >= '3.13'",
+    "vapoursynth-bm3d==12.0; python_version >= '3.13'",
+    "vapoursynth-vszip==24.0.0; python_version >= '3.13'",
+    "vapoursynth-vszipcu==1.2.0; python_version >= '3.13'",
+    "vapoursynth-dfttest2-cpu==11.2.0; python_version >= '3.13'",
+    "vapoursynth-dfttest2-nvrtc==11.2.0; python_version >= '3.13'",
+    "vapoursynth-znedi3==3.3; python_version >= '3.13'",
+    "vapoursynth-eedi3==10.0; python_version >= '3.13'",
+    "vapoursynth-sneedif==4.3; python_version >= '3.13'",
+    "vapoursynth-descale==12; python_version >= '3.13'",
+    "vapoursynth-resize2==0.5.1; python_version >= '3.13'",
+    "vapoursynth-edgemasks==5.0; python_version >= '3.13'",
+    "vapoursynth-hysteresis==1.5.0; python_version >= '3.13'",
+    "vapoursynth-awarp==3.1; python_version >= '3.13'",
+    "vs-placebo==2.0.5; python_version >= '3.13'",
+]
 
 [project.scripts]
 amberkit = "amberkit.__main__:main"

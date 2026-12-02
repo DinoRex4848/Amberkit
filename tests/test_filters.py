@@ -28,17 +28,46 @@ def run_layers(layers, fmt="YUV420P8", width=640, height=360):
     return clip
 
 
+def has_vsjetpack():
+    try:
+        import vstools  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def test_every_built_in_filter_runs():
     found, problems = filters.list_filters()
     assert problems == []
     assert [f["id"] for f in found] == ["deinterlace", "crop", "resize", "denoise-light", "denoise-strong", "deband",
-                                        "sharpen", "grain"]
+                                        "deep-clean", "sharpen", "grain"]
     for f in found:
         layer = f["layer"]
+        if f["id"] == "deep-clean" and not has_vsjetpack():
+            continue  # the optional vsjetpack extra; tested on its own below
         assert layer["code"] and layer["help"] and layer["category"], f["id"]
         for fmt in ("YUV420P8", "YUV420P10", "YUV444PS"):
             clip = run_layers([layer], fmt)
             assert clip.num_frames == 4, (f["id"], fmt)
+
+
+@pytest.mark.skipif(not has_vsjetpack(), reason="the optional vsjetpack extra is not installed")
+@pytest.mark.parametrize("values", [
+    {},
+    {"denoiser": "dfttest"},
+    {"preset": "strong", "dehalo": True, "aa": True, "descale_height": 540, "descale_kernel": "catrom"},
+    {"preset": "off", "deband": False},
+])
+def test_deep_clean_runs_with_each_option(values):
+    clip = run_layers([built_in("deep-clean", **values)], width=1280, height=720)
+    assert (clip.width, clip.height, clip.num_frames) == (1280, 720, 4)
+
+
+def test_deep_clean_without_the_vsjetpack_extra_is_refused_before_the_job():
+    p = plan(recipe_with(built_in("deep-clean")))
+    assert any("Deep Clean layer needs the VapourSynth plugin mvu, vszip, dfttest2_cpu" in e.message for e in p.errors)
+    p = plan(recipe_with(built_in("deep-clean")), plugins={"mvu", "vszip", "dfttest2_cpu"})
+    assert not p.errors and p.size == (1920, 1080)  # keeps the picture size, so no measuring is needed
 
 
 def test_size_filters():

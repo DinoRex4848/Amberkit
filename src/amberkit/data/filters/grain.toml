@@ -1,7 +1,7 @@
 # A VS filter shipped with Amberkit. Read-only: duplicate it to change it.
 # Format: docs/how-it-works/vs-filters.md
 
-order = 8
+order = 9
 name = "Grain"
 category = "Detail"
 description = "Adds fine film grain that changes every frame, for example after a denoise, so flat areas do not look plastic. 0 switches it off."

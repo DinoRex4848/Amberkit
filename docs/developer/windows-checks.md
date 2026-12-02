@@ -27,6 +27,7 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 
 - [ ] **Denoise (Light)** runs: KNLMeansCL uses OpenCL through the NVIDIA driver on Windows.
 - [ ] Every built-in filter in one job (Deinterlace, Crop, Resize, both denoisers, Deband, Sharpen, Grain): the plugin wheels for Windows load.
+- [ ] **Deep Clean** with every option on (Strong, Dehalo, Anti-alias, Descale 720): the vsjetpack plugin wheels load, and BM3D runs on the GPU through vszipcu. Then with BM3D switched to DFTTest.
 - [ ] **Test** in the script editor, on a file with spaces and non-English characters in its path: it takes about a second, even the first time.
 - [ ] After a job, BestSource's index is in `%LOCALAPPDATA%\Amberkit\Cache\index`, not in a `bsindex` folder in your user folder.
 - [ ] **Save as a new filter**, then find it in the filters folder (`%APPDATA%\Amberkit\filters`) from the Library.

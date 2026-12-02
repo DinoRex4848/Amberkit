@@ -1,0 +1,159 @@
+# A VS filter shipped with Amberkit. Read-only: duplicate it to change it.
+# Format: docs/how-it-works/vs-filters.md
+# Needs the optional "vsjetpack" extra (pyproject.toml): vsjetpack and the plugins it uses.
+
+order = 7
+name = "Deep Clean"
+category = "Clean up"
+description = "A thorough clean-up for compressed Blu-ray and web sources: motion-compensated degrain with BM3D or DFTTest, then a deband that leaves lines and detail alone. Dehalo, anti-alias and descale are off by default and mostly help animation. Slower than the other filters. Needs the optional vsjetpack extra."
+version = 1
+requires = ["mvu", "vszip", "dfttest2_cpu"]
+format = "yuv16"
+keeps_size = true
+
+[[settings]]
+id = "preset"
+label = "Denoise strength"
+kind = "choice"
+default = "light"
+options = [
+    { value = "off", label = "Off" },
+    { value = "light", label = "Light" },
+    { value = "medium", label = "Medium" },
+    { value = "strong", label = "Strong" },
+]
+help = "Start on Light and step up only if noise is still visible. Also sets how strong the deband is."
+
+[[settings]]
+id = "denoiser"
+label = "Spatial denoiser"
+kind = "choice"
+default = "bm3d"
+options = [
+    { value = "bm3d", label = "BM3D" },
+    { value = "dfttest", label = "DFTTest (high frequencies)" },
+]
+help = "BM3D is best on compression noise. Try DFTTest if BM3D makes backgrounds look waxy."
+
+[[settings]]
+id = "dehalo"
+label = "Dehalo"
+kind = "toggle"
+default = false
+help = "For lines with bright or dark rings around them."
+
+[[settings]]
+id = "aa"
+label = "Anti-alias"
+kind = "toggle"
+default = false
+help = "For jagged, stair-stepped lines, often from bad upscales."
+
+[[settings]]
+id = "deband"
+label = "Deband"
+kind = "toggle"
+default = true
+help = "Smooths banding in flat skies and gradients, keeping lines and detail."
+
+[[settings]]
+id = "descale_height"
+label = "Descale to height"
+kind = "number"
+min = 0
+max = 1080
+step = 1
+default = 0
+help = "The studio's native height (720, 810, 864 …). 0 leaves descaling off. Use it only once you know the height and kernel: wrong values make things worse. The picture keeps its size."
+
+[[settings]]
+id = "descale_kernel"
+label = "Descale kernel"
+kind = "choice"
+default = "bilinear"
+options = [
+    { value = "bilinear", label = "Bilinear" },
+    { value = "catrom", label = "Catmull-Rom" },
+    { value = "mitchell", label = "Mitchell" },
+    { value = "lanczos3", label = "Lanczos 3" },
+]
+
+[script]
+code = """
+from vstools import depth, initialize_clip
+
+# tr: MVTools temporal radius. thsad: how different a block may be and still be averaged.
+# sigma: BM3D strength [luma, chroma]. hf: DFTTest strength at the finest detail.
+# deband: f3k_deband threshold [Y, U, V].
+PRESETS = {
+    "off":    dict(tr=0, thsad=0,   sigma=None,       hf=0,  deband=[48, 32, 32]),
+    "light":  dict(tr=1, thsad=100, sigma=[1.0, 0.6], hf=4,  deband=[48, 32, 32]),
+    "medium": dict(tr=2, thsad=150, sigma=[1.5, 1.0], hf=7,  deband=[64, 48, 48]),
+    "strong": dict(tr=2, thsad=250, sigma=[2.2, 1.4], hf=10, deband=[80, 56, 56]),
+}
+p = PRESETS[preset]
+
+# Amberkit hands over 16-bit YUV; this tags colour info that vsjetpack expects if the source lacks it.
+clip = initialize_clip(clip, bits=16)
+
+# --- Descale (optional): undo the studio's upscale and redo it with NNEDI3 ---
+if int(descale_height) > 0:
+    from vsaa import NNEDI3
+    from vskernels import Bicubic, Bilinear, Catrom, Lanczos
+    from vsscale import Rescale
+
+    kernels = {
+        "bilinear": Bilinear,
+        "catrom": Catrom,
+        "mitchell": Bicubic(b=1 / 3, c=1 / 3),
+        "lanczos3": Lanczos(taps=3),
+    }
+    rs = Rescale(clip, height=int(descale_height), kernel=kernels[descale_kernel], upscaler=NNEDI3)
+    clip = depth(rs.upscale, 16)
+
+# --- Denoise: MVTools degrain, then BM3D or DFTTest ---
+pre_denoise = clip
+if p["tr"] > 0:
+    from vsdenoise import MVToolsPreset, Prefilter, mc_degrain
+
+    clip = mc_degrain(clip, prefilter=Prefilter.DFTTEST, preset=MVToolsPreset.HQ_SAD, tr=p["tr"], thsad=p["thsad"])
+
+
+def dfttest_hf(c, hf):
+    # Very light on low frequencies (shapes, shading), up to hf at the finest detail.
+    from vsdenoise import DFTTest
+
+    sloc = DFTTest.SLocation([(0.0, hf * 0.1), (0.25, hf * 0.25), (0.5, hf * 0.6), (1.0, hf)])
+    return DFTTest().denoise(c, sloc, tr=1)
+
+
+if p["sigma"] and denoiser == "bm3d":
+    # BM3D filters the original, matching blocks on the degrained clip. The backend is picked
+    # automatically: CUDA (vszipcu) > Vulkan > OpenCL > CPU.
+    from vsdenoise import bm3d
+
+    ref = depth(clip, 32) if p["tr"] > 0 else None
+    clip = depth(bm3d(depth(pre_denoise, 32), sigma=p["sigma"], tr=1, ref=ref), 16)
+elif p["hf"] and denoiser == "dfttest":
+    clip = dfttest_hf(clip, p["hf"])
+
+# --- Dehalo (optional) ---
+if dehalo:
+    from vsdehalo import fine_dehalo
+
+    clip = fine_dehalo(clip, brightstr=0.8, darkstr=0.0)
+
+# --- Anti-aliasing (optional) ---
+if aa:
+    from vsaa import EEDI3, NNEDI3, based_aa
+
+    clip = based_aa(clip, supersampler=NNEDI3(), antialiaser=EEDI3())
+
+# --- Deband, protecting lines and detail ---
+if deband:
+    from vsdeband import deband_detail_mask, f3k_deband
+
+    debanded = f3k_deband(clip, radius=16, thr=p["deband"])
+    detail = deband_detail_mask(clip)
+    clip = core.std.MaskedMerge(debanded, clip, depth(detail, 16))
+"""
