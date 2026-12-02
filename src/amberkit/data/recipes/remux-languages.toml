@@ -3,7 +3,7 @@
 
 order = 6
 name = "Remux: keep chosen languages"
-description = "No re-encode: the video is copied. Untick the audio and subtitle tracks you do not want in Tracks & names."
+description = "No re-encode: the video is copied. Untick the audio and subtitle tracks you do not want in Tracks."
 
 [video]
 enabled = false
@@ -12,6 +12,9 @@ enabled = false
 enabled = false
 
 [tracks]
+enabled = true
+
+[metadata]
 enabled = true
 
 [output]

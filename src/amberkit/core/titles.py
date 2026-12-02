@@ -1,6 +1,6 @@
 """Episode titles from an online service: TVMaze (no key) or TMDB (a free key of your own).
 
-Both are off until turned on in Settings > Tracks & names (decision 31). Only what is typed into the
+Both are off until turned on in Settings > Metadata (decision 31). Only what is typed into the
 lookup (a show's name) and the TMDB key are sent; nothing about the files. Requests use the standard
 library, UTF-8 throughout, with a generic client name.
 """
@@ -57,7 +57,7 @@ def write_key(service: str, key: str) -> None:
     else:
         data.pop(service, None)
     path.parent.mkdir(parents=True, exist_ok=True)
-    text = "# Keys for online services (Settings > Tracks & names). Do not share this file.\n" + "".join(
+    text = "# Keys for online services (Settings > Metadata). Do not share this file.\n" + "".join(
         f"{name} = {json.dumps(value)}\n" for name, value in sorted(data.items()) if re.match(r"^[a-z]+$", name))
     partial = path.with_name(path.name + ".partial")
     partial.unlink(missing_ok=True)
@@ -80,7 +80,7 @@ def _get(url: str, headers: dict[str, str] | None = None) -> Any:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403):
-            raise TitleError("The service refused the key. Check the TMDB key in Settings > Tracks & names.") from None
+            raise TitleError("The service refused the key. Check the TMDB key in Settings > Metadata.") from None
         if exc.code == 404:
             raise TitleError("The service has no such show or season.") from None
         if exc.code == 429:
@@ -94,7 +94,7 @@ def _get(url: str, headers: dict[str, str] | None = None) -> Any:
 
 def _tmdb(path: str, key: str, **params: str) -> Any:
     if not key:
-        raise TitleError("TMDB needs a key of your own (free from themoviedb.org). Add it in Settings > Tracks & names.")
+        raise TitleError("TMDB needs a key of your own (free from themoviedb.org). Add it in Settings > Metadata.")
     headers = {}
     # A long "read access token" goes in a header; a short API key goes in the address.
     if key.startswith("eyJ"):
@@ -123,7 +123,7 @@ def search(service: str, query: str, key: str = "") -> list[dict[str, Any]]:
         results = found.get("results") if isinstance(found, dict) else None
         return [{"id": str(r["id"]), "name": str(r.get("name") or ""), "year": str(r.get("first_air_date") or "")[:4]}
                 for r in results or [] if isinstance(r, dict) and r.get("id")]
-    raise TitleError("Title lookup is off. Choose TVMaze or TMDB in Settings > Tracks & names.")
+    raise TitleError("Title lookup is off. Choose TVMaze or TMDB in Settings > Metadata.")
 
 
 def episodes(service: str, show: str, seasons: list[int], key: str = "") -> list[dict[str, Any]]:
@@ -150,4 +150,4 @@ def episodes(service: str, show: str, seasons: list[int], key: str = "") -> list
                     out.append({"season": season, "episode": int(ep["episode_number"]),
                                 "title": str(ep.get("name") or "")})
         return out
-    raise TitleError("Title lookup is off. Choose TVMaze or TMDB in Settings > Tracks & names.")
+    raise TitleError("Title lookup is off. Choose TVMaze or TMDB in Settings > Metadata.")

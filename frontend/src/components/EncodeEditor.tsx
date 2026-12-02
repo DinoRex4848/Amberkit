@@ -369,7 +369,7 @@ export function EncodeEditor({
               <ul>
                 <li>
                   Other streams: <code>-c:a</code>, <code>-c:s</code>, <code>-b:a</code>, <code>-an</code>, <code>-sn</code>, <code>-map</code>,{" "}
-                  <code>-metadata</code>. Audio, subtitles, fonts and chapters are set in Tracks &amp; names.
+                  <code>-metadata</code>. Audio, subtitles, fonts and chapters are set in Tracks, titles in Metadata.
                 </li>
                 <li>
                   A bare <code>-c</code>, which applies to every stream. Write <code>-c:v</code>.

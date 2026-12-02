@@ -66,7 +66,7 @@ Every token must be given except `shade`, as `#rgb` or `#rrggbb` (`#rrggbbaa` al
 | `warn` | Warnings. Keep it distinct from `accent`: warnings also carry an icon and a left border |
 | `kind-video` | Marks video layers and video jobs |
 | `kind-encode` | Marks the encode part and encode jobs |
-| `kind-tracks` | Marks tracks & names |
+| `kind-tracks` | Marks the Tracks and Metadata parts |
 | `shade` | Optional, black if left out. Shadows under menus and dialogs, and the dim layer behind dialogs |
 
 A few softer shades, such as the selection background, are mixed from these automatically.

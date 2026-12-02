@@ -769,7 +769,7 @@
   border-top: 1px solid var(--line);
 }
 
-/* Tracks & names: one block per track layout, stacked; the editor body scrolls. */
+/* Tracks: one block per track layout, stacked; the editor body scrolls. */
 .layout-block {
   display: flex;
   flex-direction: column;
@@ -873,21 +873,15 @@
   min-width: 240px;
   width: 100%;
 }
-/* Tracks take the width they need; episodes (with their name boxes) take the rest,
-   and drop below the tracks when the window is narrow. */
-.tracks-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-  align-items: flex-start;
-}
+/* Tracks are as wide as the editor; the table scrolls sideways when the window is narrow. */
 .tracks-box {
-  flex: 0 1 auto;
+  align-self: stretch;
   max-width: 100%;
   min-width: 0;
 }
+/* Metadata: one list of episodes, as wide as the editor. */
 .episodes-box {
-  flex: 1 1 560px;
+  flex: none;
   min-width: 0;
 }
 .episodes-box .cell-input {
@@ -1141,7 +1135,7 @@
   pointer-events: none;
 }
 
-/* Tracks & names: a layout's tracks, in output order. */
+/* Tracks: a layout's tracks, in output order. */
 .track-table .move-cell {
   width: 1%;
   padding-right: 0;
@@ -1171,9 +1165,6 @@
   display: flex;
   flex-direction: column;
   line-height: 1.25;
-}
-.track-table .name-col .cell-input.wide {
-  min-width: 170px;
 }
 .track-table tr.dragging td {
   opacity: 0.45;
@@ -1226,22 +1217,121 @@
   color: var(--accent);
   font-style: italic;
 }
-/* Audio, subtitles, and fonts and chapters each start with a heading row: tracks move within their own. */
+/* Audio, subtitles, and fonts and chapters each get a heading and a list of their own: tracks move within
+   their own list. The header and the lists are separate tables with the same fixed columns, so they line up. */
+.track-sheet {
+  width: 100%;
+  min-width: 1260px;
+}
+.track-table {
+  table-layout: fixed;
+  width: 100%;
+}
+.track-table .col-move { width: 76px; }
+.track-table .col-keep { width: 58px; }
+.track-table .col-track { width: 130px; }
+.track-table .col-lang { width: 220px; }
+/* The name takes what the other columns leave. */
+.track-table .col-flag { width: 72px; }
+.track-table .col-format { width: 140px; }
+.track-table .col-rate { width: 170px; }
+.track-table .col-adv { width: 84px; }
+.track-table .audio-args {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.track-table .audio-args .cell-input {
+  min-width: 0;
+}
+.track-table .audio-args-error {
+  color: var(--danger);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .track-table td {
   vertical-align: middle;
 }
-.track-table tr.track-section td {
-  padding-top: 8px;
-  padding-bottom: 8px;
+.track-table td .select {
+  min-width: 0;
+  width: 100%;
+}
+.track-table .name-col .cell-input.wide {
+  min-width: 0;
+  width: 100%;
+}
+.track-section {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
   line-height: 1;
   background: color-mix(in srgb, var(--raised) 60%, transparent);
   border-top: 1px solid var(--line);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
 }
-.track-table tbody tr.track-section:first-child td {
-  border-top: none;
-}
-.track-table tr.track-section .eyebrow {
+.track-section .eyebrow {
   display: block;
+}
+/* Says a list has more tracks than it shows. */
+.scroll-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: var(--fs-10);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+/* A list past five tracks scrolls inside its own box, with a scrollbar always shown and a shadow at an
+   edge with more beyond it. */
+.track-scroll-wrap {
+  position: relative;
+}
+.track-scroll.scrolls {
+  overflow-y: scroll;
+  background: color-mix(in srgb, var(--raised) 25%, transparent);
+}
+.track-scroll.scrolls::-webkit-scrollbar {
+  width: 12px;
+}
+.track-scroll.scrolls::-webkit-scrollbar-track {
+  background: var(--raised);
+  border-left: 1px solid var(--line);
+}
+.track-scroll.scrolls::-webkit-scrollbar-thumb {
+  background-color: var(--line-2);
+  border: 3px solid var(--raised);
+  border-radius: 6px;
+}
+.track-scroll.scrolls::-webkit-scrollbar-thumb:hover {
+  background-color: var(--muted);
+}
+.track-scroll-wrap::before,
+.track-scroll-wrap::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 12px;
+  height: 22px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+  z-index: 1;
+}
+.track-scroll-wrap::before {
+  top: 0;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--panel) 90%, transparent), transparent);
+}
+.track-scroll-wrap::after {
+  bottom: 0;
+  background: linear-gradient(to top, var(--panel), transparent);
+}
+.track-scroll-wrap.more-above::before,
+.track-scroll-wrap.more-below::after {
+  opacity: 1;
 }
 
 /* A service key in Settings: a hidden box, Save and Forget. */
@@ -1332,4 +1422,25 @@
   gap: 6px;
   margin-top: 8px;
   flex-wrap: wrap;
+}
+
+/* Tracks: the row under a section that shows or folds away tracks in languages not preferred. */
+.track-fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 12px;
+  border: none;
+  border-top: 1px dashed var(--line);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-11);
+  text-align: left;
+  cursor: pointer;
+}
+.track-fold:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--raised) 50%, transparent);
 }

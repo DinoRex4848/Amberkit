@@ -116,7 +116,9 @@ def fingerprint(info: MediaInfo, layers: list[dict[str, Any]], video_args: list[
         "precision": precision,
         "trim": list(trim) if trim else None,
     })
-    kept = [c["id"] for c in arrangement if c.get("keep", True) and c["id"] not in drop]
+    # A converted audio track is told apart by its conversion, so changing it remakes the tracks.
+    kept = [[c["id"], c["convert"]] if c.get("convert") else c["id"]
+            for c in arrangement if c.get("keep", True) and c["id"] not in drop]
     return {"video": video, "tracks": _hash({"v": VERSION, "tracks": kept, "container": container})}
 
 

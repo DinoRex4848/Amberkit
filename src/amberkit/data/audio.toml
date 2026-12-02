@@ -1,0 +1,55 @@
+# Audio formats an audio track can be converted to in Tracks.
+#
+# A track is copied as it is unless a format is chosen for it. Amberkit turns the
+# choice into FFmpeg arguments for that track from this file; adding a format means
+# adding an entry here.
+#
+#   ffmpeg            the FFmpeg encoder
+#   lossless          true: no bitrate to choose (the bitrate list shows Lossless)
+#   max_per_channel   the most the encoder allows for each channel, in kbit/s
+#   bitrates          kbit/s for each preset, by channel count (1 = mono, 2 = stereo,
+#                     6 = 5.1, 8 = 7.1). Other counts scale from the nearest count below.
+#
+# The bit depth always follows the source where the format has one (FLAC: 16-bit
+# stays 16-bit, 24-bit stays 24-bit). Opus and AAC store sound their own way, made
+# from the source's full depth.
+
+presets = [
+  { id = "medium", label = "Medium" },
+  { id = "high", label = "High" },
+  { id = "max", label = "Max" },
+]
+
+[[format]]
+id = "opus"
+label = "Opus"
+ffmpeg = "libopus"
+lossless = false
+# libopus allows at most 256 kbit/s for each channel: 512 for stereo, 1536 for 5.1.
+max_per_channel = 256
+
+[format.bitrates]
+1 = { medium = 96, high = 160, max = 256 }
+2 = { medium = 192, high = 320, max = 512 }
+6 = { medium = 384, high = 640, max = 1536 }
+8 = { medium = 512, high = 896, max = 2048 }
+
+[[format]]
+id = "aac"
+label = "AAC"
+ffmpeg = "aac"
+lossless = false
+# FFmpeg's AAC encoder gains nothing above about 320 kbit/s for stereo.
+max_per_channel = 288
+
+[format.bitrates]
+1 = { medium = 96, high = 128, max = 160 }
+2 = { medium = 192, high = 256, max = 320 }
+6 = { medium = 384, high = 512, max = 640 }
+8 = { medium = 512, high = 640, max = 768 }
+
+[[format]]
+id = "flac"
+label = "FLAC"
+ffmpeg = "flac"
+lossless = true

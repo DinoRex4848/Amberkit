@@ -8,8 +8,8 @@ Two modes:
 * **Advanced**: the user types FFmpeg video arguments directly.
   :func:`check_video_args` allows only video encoding options (an allowlist),
   and refuses anything that touches other streams, the inputs, the output or
-  other files, because audio, subtitles and the rest belong to the Tracks &
-  names part and the files belong to Output.
+  other files, because audio, subtitles and the rest belong to the Tracks
+  part (core/audio.py converts audio) and the files belong to Output.
 """
 from __future__ import annotations
 
@@ -135,7 +135,7 @@ class Problem:
         return {"token": self.token, "message": self.message, "level": self.level}
 
 
-_OTHER_STREAMS = "Audio, subtitles and other tracks are set in Tracks & names, not here."
+_OTHER_STREAMS = "Audio, subtitles and other tracks are set in Tracks, not here."
 
 # Options that act on something other than the video stream being encoded.
 # Matched on the option name before any ':stream' suffix, plus whole spellings.
@@ -143,10 +143,10 @@ _FORBIDDEN_EXACT: dict[str, str] = {
     "-i": "Inputs are chosen by Amberkit. Remove -i and its file.",
     "-y": "Amberkit decides when to replace files. Remove -y.",
     "-n": "Amberkit decides when to replace files. Remove -n.",
-    "-map": "Which streams go in the output is set in Tracks & names.",
-    "-map_metadata": "Metadata is set in Tracks & names.",
-    "-map_chapters": "Chapters are set in Tracks & names.",
-    "-metadata": "Titles and track names are set in Tracks & names.",
+    "-map": "Which streams go in the output is set in Tracks.",
+    "-map_metadata": "Titles are set in Metadata, track names in Tracks.",
+    "-map_chapters": "Chapters are set in Tracks.",
+    "-metadata": "Titles are set in Metadata, track names in Tracks.",
     "-an": _OTHER_STREAMS,
     "-sn": _OTHER_STREAMS,
     "-dn": _OTHER_STREAMS,
@@ -164,8 +164,8 @@ _FORBIDDEN_EXACT: dict[str, str] = {
     "-ss": "Trimming is set in the preview's trim points.",
     "-to": "Trimming is set in the preview's trim points.",
     "-t": "Trimming is set in the preview's trim points.",
-    "-attach": "Attachments such as fonts are set in Tracks & names.",
-    "-dump_attachment": "Attachments such as fonts are set in Tracks & names.",
+    "-attach": "Attachments such as fonts are set in Tracks.",
+    "-dump_attachment": "Attachments such as fonts are set in Tracks.",
     "-vstats_file": "Amberkit chooses every file a job writes. Remove this option.",
     "-vstats": "Amberkit chooses every file a job writes. Remove this option.",
     "-passlogfile": "Amberkit chooses every file a job writes. Remove this option.",

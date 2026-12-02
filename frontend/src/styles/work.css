@@ -758,23 +758,6 @@ body.dragging-layer * {
   color: var(--label);
 }
 
-/* Tracks & names: one box, a row per half, each with its own switch. */
-.card-group {
-  display: flex;
-  flex-direction: column;
-  padding: 0 10px;
-}
-.card-row {
-  padding: 9px 0;
-}
-.card-row + .card-row {
-  border-top: 1px solid var(--line);
-}
-.card-row.off .card-title,
-.card-row.off .card-summary {
-  opacity: 0.5;
-}
-
 /* Preview Encode: a switch under the Encode card. */
 .encode-preview {
   display: flex;

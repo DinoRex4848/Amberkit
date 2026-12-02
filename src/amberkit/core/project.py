@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from . import paths, tracks
-from .probe import MediaInfo, ProbeError, probe
+from .probe import MediaInfo, ProbeError, language_code, probe
 
 VIDEO_EXTENSIONS = {".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".ts", ".m2ts", ".mts", ".wmv", ".flv", ".mpg", ".mpeg"}
 
@@ -61,10 +61,10 @@ class SourceFile:
     ticked: bool | None = None
     out_name: str = ""
     out_title: str | None = None
-    #: Track ids unticked in Tracks & names (see pipeline.track_id): how project files before milestone 4
+    #: Track ids unticked in Tracks (see pipeline.track_id): how project files before milestone 4
     #: kept them. ``tracks`` says it, and more, now.
     drop: list[str] = field(default_factory=list)
-    #: The track arrangement set in Tracks & names (see core/tracks.py); None until one is set.
+    #: The track arrangement set in Tracks (see core/tracks.py); None until one is set.
     tracks: list[dict] | None = None
     #: Removed from the project by the user: kept out until added again.
     removed: bool = False
@@ -119,8 +119,8 @@ class Project:
         raise KeyError(source_id)
 
     def to_dict(self, recipes: list[dict] | None = None, rules: tracks.Rules | None = None) -> dict[str, Any]:
-        """The shape the interface draws (see frontend/src/lib/types.ts). ``rules`` (Settings > Tracks &
-        names) say where files without an arrangement of their own start."""
+        """The shape the interface draws (see frontend/src/lib/types.ts). ``rules`` (Settings > Tracks)
+        say where files without an arrangement of their own start."""
         layouts: dict[tuple, str] = {}
         layout_list = []
         starts: dict[tuple, list[dict]] = {}
@@ -147,7 +147,7 @@ class Project:
                 "status": "failed" if s.problem else "idle",
                 "progress": 0, "badges": badges, "group": s.group if s.group in group_ids else self.groups[0]["id"],
                 "layout": layouts[key],
-                # Its track arrangement: the one set in Tracks & names, or else the source's.
+                # Its track arrangement: the one set in Tracks, or else the source's.
                 "tracks": (tracks.arrangement_of(info, s.tracks, s.drop, rules) if s.tracks or s.drop
                            else copy.deepcopy(starts[key])) if info else [],
                 "info": info.info if info else s.problem,
@@ -172,6 +172,7 @@ class Project:
             "sources": sources,
             "recipes": recipes or [],
             "layouts": layout_list,
+            "preferred": preferred_languages(rules),
             "queue": [],
             "log": [],
             "preview": {"source": shown[0].id if shown else "", "source_size": size},
@@ -179,13 +180,23 @@ class Project:
         }
 
 
+def preferred_languages(rules: tracks.Rules | None) -> dict[str, list[str]]:
+    """The preferred languages from Settings > Tracks, as clean three-letter codes (``ja`` typed is ``jpn``),
+    for the window to fold other languages away when asked to."""
+    return {"audio": list(rules.audio_languages) if rules else [],
+            "subtitles": list(rules.subtitle_languages) if rules else []}
+
+
 def _layout_tracks(info: MediaInfo | None) -> list[dict]:
     if info is None:
         return []
     # The source's tracks as they are; each file's arrangement of them is in its own "tracks".
     found = [
-        {"id": f"{t.kind[0].lower()}{t.n}", "kind": t.kind, "n": t.n, "lang": t.lang, "code": t.code, "fmt": t.fmt,
-         "name": t.title, "default": t.default, "forced": t.forced}
+        {"id": f"{t.kind[0].lower()}{t.n}", "kind": t.kind, "n": t.n, "lang": t.lang, "code": t.code,
+         # The usual code for its language ("fra" is "fre"), as the preferred languages are compared.
+         "usual": language_code(t.code), "fmt": t.fmt, "name": t.title, "default": t.default, "forced": t.forced,
+         # For audio: its channels, which set a conversion's bitrate, and its bit depth (0 when lossy).
+         **({"channels": t.channels, "bits": t.bits} if t.kind == "Audio" else {})}
         for t in info.tracks
     ]
     if info.attachments:

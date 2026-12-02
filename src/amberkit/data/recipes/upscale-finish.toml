@@ -24,5 +24,8 @@ simple = { encoder = "av1", rate = "quality", quality = 20, preset = "6", depth 
 [tracks]
 enabled = true
 
+[metadata]
+enabled = true
+
 [output]
 container = "MKV"

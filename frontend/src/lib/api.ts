@@ -5,7 +5,7 @@ import type {
 
 const TOKEN_KEY = "amberkit-token";
 
-/** One group's part of a Start: its files, its recipe, and what Tracks & names sets for each file. */
+/** One group's part of a Start: its files, its recipe, and what Tracks and Metadata set for each file. */
 export interface StartBatch {
   sources: string[];
   recipe: Recipe;
@@ -75,6 +75,7 @@ export const api = {
       { settings },
     ),
   encodeCheck: (args: string) => call<{ ok: boolean; problems: ArgProblem[] }>("POST", "/api/encode/check", { args }),
+  audioCheck: (args: string) => call<{ ok: boolean; problems: ArgProblem[] }>("POST", "/api/audio/check", { args }),
   putSettings: (changes: Values) => call<{ values: Values }>("PUT", "/api/settings", { changes }),
   resetSettings: (category: string) => call<{ values: Values }>("POST", "/api/settings/reset", { category }),
   pickFolder: (title: string, start = "") =>
@@ -93,7 +94,7 @@ export const api = {
   buildEngine: (model: string, width: number, height: number, dynamic = false) =>
     call<{ queued: boolean; message: string }>("POST", "/api/models/engine", { model, width, height, dynamic }),
   runtime: (refresh = false) => call<RuntimeStatus>("GET", `/api/runtime${refresh ? "?refresh=true" : ""}`),
-  /** Each batch is one group's files with its recipe, and the names set for them in Tracks & names. */
+  /** Each batch is one group's files with its recipe, and the names set for them in Metadata. */
   checkStart: (batches: StartBatch[]) => call<StartCheck>("POST", "/api/queue/check", { batches }),
   start: (batches: StartBatch[], existing: string) =>
     call<{ queued: number; skipped: Skipped[]; queue: QueueItem[] }>("POST", "/api/queue/start", { batches, existing }),
@@ -111,7 +112,7 @@ export const api = {
   /** The checksum and licence shown are sent back: the download is refused if the catalog changed since. */
   catalogDownload: (model: string, sha256: string, licence: string) =>
     call<{ queued: string }>("POST", "/api/catalog/download", { model, sha256, licence }),
-  trackStarts: () => call<{ sources: Record<string, TrackChoice[]> }>("GET", "/api/project/starts"),
+  trackStarts: () => call<{ sources: Record<string, TrackChoice[]>; preferred: { audio: string[]; subtitles: string[] } }>("GET", "/api/project/starts"),
   removeSources: (sources: string[]) => call<{ removed: string[] }>("POST", "/api/project/remove", { sources }),
   saveProject: (groups: { id: string; kind: string; recipe: Recipe }[], files: Record<string, unknown>, closing = false) =>
     call<{ saved: string; message: string }>("POST", "/api/project/save", { groups, files }, closing),

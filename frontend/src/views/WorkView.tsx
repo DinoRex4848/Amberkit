@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BottomPanel } from "../components/BottomPanel";
 import { EncodeEditor } from "../components/EncodeEditor";
-import { OutputEditor, TracksEditor } from "../components/PartEditors";
+import { MetadataEditor, OutputEditor, TracksEditor } from "../components/PartEditors";
 import { PreviewStage, type CompareMode } from "../components/PreviewStage";
 import { PREVIEW, RecipePanel, type RecipeSel } from "../components/RecipePanel";
 import { ScriptEditor } from "../components/ScriptEditor";
@@ -12,7 +12,7 @@ import { SourcesPanel, type SourceSelection } from "../components/SourcesPanel";
 import { uiZoom } from "../lib/appearance";
 import { trackPointer } from "../lib/pointer";
 import { FilePlus2, FolderOpen } from "lucide-react";
-import type { EncodePart, Encoder, FilterEntry, Layer, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus } from "../lib/types";
+import type { AudioFormats, EncodePart, Encoder, FilterEntry, Layer, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus } from "../lib/types";
 
 /** The preview keeps at least this much height; the bottom panel gives way first. */
 const PREVIEW_MIN = 260;
@@ -43,8 +43,10 @@ export function WorkView({
   onSelection,
   onTick,
   encoders,
+  audio,
   languages,
   titleService = "none",
+  foldLanguages,
   showEncodeRules,
   onEncodeRulesSeen,
   recipes,
@@ -80,10 +82,14 @@ export function WorkView({
   onSelection: (s: SourceSelection) => void;
   onTick: (ids: string[], on: boolean) => void;
   encoders: Encoder[];
-  /** Track languages for Tracks & names. */
+  /** Formats an audio track can be converted to in Tracks. */
+  audio?: AudioFormats;
+  /** Track languages for Tracks. */
   languages: { code: string; name: string }[];
-  /** Settings > Tracks & names > Title lookup service: "none", "tvmaze" or "tmdb". */
+  /** Settings > Metadata > Title lookup service: "none", "tvmaze" or "tmdb". */
   titleService?: string;
+  /** Settings > Tracks: fold away audio or subtitles in languages not preferred. */
+  foldLanguages?: { audio: boolean; subtitles: boolean };
   showEncodeRules: boolean;
   onEncodeRulesSeen: () => void;
   recipes: RecipeEntry[];
@@ -130,13 +136,19 @@ export function WorkView({
     .map((l) => groupFiles.find((s) => s.layout === l.id))
     .reduce((n, s) => n + (s?.tracks ?? []).filter((c) => !c.keep).length, 0);
   const arranged = groupFiles.some((s) => tracksChanged(s, project.layouts));
+  // Audio tracks converted, counted the same way.
+  const converted = project.layouts
+    .map((l) => groupFiles.find((s) => s.layout === l.id))
+    .reduce((n, s) => n + (s?.tracks ?? []).filter((c) => c.keep && c.convert).length, 0);
   // Renamed: a name or title that differs from the source's (typing into several boxes fills them in first).
   const renamed = groupFiles.filter(
     (s) => (s.outName?.trim() && s.outName.trim() !== stem(s.name)) || (s.outTitle?.trim() && s.outTitle.trim() !== (s.title ?? "")),
   ).length;
   const trackSummaries = {
-    t1: leftOut ? `${leftOut} left out` : arranged ? "Arranged" : "All kept",
-    t2: renamed ? `${renamed} renamed` : "Unchanged",
+    tracks: [leftOut ? `${leftOut} left out` : arranged && !converted ? "Arranged" : converted ? "" : "All kept", converted ? `${converted} audio converted` : ""]
+      .filter(Boolean)
+      .join(" · "),
+    metadata: renamed ? `${renamed} renamed` : "Unchanged",
   };
 
   // Edits are functions of the latest recipe, so a slow reply or two quick
@@ -253,16 +265,8 @@ export function WorkView({
     editor = (
       <TracksEditor
         project={project}
-        onNames={(ids, fn) =>
-          setProject((p) => ({ ...p, sources: p.sources.map((s) => (ids.includes(s.id) ? { ...s, ...fn(s) } : s)) }))
-        }
         group={group.id}
-        ext={group.recipe.output.container === "MP4" ? "mp4" : "mkv"}
-        off={{
-          part: !group.recipe.tracks.enabled,
-          tracks: !group.recipe.tracks.enabled || group.recipe.tracks.items.find((i) => i.id === "t1")?.enabled === false,
-          names: !group.recipe.tracks.enabled || group.recipe.tracks.items.find((i) => i.id === "t2")?.enabled === false,
-        }}
+        off={!group.recipe.tracks.enabled}
         onTracks={(layout, tracks) =>
           // Every file of that layout in this group gets the arrangement; other groups keep theirs.
           setProject((p) => ({
@@ -271,6 +275,20 @@ export function WorkView({
           }))
         }
         languages={languages}
+        fold={foldLanguages}
+        audio={audio}
+      />
+    );
+  else if (sel.part === "metadata")
+    editor = (
+      <MetadataEditor
+        project={project}
+        onNames={(ids, fn) =>
+          setProject((p) => ({ ...p, sources: p.sources.map((s) => (ids.includes(s.id) ? { ...s, ...fn(s) } : s)) }))
+        }
+        group={group.id}
+        ext={group.recipe.output.container === "MP4" ? "mp4" : "mkv"}
+        off={!group.recipe.metadata.enabled}
         titleService={titleService}
       />
     );

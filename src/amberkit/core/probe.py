@@ -43,7 +43,7 @@ def language_name(code: str) -> str:
 
 
 def language_list() -> list[dict[str, str]]:
-    """The languages offered in Tracks & names, by name, Unknown first."""
+    """The languages offered in Tracks, by name, Unknown first."""
     items = sorted(((c, n) for c, n in _NAMES.items() if c != "und"), key=lambda x: x[1])
     return [{"code": "und", "name": _NAMES.get("und", "Unknown")}] + [{"code": c, "name": n} for c, n in items]
 
@@ -78,6 +78,10 @@ class Track:
     channels: int = 0
     #: Subtitle events (or audio frames) the file's statistics count, when it has them; else None.
     events: int | None = None
+    #: An audio track's bit depth (16, 24), when the file says; 0 for lossy formats, which have none.
+    bits: int = 0
+    #: FFmpeg's profile name ("DTS-HD MA"), when the format has one.
+    profile: str = ""
 
 
 @dataclass
@@ -283,6 +287,15 @@ def probe(path: Path, ffprobe: Path) -> MediaInfo:
     return info
 
 
+def _bits(stream: dict) -> int:
+    """An audio stream's bit depth: what its format stores (24 for TrueHD and 24-bit FLAC or PCM), or 0."""
+    for key in ("bits_per_raw_sample", "bits_per_sample"):
+        value = str(stream.get(key) or "")
+        if value.isdigit() and int(value) > 0:
+            return int(value)
+    return 0
+
+
 def parse(path: Path, data: dict) -> MediaInfo:
     streams = data.get("streams", [])
     video = next(
@@ -358,6 +371,8 @@ def parse(path: Path, data: dict) -> MediaInfo:
             comment=bool(disposition.get("comment")),
             channels=int(s.get("channels") or 0),
             events=int(count) if str(count or "").isdigit() else None,
+            bits=_bits(s) if kind == "Audio" else 0,
+            profile=str(s.get("profile") or ""),
         ))
 
     return MediaInfo(

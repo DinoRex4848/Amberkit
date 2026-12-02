@@ -49,7 +49,7 @@ When a job finishes, its output has been checked and renamed into place, and the
 
 ## What is carried across
 
-Every audio track, subtitle, font attachment and chapter, and the file's title, are copied unchanged. Choosing tracks and names arrives in milestone 4.
+Every audio track, subtitle, font attachment and chapter, and the file's title, are copied unchanged unless the recipe's Tracks or Metadata part is on: see [Tracks](tracks.md) and [Metadata](metadata.md).
 
 ## How fast is it?
 

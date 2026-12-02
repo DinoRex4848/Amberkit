@@ -290,9 +290,11 @@ def test_tracks_and_names_switched_off_are_not_used():
 
     on = run(recipe)
     assert on.output.name == "Pilot.mkv" and on.keeps["Subtitles"] == 0 and "title=The pilot" in on.ffmpeg
-    recipe["tracks"]["items"][0]["enabled"] = False  # Audio & subtitles off: every track kept
+    recipe["tracks"]["enabled"] = False  # Tracks off: every track kept, names still used
     p = run(recipe)
-    assert p.keeps["Subtitles"] == 1 and p.output.name == "Pilot.mkv"
-    recipe["tracks"]["enabled"] = False  # the whole part off: names too
+    assert p.keeps["Subtitles"] == 1 and p.output.name == "Pilot.mkv" and "title=The pilot" in p.ffmpeg
+    recipe["tracks"]["enabled"] = True
+    recipe["metadata"]["enabled"] = False  # Metadata off: the source's name and title, tracks still arranged
     p = run(recipe)
     assert p.output.name == "E01.mkv" and not any(a.startswith("title=") for a in p.ffmpeg)
+    assert p.keeps["Subtitles"] == 0

@@ -3,7 +3,7 @@
 
 order = 7
 name = "Fix names and metadata"
-description = "No re-encode and no new files: change titles and track names, languages and Default and Forced flags in Tracks & names, and they are written into the files themselves, in seconds (needs MKVToolNix). To write renamed copies instead, turn off Edit in place in Output."
+description = "No re-encode and no new files: change titles and track names, languages and Default and Forced flags in Tracks and Metadata, and they are written into the files themselves, in seconds (needs MKVToolNix). To write renamed copies instead, turn off Edit in place in Output."
 
 [video]
 enabled = false
@@ -12,6 +12,9 @@ enabled = false
 enabled = false
 
 [tracks]
+enabled = true
+
+[metadata]
 enabled = true
 
 [output]

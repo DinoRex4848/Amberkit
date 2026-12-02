@@ -14,7 +14,8 @@ function choices(r: Recipe, saved?: Recipe) {
   return JSON.stringify({
     video: { enabled: r.video.enabled, layers: r.video.layers.map(layer) },
     encode: { enabled: r.encode.enabled, mode: r.encode.mode, simple: r.encode.simple, advanced: r.encode.mode === "advanced" ? r.encode.advanced : "" },
-    tracks: { enabled: r.tracks.enabled, items: r.tracks.items.map((i) => i.enabled) },
+    tracks: { enabled: r.tracks.enabled },
+    metadata: { enabled: r.metadata.enabled },
     output: r.output,
   });
 }

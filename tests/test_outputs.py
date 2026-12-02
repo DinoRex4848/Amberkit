@@ -26,6 +26,7 @@ def media(**kw):
 def recipe():
     r = recipes.load("shrink-av1")
     r["tracks"]["enabled"] = True
+    r["metadata"]["enabled"] = True
     return r
 
 

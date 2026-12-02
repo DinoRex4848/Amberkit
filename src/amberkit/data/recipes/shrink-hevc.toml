@@ -16,5 +16,8 @@ simple = { encoder = "hevc", rate = "quality", quality = 22, preset = "slow", de
 [tracks]
 enabled = false
 
+[metadata]
+enabled = false
+
 [output]
 container = "MKV"

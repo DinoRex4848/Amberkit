@@ -1,7 +1,7 @@
 """Recipes as files: the starter recipes Amberkit ships, and the user's own.
 
-A recipe file is TOML with the four parts in their fixed order (video layers,
-tracks & names, encode, output). Built-in recipes live in ``data/recipes`` and
+A recipe file is TOML with the five parts in their fixed order (video layers,
+tracks, encode, metadata, output). Built-in recipes live in ``data/recipes`` and
 are read-only; the user's are in ``<data folder>/recipes``, one file each, so
 sharing a recipe is copying a file (rule 6).
 
@@ -39,10 +39,19 @@ LAYER_KINDS: dict[str, dict[str, Any]] = {
     },
 }
 
-TRACK_ITEMS = [
-    {"id": "t1", "title": "Audio & subtitles", "summary": "All kept", "enabled": True},
-    {"id": "t2", "title": "Episode names", "summary": "Unchanged", "enabled": True},
-]
+
+def parts_on(raw: dict[str, Any]) -> tuple[bool, bool]:
+    """Whether Tracks and Metadata are on. Recipes before the split had one "tracks" part with two cards
+    ("t1" audio and subtitles, "t2" episode names), each with its own switch."""
+    tracks = raw.get("tracks") or {}
+    tracks_on = bool(tracks.get("enabled", True))
+    items = {i.get("id"): bool(i.get("enabled", True)) for i in tracks.get("items", []) if isinstance(i, dict)}
+    metadata = raw.get("metadata")
+    if isinstance(metadata, dict):
+        metadata_on = bool(metadata.get("enabled", True))
+    else:
+        metadata_on = tracks_on and items.get("t2", True)
+    return tracks_on and items.get("t1", True), metadata_on
 
 
 # ---------------------------------------------------------------- shape
@@ -74,7 +83,6 @@ def normalize(raw: dict[str, Any], *, name: str = "") -> dict[str, Any]:
     """A complete recipe in the shape the window uses, from a file or an older version."""
     video = raw.get("video") or {}
     enc = raw.get("encode") or {}
-    tracks = raw.get("tracks") or {}
     output = raw.get("output") or {}
 
     simple, _ = encode.simple_from(enc.get("simple"))
@@ -85,19 +93,18 @@ def normalize(raw: dict[str, Any], *, name: str = "") -> dict[str, Any]:
     if enc.get("mode") == "advanced":
         title, summary = "Advanced", "FFmpeg arguments"
 
-    items = {i.get("id"): i for i in tracks.get("items", []) if isinstance(i, dict)}
+    tracks_on, metadata_on = parts_on(raw)
     return {
         "name": str(raw.get("name") or name or "Untitled recipe"),
         "description": str(raw.get("description") or ""),
         "video": {"enabled": bool(video.get("enabled", True)),
                   "layers": [_layer(layer, n) for n, layer in enumerate(video.get("layers", []), start=1)
                              if isinstance(layer, dict)]},
+        "tracks": {"enabled": tracks_on},
         "encode": {"enabled": bool(enc.get("enabled", True)), "title": title, "summary": summary,
                    "mode": "advanced" if enc.get("mode") == "advanced" else "simple", "simple": simple,
                    "advanced": str(enc.get("advanced") or "")},
-        "tracks": {"enabled": bool(tracks.get("enabled", True)),
-                   "items": [{**item, "enabled": bool(items.get(item["id"], {}).get("enabled", True))}
-                             for item in TRACK_ITEMS]},
+        "metadata": {"enabled": metadata_on},
         "output": {"container": str(output.get("container") or "MKV").upper(),
                    "folder": str(output.get("folder") or ""), "video_only": bool(output.get("video_only", False)),
                    "in_place": bool(output.get("in_place", False))},
@@ -120,10 +127,10 @@ def compact(recipe: dict[str, Any]) -> dict[str, Any]:
         "name": r["name"],
         "description": r["description"],
         "video": {"enabled": r["video"]["enabled"], "layers": layers},
-        "tracks": {"enabled": r["tracks"]["enabled"],
-                   "items": [{"id": i["id"], "enabled": i["enabled"]} for i in r["tracks"]["items"]]},
+        "tracks": {"enabled": r["tracks"]["enabled"]},
         "encode": {"enabled": r["encode"]["enabled"], "mode": r["encode"]["mode"], "simple": r["encode"]["simple"],
                    **({"advanced": r["encode"]["advanced"]} if r["encode"]["advanced"] else {})},
+        "metadata": {"enabled": r["metadata"]["enabled"]},
         "output": {"container": r["output"]["container"], "video_only": r["output"]["video_only"],
                    **({"in_place": True} if r["output"]["in_place"] else {}),
                    **({"folder": r["output"]["folder"]} if r["output"]["folder"] else {})},

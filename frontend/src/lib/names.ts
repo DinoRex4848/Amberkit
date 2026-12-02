@@ -8,7 +8,7 @@ export function tracksChanged(s: Source, layouts: TrackLayout[]): boolean {
   return JSON.stringify(s.tracks ?? []) !== JSON.stringify(start);
 }
 
-/** What Tracks & names sets for each file, for Start, the check and Show command: typed output names and
+/** What Tracks and Metadata set for each file, for Start, the check and Show command: typed output names and
  *  titles (empty boxes keep the source's) and its track arrangement, always, so a job does exactly what the
  *  editor shows. */
 export function namesOf(sources: Source[], _layouts?: TrackLayout[]): Names {

@@ -70,10 +70,10 @@ The global shortcut handler now ignores keys a component already handled (`event
 
 ### Episode naming needs a major revision (asked for during milestone 4)
 
-DinoRex found renaming episodes too complicated after milestone 4, and wants it reworked later, as one design rather than more pieces. Today there are many ways in, each added on its own:
+DinoRex found renaming episodes too complicated after milestone 4, and wants it reworked later, as one design rather than more pieces. As a first step, Tracks & names was split into Tracks and Metadata, and the episode list (now one list per group, no longer one per track layout) moved to Metadata as it was. Today there are many ways in, each added on its own:
 
 - typing into the Output name and Title boxes, several at once with multi-cursor editing (F2);
-- **Link**, which ties names and titles together per layout;
+- **Link**, which ties names and titles together per group;
 - **Names from titles**, **Titles from names** and **Reset** buttons;
 - the **Rename…** bar with three tabs: Pattern (`##`, `{name}`, `{title}`, `{season}`, `{episode}`, Start at), List, and Look up titles;
 - a separate **Look up titles…** button opening that same bar;

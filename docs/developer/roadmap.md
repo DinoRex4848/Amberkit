@@ -12,13 +12,29 @@ DinoRex wants these done before milestone 6.
 
 ### Episode naming, redesigned (*ask first*)
 
-Renaming episodes grew piece by piece in milestone 4 and is now too complicated. It is to be redesigned as one workflow, replacing the current pieces rather than adding to them. Ask what the workflow should be before designing anything. What exists today, and what is worth keeping, is in [follow-ups.md: Episode naming needs a major revision](follow-ups.md#episode-naming-needs-a-major-revision-asked-for-during-milestone-4) and [guides/tracks-and-names.md](../guides/tracks-and-names.md).
+Renaming episodes grew piece by piece in milestone 4 and is now too complicated. It is to be redesigned as one workflow, replacing the current pieces rather than adding to them. Ask what the workflow should be before designing anything. What exists today, and what is worth keeping, is in [follow-ups.md: Episode naming needs a major revision](follow-ups.md#episode-naming-needs-a-major-revision-asked-for-during-milestone-4) and [guides/metadata.md](../guides/metadata.md). Step one is done: Tracks & names was split into a Tracks part and a Metadata part (after Encode), and the episode list moved to Metadata unchanged.
 
 The original wish (decision 30 in the design notes): renaming as powerful as Dolphin's bulk rename. Select files, type `Jujutsu Kaisen S02E##`, and each `#` run becomes a zero-padded number from a chosen start. Title lookup (TMDB, TVMaze) stays opt-in and off by default.
 
-### Audio conversion in Encode (*ask first*)
+### Groups in the Library (*ask first*)
 
-Audio is copied as it is today. Decision 33: Encode gets an audio section beside the video one, with Simple and Advanced modes like video encoding, working on the tracks chosen in Tracks & names (which come before Encode for this reason). Questions to settle: which codecs and bitrates, per-track or per-language settings, downmixing, and what the fingerprint (`AMBERKIT_TRACKS`, [existing-outputs.md](../how-it-works/existing-outputs.md)) records so a changed audio setting remuxes rather than re-encodes the picture.
+The Library's lists are flat today. VS filters carry a fixed `category` (Denoise, Size, Detail…) shown as a tag, and recipes are only marked built-in or yours, so the built-in recipes push your own down the list. Wanted: groups you make yourself, so the built-in recipes can be folded away into one group and your own sorted however you like. Questions to settle:
+
+- **Which tabs:** recipes and VS filters for sure; models and encoder profiles too?
+- **Where a group is stored** (rule 6, data files): a `group` field in each item's TOML, a subfolder per group, or a separate file listing the groups. A built-in item's group has to be changeable without editing the shipped file.
+- **How it looks and works:** collapsible headings, whether groups remember being folded, how an item is moved (drag, or a right-click "Move to group"), and whether the built-ins start in a folded "Built-in" group.
+- **How it fits with today's filter categories:** keep them as the default groups, or replace them.
+
+### Encoding benchmark
+
+During an export there is one fps counter for the whole job, so there is no telling whether the model or the encoder is the slow part. The model side can already be measured (Benchmark in a model's menu). Wanted: the same for encoding. Encode a short stretch at the **output resolution** with the recipe's encoder settings, and report the encoder's fps on its own, beside the model's figure.
+
+Details to settle when building it:
+
+- **What to encode.** Real frames, because a test pattern encodes unrealistically fast. For example, a few seconds of the selected file, scaled to the output size by a cheap resize so the model is not involved.
+- **Where it lives.** Encode, beside the encoder settings, or a profile's menu in the Library.
+- **What is kept.** Results stored like model benchmarks, per encoder settings and size.
+- **During a job.** Possibly show which side is holding the other up. vspipe feeds FFmpeg through a pipe, so the job runs at the slower of the two.
 
 ### Small things DinoRex may add
 
@@ -29,7 +45,8 @@ Room for the "little things here and there" found in use. Add them here as they 
 Distribution: a release anyone can download and run on Linux and Windows. Decided so far (design notes in `BrainStorming/amberkit/README.md`, decisions 29 and 34 to 37):
 
 - **Completely portable.** A zip for each system. Everything lives in the extracted folder: settings, data, cache, engines, the Python environment and the tools. Nothing goes to `~/.local`, `~/.config`, AppData or Program Files; project files in working folders stay where they are. `core/paths.py` flips its default (the `AMBERKIT_HOME` mechanism already puts everything under one folder), and AGENTS.md rule 10 is reworded to match. An install folder that cannot be written to (unzipped into Program Files) gets a plain message.
-- **A launcher `.exe` on Windows**, so Amberkit starts with a double-click rather than a script. (How Linux starts it, a launcher or a `.desktop` file, is still to decide.)
+- **A launcher `.exe` on Windows**, so Amberkit starts with a double-click rather than a script.
+- **Linux: portable, but in the application menu.** DinoRex wants the extracted folder to stay self-contained and Amberkit to still show up in the desktop's application search. The likely shape: a launcher script in the folder, and on first run an offer ("Add Amberkit to the application menu?") that writes a `.desktop` entry and its icon to `~/.local/share/applications` (and `~/.local/share/icons`), pointing at the folder. Settings gets a way to remove it, and a moved folder updates the entry on the next start. This would be the one thing written outside the folder, and only when asked. An AppImage was the other option considered; it is less of a fit, because Amberkit writes its environment, tools and engines next to itself. To confirm with DinoRex when milestone 6 starts.
 - **The Python environment is built on first run with uv**, from the pinned lock file: a small zip, needing the internet once.
 - **A dependency manager** on first run fetches what is not shipped, asking first ("You need these, download them?"): **TensorRT and the CUDA libraries**, FFmpeg, MKVToolNix, VapourSynth and its plugins as needed. The convert extra (PyTorch, about 1 GB) is fetched only when someone first adds `.pth` / `.safetensors` weights.
 - **A pinned runtime** (rule 11): each release names exact versions of VapourSynth, vs-mlrt, TensorRT and FFmpeg. Settings > Tools & runtime then gets its "Managed FFmpeg" choice (`core/tools.py`, `settings.toml` say it arrives with the installer).
@@ -67,5 +84,5 @@ From the design notes' "Later" list, not planned for the first release:
 - HDR10+ and Dolby Vision carried through an encode (follow-ups, "HDR10+ and Dolby Vision").
 - Recover Detail's second mode: a band-limited source residual added only where a reliability mask says it is safe (design notes; today's mode is in [recover-detail.md](../how-it-works/recover-detail.md)).
 - A theme editor in the app (themes are files today, see [guides/themes.md](../guides/themes.md)), and tuning the Amber theme's colours on real screens.
-- Groups sharing some recipe parts (say, tracks and names) while differing in others.
+- Groups sharing some recipe parts (say, tracks and metadata) while differing in others.
 - Not in scope at all: frame interpolation, video editing, macOS.

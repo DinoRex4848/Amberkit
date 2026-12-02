@@ -14,13 +14,14 @@
 
 ## How it works: recipes
 
-Every job is a source file plus a **recipe** with four parts, always in this order:
+Every job is a source file plus a **recipe** with five parts, always in this order:
 
 | Part | What it holds |
 | --- | --- |
 | **Video layers** | A stack of filters, models and custom scripts, in any order you like |
+| **Tracks** | Which audio and subtitle tracks to keep, their order, flags, names and languages |
 | **Encode** | Codec, quality, bit depth, or raw FFmpeg arguments |
-| **Tracks & names** | Which tracks to keep, their order, flags and names |
+| **Metadata** | Output file names and titles |
 | **Output** | Container and destination |
 
 Any part can be switched off. Amberkit picks the lightest way to do the job: an in-place metadata edit before a remux, a remux before a re-encode, and FFmpeg alone before VapourSynth.
@@ -49,7 +50,7 @@ Any part can be switched off. Amberkit picks the lightest way to do the job: an 
 1. First working path: model upscale plus encode, run from a live queue
 2. Recipes and routes: filters, custom scripts, re-encode and remux
 3. Preview: before/after comparison and scrubbing
-4. Tracks & names editor, plus reusing already-upscaled video
+4. Tracks and metadata editors, plus reusing already-upscaled video
 5. Model management and conversion (`.pth` / `.safetensors` to ONNX to engine)
 6. Installer and first public release
 

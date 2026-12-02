@@ -1,9 +1,9 @@
 # Track languages: the codes files carry (ISO 639-2, as Matroska and MP4 store them) and the names Amberkit
-# shows for them. Tracks & names offers these in its language lists; any other three-letter code can be typed.
+# shows for them. Tracks offers these in its language lists; any other three-letter code can be typed.
 # Where a language has two codes (fre and fra), the first is the one files usually carry and the one
 # Amberkit writes; the second is listed under "also" so files using it show the right name.
 #
-# Adding a language means adding a line here. See docs/guides/tracks-and-names.md.
+# Adding a language means adding a line here. See docs/guides/tracks.md.
 
 [languages]
 und = "Unknown"

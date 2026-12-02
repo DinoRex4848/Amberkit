@@ -6,7 +6,8 @@ Written as development goes: each milestone adds the pages for what it built.
 
 - [Finding your way around](guides/interface.md): selecting files, right-click menus, comparing before and after, Settings
 - [Your first upscale](guides/first-upscale.md): from a folder of videos to finished files
-- [Tracks and names](guides/tracks-and-names.md): choosing, ordering, naming and flagging tracks; episode names
+- [Tracks](guides/tracks.md): choosing, ordering, naming and flagging audio and subtitle tracks
+- [Metadata](guides/metadata.md): output names and titles, renaming many episodes at once, title lookup
 - [Bringing your own model](guides/your-own-model.md): the catalog, weights from training, ONNX files, engines
 - [Adding a colour theme](guides/themes.md)
 

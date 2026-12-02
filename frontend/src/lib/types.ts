@@ -219,8 +219,11 @@ export interface Recipe {
   /** The saved recipe this one was loaded from, if any. */
   source?: { id: string; builtin: boolean };
   video: { enabled: boolean; layers: Layer[] };
+  /** Which audio and subtitle tracks go in, in what order, named and flagged how. Off: the source's, as they are. */
+  tracks: { enabled: boolean };
   encode: EncodePart;
-  tracks: { enabled: boolean; items: { id: string; title: string; summary: string; enabled: boolean }[] };
+  /** Output names and titles. Off: the source's. */
+  metadata: { enabled: boolean };
   /** ``in_place``: change the files themselves (names and flags only) instead of writing new ones. */
   output: { container: string; folder: string; video_only: boolean; in_place?: boolean };
 }
@@ -243,7 +246,7 @@ export interface Source {
   group: string;
   /** Track layout: files whose audio and subtitle tracks match share one. */
   layout: string;
-  /** Its track arrangement (set in Tracks & names, else the source's), in output order. */
+  /** Its track arrangement (set in Tracks, else the source's), in output order. */
   tracks: TrackChoice[];
   info: string;
   /** Width and height in pixels; 0 when the file could not be read. */
@@ -302,11 +305,42 @@ export interface Track {
   /** The language's name, and the code the file carries ("jpn"). */
   lang: string;
   code: string;
+  /** The usual code for its language ("fra" is "fre"), as preferred languages are compared. */
+  usual?: string;
   fmt: string;
   /** The source's own name for it ("" when it has none). */
   name: string;
   default: boolean;
   forced: boolean;
+  /** Audio: its channels (2 for stereo, 6 for 5.1), which set a conversion's bitrate. */
+  channels?: number;
+  /** Audio: its bit depth (16, 24); 0 for lossy formats, which have none. */
+  bits?: number;
+}
+
+/** An audio track's conversion in Tracks (core/audio.py); none copies the track as it is. */
+export interface AudioConvert {
+  /** A format from data/audio.toml: "opus", "aac", "flac". */
+  format: string;
+  /** A bitrate preset: "medium", "high" or "max" (lossless formats have none). */
+  quality: string;
+  /** Advanced: FFmpeg audio arguments for this track instead of the format and preset. */
+  advanced?: boolean;
+  args?: string;
+}
+
+/** Audio formats a track can be converted to, and the bitrate presets (data/audio.toml). */
+export interface AudioFormats {
+  presets: { id: string; label: string }[];
+  formats: {
+    id: string;
+    label: string;
+    ffmpeg: string;
+    lossless: boolean;
+    max_per_channel?: number;
+    /** kbit/s for each preset, by channel count ("2", "6"). */
+    bitrates: Record<string, Record<string, number>>;
+  }[];
 }
 
 /** One track in a file's arrangement (core/tracks.py), in output order: kept or not, and for audio and
@@ -318,6 +352,8 @@ export interface TrackChoice {
   lang?: string;
   default?: boolean;
   forced?: boolean;
+  /** Audio: converted to another format; absent copies it. */
+  convert?: AudioConvert;
 }
 
 export interface TrackLayout {
@@ -406,6 +442,8 @@ export interface Project {
   /** Filter layers whose saved filter is newer, found when the project was opened. */
   filterUpdates?: FilterUpdate[];
   layouts: TrackLayout[];
+  /** Settings > Tracks > Preferred languages, as three-letter codes, for folding other languages away. */
+  preferred?: { audio: string[]; subtitles: string[] };
   queue: QueueItem[];
   log: LogLine[];
   preview: {
@@ -427,7 +465,8 @@ export interface Bootstrap {
   log: LogLine[];
   models: ModelsInfo;
   encoders: Encoder[];
-  /** Track languages offered in Tracks & names (data/languages.toml), Unknown first. */
+  audio: AudioFormats;
+  /** Track languages offered in Tracks (data/languages.toml), Unknown first. */
   languages: { code: string; name: string }[];
   profiles: Profile[];
   filters: { filters: FilterEntry[]; problems: string[] };

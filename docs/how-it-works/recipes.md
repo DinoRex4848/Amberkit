@@ -49,14 +49,16 @@ model = "plksr-mini-v2"        # a model id; "" means "pick one when used"
 type = "recover"
 values = { amount = 20 }
 
+[tracks]
+enabled = true                 # false copies every track from the source as it is
+
 [encode]
 enabled = true
 mode = "simple"                # or "advanced", with: advanced = "-c:v libx265 -crf 18"
 simple = { encoder = "av1", rate = "quality", quality = 20, preset = "6", depth = 10 }
 
-[tracks]
-enabled = true
-items = [{ id = "t1", enabled = true }, { id = "t2", enabled = true }]   # Audio & subtitles, Episode names
+[metadata]
+enabled = true                 # false keeps the source's output names and titles
 
 [output]
 container = "MKV"
@@ -69,6 +71,8 @@ in_place = false               # true edits the files themselves (names and flag
 
 An output never replaces a source: not its own, not another file in the project (naming `ep1` "ep2" beside `ep2.mkv`), and not one a queued job still reads. A job checks again when it starts: if the output folder or naming pattern changed while it waited in the queue, so that it would write somewhere it was not checked for, it stops and asks to be started again.
 
+Recipes saved before Tracks and Metadata were split had one `[tracks]` table with two switches, `items = [{ id = "t1", … }, { id = "t2", … }]` (audio and subtitles, episode names). They are still read: the first becomes Tracks and the second Metadata, and both are off when the old part was.
+
 A built-in file may also have `order`, its place in the list. A profile file holds `name`, `description` and an `[encode]` table like the one above.
 
 ## Project files
@@ -76,7 +80,7 @@ A built-in file may also have `order`, its place in the list. A profile file hol
 Opening a folder makes it a project. Its choices are saved a moment after each change, in `amberkit-project.json`:
 
 - its groups and each group's recipe (with a note of which saved recipe it came from);
-- for each file, by its file name: its group, whether it is ticked, the output name and title typed in Tracks & names, its trim, and its track arrangement (`tracks`: one entry per track in output order, with `keep`, `name`, `lang`, `default` and `forced`; see [Tracks and names](../guides/tracks-and-names.md)). Files saved before milestone 4 listed unticked tracks as `drop`, which is still read. `output` is where the file's last output went, relative to the folder, so a renamed output keeps its picture (see [Existing outputs](existing-outputs.md)).
+- for each file, by its file name: its group, whether it is ticked, the output name and title typed in Metadata, its trim, and its track arrangement (`tracks`: one entry per track in output order, with `keep`, `name`, `lang`, `default` and `forced`, and for a converted audio track `convert`, such as `{"format": "opus", "quality": "high"}` or `{"format": "opus", "advanced": true, "args": "-c:a libopus -b:a 256k"}`; see [Tracks](../guides/tracks.md)). Files saved before milestone 4 listed unticked tracks as `drop`, which is still read. `output` is where the file's last output went, relative to the folder, so a renamed output keeps its picture (see [Existing outputs](existing-outputs.md)).
 
 Opening the folder again brings all of this back. Refreshing it (F5) keeps the groups and choices in the window as they are, even when project files are off, and keeps files added from other folders. Files added since get the defaults; files that are gone are ignored. Opening a folder writes nothing until you change something, and the last change is saved when you open another folder or close Amberkit.
 

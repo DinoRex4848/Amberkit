@@ -286,7 +286,7 @@ export function App() {
   valuesRef.current = values;
   const saveChain = useRef<Promise<unknown>>(Promise.resolve());
   const saveSeq = useRef(0);
-  // Settings > Tracks & names changed: files still where their layout started move to the new start; files
+  // Settings > Tracks changed: files still where their layout started move to the new start; files
   // whose tracks were arranged by hand keep their arrangement.
   const refreshStarts = useCallback(() => {
     api
@@ -318,7 +318,7 @@ export function App() {
           h.past = h.past.map(remap);
           h.future = h.future.map(remap);
           h.applying = true;
-          return { ...p, sources, layouts: p.layouts.map((l) => ({ ...l, start: fresh.get(l.id) ?? l.start })) };
+          return { ...p, sources, preferred: r.preferred, layouts: p.layouts.map((l) => ({ ...l, start: fresh.get(l.id) ?? l.start })) };
         });
       })
       .catch(() => undefined);
@@ -1196,11 +1196,13 @@ export function App() {
             runtime={runtime}
             onJob={jobAction}
             showCommands={values["advanced.show_commands"] === true}
-            titleService={String(values["tracks.title_service"] ?? "none")}
+            titleService={String(values["metadata.title_service"] ?? "none")}
+            foldLanguages={{ audio: values["tracks.audio_hide_others"] === true, subtitles: values["tracks.subtitle_hide_others"] === true }}
             selection={selection}
             onSelection={setSelection}
             onTick={tick}
             encoders={boot.encoders}
+            audio={boot.audio}
             languages={boot.languages ?? []}
             showEncodeRules={values["advanced.encode_rules"] !== false}
             onEncodeRulesSeen={() => changeSetting("advanced.encode_rules", false)}

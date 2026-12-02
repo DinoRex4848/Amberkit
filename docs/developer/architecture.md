@@ -58,6 +58,7 @@ So far:
 | `profiles.py` | Encoder profiles: saved Encode parts. |
 | `session.py` | One running Amberkit: the open project, models, engines, runtime status and queue, read from Settings. The server is a thin layer over it (rule 1). |
 | `encode.py` | The Encode part: turns Simple-mode choices into FFmpeg video arguments, and checks Advanced-mode arguments against an allowlist of video options, refusing anything that touches other streams, inputs, outputs or other files. The option list is in `ALLOWED_OPTIONS`; see [follow-ups](follow-ups.md). |
+| `audio.py` | Converting audio tracks in Tracks: the formats and bitrate presets in `data/audio.toml`, one track's FFmpeg arguments (written for its output stream, `-c:a:1`), FLAC in the source's bit depth, and the check of a track's Advanced arguments against an allowlist of audio options (`ALLOWED`). |
 
 ### Data files: `src/amberkit/data`
 
@@ -69,6 +70,7 @@ Rule 6: things a user might add or change are data, not code.
 | `settings.toml` | Every setting: category, label, kind, options, default, help text, whether it is wired yet |
 | `shortcuts.toml` | Every keyboard shortcut |
 | `encoders.toml` | The video encoders offered in Simple mode and how their options are written |
+| `audio.toml` | The audio formats a track can be converted to in Tracks, and their bitrate presets by channel count |
 | `prompts.toml` | Every question the app can ask about the user's work (rule 16) |
 
 The Settings window is drawn entirely from `settings.toml`, `shortcuts.toml` and `prompts.toml`. Adding a setting means adding an entry there; the interface needs no change unless the setting is a new kind.

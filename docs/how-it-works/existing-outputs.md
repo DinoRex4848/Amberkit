@@ -9,7 +9,7 @@ Two tags are stored in each output (Matroska global tags; MP4 metadata):
 | Tag | A hash of |
 | --- | --- |
 | `AMBERKIT_VIDEO` | Everything that makes the picture: the source's video itself (a hash of two stretches of its video packets, at the start and the middle, so another episode of the same length, or a different release, is never taken for it, while editing the source's names or flags changes nothing), the active video layers and their settings (filters, scripts, Recover Detail, and each model by its file, so new weights under the same name count as a change), the encoder's arguments (Keep HDR included), the model precision, and the trim. |
-| `AMBERKIT_TRACKS` | Which of the source's tracks the output carries, in what order, and its container. |
+| `AMBERKIT_TRACKS` | Which of the source's tracks the output carries, in what order, how each converted audio track is converted, and its container. |
 
 Names, titles, languages and the default and forced flags are not in the fingerprint: Amberkit reads them from the output itself and compares. Nothing in the tags says anything about you or your files beyond those hashes.
 
@@ -43,7 +43,7 @@ The project file keeps each file's last output under `output`, relative to the p
 
 ## Editing the files themselves
 
-Output > **Edit the files in place** changes the files you opened instead of writing new ones: their title, and their tracks' names, languages and Default and Forced flags, as set in Tracks & names. The starter recipe **Fix names and metadata** has it on. It takes seconds per file, whatever its size.
+Output > **Edit the files in place** changes the files you opened instead of writing new ones: their title, and their tracks' names, languages and Default and Forced flags, as set in Tracks and Metadata. The starter recipe **Fix names and metadata** has it on. It takes seconds per file, whatever its size.
 
 This is the one exception to "sources are never modified" (rule 9), so it is only done when asked for, and the check before Start says which files will change (Settings > Prompts > *Files are to be edited in place* can stop asking). There is no copy to go back to.
 

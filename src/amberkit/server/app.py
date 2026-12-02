@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .. import __version__
-from ..core import encode, filters, paths, probe, profiles, recipes, themes, tools
+from ..core import audio, encode, filters, paths, probe, profiles, recipes, themes, tools
 from ..core.catalog import CatalogError
 from ..core.models import ModelError
 from ..core.session import ScriptError, Session, SessionError
@@ -127,6 +127,7 @@ def create_app(
             "log": session.queue.log_lines(),
             "models": session.list_models(),
             "encoders": list(encode.encoders()),
+            "audio": audio.window_data(),
             "languages": probe.language_list(),
             "shell": {"native": shell is not None},
             "paths": {"themes": str(paths.user_themes_dir()), "settings": str(store.path)},
@@ -158,6 +159,12 @@ def create_app(
     def encode_check(args: str = Body(..., embed=True)) -> dict:
         """Problems with Advanced-mode FFmpeg video arguments."""
         problems = [p.to_dict() for p in encode.check_video_args(args)]
+        return {"ok": not any(p["level"] == "error" for p in problems), "problems": problems}
+
+    @app.post("/api/audio/check")
+    def audio_check(args: str = Body(..., embed=True)) -> dict:
+        """Problems with an audio track's Advanced FFmpeg arguments."""
+        problems = [p.to_dict() for p in audio.check_args(args)]
         return {"ok": not any(p["level"] == "error" for p in problems), "problems": problems}
 
     @app.put("/api/settings")
@@ -268,12 +275,13 @@ def create_app(
 
     @app.get("/api/project/starts")
     def track_starts() -> dict:
-        """Where each layout's files start in Tracks & names under the current settings (after a change to
-        Settings > Tracks & names)."""
+        """Where each layout's files start in Tracks under the current settings (after a change to
+        Settings > Tracks)."""
         shown = session.project_dict()
         start = {l["id"]: l["start"] for l in shown["layouts"]}
         # By file: layout ids are numbered afresh each time, so they may not match the window's.
-        return {"sources": {s["id"]: start.get(s["layout"], []) for s in shown["sources"]}}
+        return {"sources": {s["id"]: start.get(s["layout"], []) for s in shown["sources"]},
+                "preferred": shown["preferred"]}
 
     @app.post("/api/project/save")
     def save_project(groups: list[dict[str, Any]] = Body(..., embed=True),

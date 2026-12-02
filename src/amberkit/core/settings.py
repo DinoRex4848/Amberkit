@@ -20,6 +20,11 @@ import tomli_w
 from . import paths, themes
 
 SETTINGS_FILE = "settings.toml"
+#: Settings that moved to another category: their old keys are read as the new ones, and saved as those.
+MOVED = {
+    "tracks.title_service": "metadata.title_service",
+    "tracks.title_service_key": "metadata.title_service_key",
+}
 MAX_TEXT = 4000
 
 # Kinds that hold a single value in the settings file.
@@ -142,6 +147,7 @@ class SettingsStore:
                 continue
             for name, value in table.items():
                 key = f"{category}.{name}"
+                key = MOVED.get(key, key)
                 if key not in self.schema.settings:
                     continue  # Unknown keys from newer or older versions are ignored.
                 try:

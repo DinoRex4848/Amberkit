@@ -84,12 +84,12 @@ def test_a_plan_follows_the_arrangement():
 
 def test_an_arrangement_in_a_part_that_is_off_is_not_used():
     r = recipes.load("remux-languages")
-    r["tracks"]["items"][0]["enabled"] = False
+    r["tracks"]["enabled"] = False
     arr = [{"id": "a2"}, {"id": "a1", "keep": False}]
     p = plan(arr, r)
     maps = [p.ffmpeg[i + 1] for i, x in enumerate(p.ffmpeg) if x == "-map"]
     assert maps[1:3] == ["1:a:0", "1:a:1"]
-    assert any("the source's tracks are kept as they are" in w.message for w in p.problems)
+    assert any("the source's tracks are copied as they are" in w.message for w in p.problems)
 
 
 def test_languages_come_from_their_data_file():
@@ -215,3 +215,17 @@ def test_a_plan_starts_files_with_the_rules():
                           engine_path=lambda *a: None)
     maps = [p.ffmpeg[i + 1] for i, x in enumerate(p.ffmpeg) if x == "-map"]
     assert maps[1:3] == ["1:a:0", "1:a:1"] and "1:a:2" not in maps
+
+
+def test_the_window_gets_the_preferred_languages_as_clean_codes():
+    """For folding other languages away in the track list (Settings > Tracks)."""
+    from amberkit.core import project
+
+    rules = tracks.rules_from({"tracks.audio_languages": "ja, eng", "tracks.subtitle_languages": "en"})
+    assert project.preferred_languages(rules) == {"audio": ["jpn", "eng"], "subtitles": ["eng"]}
+    assert project.preferred_languages(None) == {"audio": [], "subtitles": []}
+
+
+def test_preferred_languages_ignore_brackets_and_punctuation():
+    for typed in ("(jpn, eng)", "jpn/eng", "jpn; eng", " [ja] , en "):
+        assert tracks._codes(typed) == ["jpn", "eng"], typed

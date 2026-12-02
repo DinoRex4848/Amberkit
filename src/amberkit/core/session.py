@@ -664,9 +664,9 @@ class Session:
     # ------------------------------------------------------------ episode titles (opt-in)
 
     def _title_service(self) -> str:
-        service = str(self.settings().get("tracks.title_service") or "none")
+        service = str(self.settings().get("metadata.title_service") or "none")
         if service not in titles.SERVICES:
-            raise SessionError("Title lookup is off. Turn it on in Settings > Tracks & names (TVMaze or TMDB).")
+            raise SessionError("Title lookup is off. Turn it on in Settings > Metadata (TVMaze or TMDB).")
         return service
 
     def title_search(self, query: str) -> dict[str, Any]:
@@ -1083,7 +1083,7 @@ class Session:
 
     def _plans(self, batches: list[dict]) -> list[tuple[project.SourceFile, pipeline.Plan, dict, dict]]:
         """Plan each file with its group's recipe. A batch's ``names`` maps a source id to
-        {"name": …, "title": …, "drop": [track ids]} the user set for it in Tracks & names."""
+        {"name": …, "title": …, "drop": [track ids]} the user set for it in Tracks and Metadata."""
         ctx = self.context()
         out = []
         for batch in batches:

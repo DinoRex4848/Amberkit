@@ -18,6 +18,23 @@ def test_starter_recipes_ship_as_files_in_order():
     assert all(r.builtin and r.description for r in found)
 
 
+def test_recipes_before_the_split_keep_their_switches():
+    """Tracks & names was one part with two cards; its switches become Tracks and Metadata."""
+    def parts(tracks):
+        r = recipes.normalize({"tracks": tracks})
+        return r["tracks"]["enabled"], r["metadata"]["enabled"]
+
+    items = lambda t1, t2: [{"id": "t1", "enabled": t1}, {"id": "t2", "enabled": t2}]
+    assert parts({"enabled": True, "items": items(True, True)}) == (True, True)
+    assert parts({"enabled": True, "items": items(False, True)}) == (False, True)
+    assert parts({"enabled": True, "items": items(True, False)}) == (True, False)
+    assert parts({"enabled": False, "items": items(True, True)}) == (False, False)
+    assert parts({}) == (True, True)
+    saved = recipes.compact(recipes.normalize({"tracks": {"enabled": True, "items": items(True, False)}}))
+    assert saved["tracks"] == {"enabled": True} and saved["metadata"] == {"enabled": False}
+    assert list(saved)[3:7] == ["video", "tracks", "encode", "metadata"]
+
+
 def test_loaded_recipe_is_complete():
     r = recipes.load("upscale-finish")
     assert [layer["type"] for layer in r["video"]["layers"]] == ["model", "recover"]

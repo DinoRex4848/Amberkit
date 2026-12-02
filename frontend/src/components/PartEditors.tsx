@@ -1,15 +1,17 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FakeCaret } from "./FakeCaret";
-import { ChevronDown, ChevronUp, CircleAlert, FolderOpen, GripVertical, Info, Link2, ListOrdered, RotateCcw, Search, Unlink2 } from "lucide-react";
+import { ChevronDown, ChevronsDown, ChevronUp, CircleAlert, FolderOpen, GripVertical, Info, Link2, ListOrdered, RotateCcw, Search, Unlink2 } from "lucide-react";
 import { cleanName, mirrorEdit, stem } from "../lib/names";
 import { episodeOf, expand, showGuess } from "../lib/rename";
 import { api } from "../lib/api";
+import { uiZoom } from "../lib/appearance";
 import { useNotify } from "../lib/notify";
-import type { Project, Recipe, Source, TitleEpisode, TitleShow, Track, TrackChoice } from "../lib/types";
+import type { AudioConvert, AudioFormats, Project, Recipe, Source, TitleEpisode, TitleShow, Track, TrackChoice } from "../lib/types";
+import { bitrate, flacDepth, simpleText } from "../lib/audio";
 
 
-/** Layouts whose names and titles are linked, remembered while Amberkit is open, per folder. */
-const linkedLayouts = new Map<string, Set<string>>();
+/** Groups whose names and titles are linked, remembered while Amberkit is open, per folder. */
+const linkedGroups = new Map<string, Set<string>>();
 
 /** A box's selection: where it started (``anchor``), the cursor (``head``), and its two ends in order. */
 type Sel = { head: number; anchor: number; start: number; end: number };
@@ -46,41 +48,136 @@ function Banner({ text }: { text: string }) {
 }
 
 /**
- * Centre editor for Tracks & names. Files in the selected group whose tracks
- * match share a layout; each layout gets its own pair of lists, one below the
- * other, and the panel scrolls when there are many. Files in other groups are
- * not shown: they have their own recipe.
+ * Centre editor for Tracks. Files in the selected group whose tracks match
+ * share a layout; each layout gets its own list, one below the other, and the
+ * panel scrolls when there are many. Files in other groups are not shown:
+ * they have their own recipe.
  */
 export function TracksEditor({
   project,
   group,
   onTracks,
+  off = false,
+  languages = [],
+  fold,
+  audio,
+}: {
+  project: Project;
+  group: string;
+  /** Formats an audio track can be converted to (data/audio.toml). */
+  audio?: AudioFormats;
+  /** A layout's new arrangement, for every file of that layout in this group. */
+  onTracks: (layout: string, tracks: TrackChoice[]) => void;
+  /** Languages offered for tracks, Unknown first. */
+  languages?: { code: string; name: string }[];
+  /** Tracks is switched off in the recipe, so nothing set here is used. */
+  off?: boolean;
+  /** Settings > Tracks: fold away unticked audio or subtitles in languages not preferred. */
+  fold?: { audio: boolean; subtitles: boolean };
+}) {
+  // The preferred languages that fold the others away, for each kind whose switch is on.
+  const folding = {
+    Audio: fold?.audio ? (project.preferred?.audio ?? []) : [],
+    Subtitles: fold?.subtitles ? (project.preferred?.subtitles ?? []) : [],
+  };
+  const files = project.sources.filter((src) => src.group === group);
+  const layouts = project.layouts
+    .map((l) => ({ ...l, files: files.filter((f) => f.layout === l.id) }))
+    .filter((l) => l.files.length > 0)
+    // Numbered before hiding, so a layout keeps its number when others are hidden.
+    .map((l, i) => ({ ...l, number: i + 1 }));
+  // A layout whose files are all unticked is hidden until one is ticked again.
+  const shown = layouts
+    .map((l) => ({ ...l, total: l.files.length, files: l.files.filter((f) => f.ticked) }))
+    .filter((l) => l.files.length > 0);
+  const hidden = layouts.length - shown.length;
+  const describe = (tracks: Track[]) => {
+    const audio = tracks.filter((t) => t.kind === "Audio").length;
+    const subs = tracks.filter((t) => t.kind === "Subtitles").length;
+    return `${audio} audio · ${subs} subtitle${subs === 1 ? "" : "s"}`;
+  };
+
+  return (
+    <div className="editor">
+      <div className="bar">
+        <div className="bar-title">
+          <Eyebrow>TRACKS</Eyebrow>
+          <h2>
+            {files.length} file{files.length === 1 ? "" : "s"} in {layouts.length} layout{layouts.length === 1 ? "" : "s"}
+            {project.groups.length > 1 && ` · group ${group}`}
+          </h2>
+          {hidden > 0 && (
+            <span className="muted">
+              {hidden} layout{hidden === 1 ? "" : "s"} hidden: {hidden === 1 ? "its files are" : "their files are"} all unticked
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="editor-body">
+        {off && (
+          <div className="msg msg-warn banner">
+            <CircleAlert size={14} />
+            <span>Tracks is switched off in the recipe, so nothing set here is used: every track is copied from the source as it is. Turn the part on in the recipe to use it.</span>
+          </div>
+        )}
+        <Banner text="These are the tracks in your files, in the order the outputs get them. Untick a track, the fonts or the chapters to leave them out; drag a track (or use its arrows) to move it; change its name or language; and choose which audio and subtitle track players pick first (Default) and which subtitles always show (Forced). Audio is copied as it is unless you choose a format and bitrate for it, or type its FFmpeg arguments with Advanced. Changes apply to every file in that layout in this group." />
+        {shown.length === 0 && layouts.length > 0 && <p className="muted">Every file is unticked. Tick a file in Sources to see its tracks.</p>}
+        {shown.map((layout) => (
+          <section key={layout.id} className="layout-block">
+            <div className="layout-head">
+              <Eyebrow>LAYOUT {layout.number}</Eyebrow>
+              <span className="muted">
+                {layout.files.length === layout.total
+                  ? `${layout.files.length} file${layout.files.length === 1 ? "" : "s"}`
+                  : `${layout.files.length} of ${layout.total} files ticked`}{" "}
+                · {describe(layout.tracks)}
+              </span>
+            </div>
+            <TrackTable
+              found={layout.tracks}
+              start={layout.start ?? []}
+              arrangement={layout.files[0]?.tracks ?? []}
+              languages={languages}
+              folding={folding}
+              audio={audio}
+              onChange={(next) => onTracks(layout.id, next)}
+            />
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Centre editor for Metadata: each file's output name and title, in one list
+ * for the selected group. Files in other groups are not shown: they have their
+ * own recipe.
+ */
+export function MetadataEditor({
+  project,
+  group,
   onNames,
   ext = "mkv",
-  off,
-  languages = [],
+  off = false,
   titleService = "none",
 }: {
   /** The title lookup service chosen in Settings ("none" until one is). */
   titleService?: string;
   project: Project;
   group: string;
-  /** A layout's new arrangement, for every file of that layout in this group. */
-  onTracks: (layout: string, tracks: TrackChoice[]) => void;
-  /** Languages offered for tracks, Unknown first. */
-  languages?: { code: string; name: string }[];
   /** Change output names and titles: a function from each file to its new names. */
   onNames: (ids: string[], fn: (s: Source) => Partial<Source>) => void;
   /** The output's extension, from the recipe's container. */
   ext?: string;
-  /** Which of this part's choices the recipe does not use: the part, or one of its cards, is switched off. */
-  off?: { tracks: boolean; names: boolean; part: boolean };
+  /** Metadata is switched off in the recipe, so nothing set here is used. */
+  off?: boolean;
 }) {
   const { push } = useNotify();
   // Layout ids (L1, L2…) are reused by every folder, so the links are kept per folder.
   const linkKey = project.path || project.name;
-  const [linked, setLinked] = useState(() => new Set(linkedLayouts.get(linkKey)));
-  useEffect(() => setLinked(new Set(linkedLayouts.get(linkKey))), [linkKey]);
+  const [linked, setLinked] = useState(() => new Set(linkedGroups.get(linkKey)));
+  useEffect(() => setLinked(new Set(linkedGroups.get(linkKey))), [linkKey]);
   const [selected, setSelected] = useState<{ ids: string[]; anchor: string }>({ ids: [], anchor: "" });
   // Renaming several episodes with a pattern (or a pasted list), for one layout at a time; the boxes show
   // what each file would get until it is applied.
@@ -153,7 +250,7 @@ export function TracksEditor({
       // From now on a title follows its name: names already typed become titles too.
       onNames(files.filter((f) => f.outName).map((f) => f.id), (f) => ({ outTitle: f.outName }));
     }
-    linkedLayouts.set(linkKey, next);
+    linkedGroups.set(linkKey, next);
     setLinked(next);
   };
 
@@ -334,19 +431,13 @@ export function TracksEditor({
   };
 
   const files = project.sources.filter((src) => src.group === group);
-  const layouts = project.layouts
-    .map((l) => ({ ...l, files: files.filter((f) => f.layout === l.id) }))
-    .filter((l) => l.files.length > 0)
-    // Numbered before hiding, so a layout keeps its number when others are hidden.
-    .map((l, i) => ({ ...l, number: i + 1 }));
-  // Unticked files are left out of the episode lists, and a layout whose files are all unticked is hidden,
-  // until one is ticked again. The name buttons work on the files shown.
-  const shown = layouts
-    .map((l) => ({ ...l, total: l.files.length, files: l.files.filter((f) => f.ticked) }))
-    .filter((l) => l.files.length > 0);
-  const hidden = layouts.length - shown.length;
+  // Unticked files are left out of the list until they are ticked again. The name buttons work on the
+  // files shown. The list is keyed by the group, which the rename bar and Link remember it by.
+  const ticked = files.filter((f) => f.ticked);
+  const hidden = files.length - ticked.length;
+  const shown = ticked.length ? [{ id: group, files: ticked }] : [];
 
-  // What the rename bar would give each file of its layout: the selected ones, or else all those shown.
+  // What the rename bar would give each file of the list: the selected ones, or else all those shown.
   const renameTargets = (layoutFiles: Source[]) => {
     const chosen = layoutFiles.filter((f) => selected.ids.includes(f.id));
     return chosen.length ? chosen : layoutFiles;
@@ -408,12 +499,6 @@ export function TracksEditor({
     };
   }, [episodesKey]);
 
-  const describe = (tracks: Track[]) => {
-    const audio = tracks.filter((t) => t.kind === "Audio").length;
-    const subs = tracks.filter((t) => t.kind === "Subtitles").length;
-    return `${audio} audio · ${subs} subtitle${subs === 1 ? "" : "s"}`;
-  };
-
   return (
     <div
       className="editor"
@@ -426,55 +511,30 @@ export function TracksEditor({
     >
       <div className="bar">
         <div className="bar-title">
-          <Eyebrow>TRACKS & NAMES</Eyebrow>
+          <Eyebrow>METADATA</Eyebrow>
           <h2>
-            {files.length} file{files.length === 1 ? "" : "s"} in {layouts.length} layout{layouts.length === 1 ? "" : "s"}
+            {files.length} file{files.length === 1 ? "" : "s"}
             {project.groups.length > 1 && ` · group ${group}`}
           </h2>
           {hidden > 0 && (
             <span className="muted">
-              {hidden} layout{hidden === 1 ? "" : "s"} hidden: {hidden === 1 ? "its files are" : "their files are"} all unticked
+              {hidden} unticked file{hidden === 1 ? "" : "s"} not shown
             </span>
           )}
         </div>
       </div>
       <div className="editor-body">
-        {off && (off.tracks || off.names) && (
+        {off && (
           <div className="msg msg-warn banner">
             <CircleAlert size={14} />
-            <span>
-              {off.part
-                ? "Tracks & names is switched off in the recipe, so nothing set here is used: every track is kept and outputs keep the source's names and titles. Turn the part on in the recipe to use them."
-                : off.names
-                  ? "The Episode names card is switched off in the recipe, so the output names and titles typed here are not used. Turn it on to use them."
-                  : "The Audio & subtitles card is switched off in the recipe, so every track is kept, whatever is unticked here. Turn it on to use the ticks."}
-            </span>
+            <span>Metadata is switched off in the recipe, so the output names and titles typed here are not used: outputs keep the source's. Turn the part on in the recipe to use them.</span>
           </div>
         )}
-        <Banner text="These are the tracks in your files, in the order the outputs get them. Untick a track, the fonts or the chapters to leave them out; drag a track (or use its arrows) to move it; change its name or language; and choose which audio and subtitle track players pick first (Default) and which subtitles always show (Forced). Changes apply to every file in that layout in this group. Output names and titles are changed in the episode lists; an empty box keeps the source's." />
-        {shown.length === 0 && layouts.length > 0 && (
-          <p className="muted">Every file is unticked. Tick a file in Sources to see its tracks and names.</p>
-        )}
+        <Banner text="Each file's output name (the finished file's name) and title (stored inside the file, shown by players). An empty box keeps the source's." />
+        {shown.length === 0 && files.length > 0 && <p className="muted">Every file is unticked. Tick a file in Sources to see its name and title.</p>}
         {shown.map((layout) => (
-          <section key={layout.id} className="layout-block">
-            <div className="layout-head">
-              <Eyebrow>LAYOUT {layout.number}</Eyebrow>
-              <span className="muted">
-                {layout.files.length === layout.total
-                  ? `${layout.files.length} file${layout.files.length === 1 ? "" : "s"}`
-                  : `${layout.files.length} of ${layout.total} files ticked`}{" "}
-                · {describe(layout.tracks)}
-              </span>
-            </div>
-            <div className="tracks-grid">
-              <TrackTable
-                found={layout.tracks}
-                start={layout.start ?? []}
-                arrangement={layout.files[0]?.tracks ?? []}
-                languages={languages}
-                onChange={(next) => onTracks(layout.id, next)}
-              />
               <section
+                key={layout.id}
                 className="surface episodes-box"
                 onKeyDown={(e) => {
                   if (e.key === "Escape" && !(e.target instanceof HTMLInputElement)) setSelected({ ids: [], anchor: "" });
@@ -507,12 +567,12 @@ export function TracksEditor({
                     className={rename?.layout === layout.id && rename.mode === "lookup" ? "btn small on" : "btn small"}
                     title={
                       titleService === "none"
-                        ? "Fetch episode titles from TVMaze or TMDB. Turn title lookup on in Settings > Tracks & names first."
+                        ? "Fetch episode titles from TVMaze or TMDB. Turn title lookup on in Settings > Metadata first."
                         : `Fetch the episodes' titles from ${titleService === "tmdb" ? "TMDB" : "TVMaze"}`
                     }
                     onClick={() => {
                       if (titleService === "none") {
-                        push("info", "Title lookup is off", "Choose TVMaze or TMDB in Settings > Tracks & names to fetch episode titles. Nothing is sent anywhere until you do.");
+                        push("info", "Title lookup is off", "Choose TVMaze or TMDB in Settings > Metadata to fetch episode titles. Nothing is sent anywhere until you do.");
                         return;
                       }
                       if (rename?.layout === layout.id && rename.mode === "lookup") return setRename(null);
@@ -665,8 +725,6 @@ export function TracksEditor({
                 </table>
                 </div>
               </section>
-            </div>
-          </section>
         ))}
       </div>
     </div>
@@ -906,7 +964,7 @@ function RenameBar({
         in list order.{" "}
         {state.mode === "lookup" ? (
           <>
-            Titles come from the service chosen in Settings &gt; Tracks &amp; names (only the show&apos;s name typed here is sent). Each file gets the title of its episode: by the
+            Titles come from the service chosen in Settings &gt; Metadata (only the show&apos;s name typed here is sent). Each file gets the title of its episode: by the
             season and episode numbers in its name (or the output name typed for it), or counting in list order. Enter renames, Esc cancels.
           </>
         ) : state.mode === "pattern" ? (
@@ -939,8 +997,13 @@ function TrackTable({
   start,
   arrangement,
   languages,
+  folding,
+  audio,
   onChange,
 }: {
+  audio?: AudioFormats;
+  /** Preferred languages by kind: other languages, while unticked, are folded under Show more. Empty folds nothing. */
+  folding: { Audio: string[]; Subtitles: string[] };
   /** The tracks as the source has them. */
   found: Track[];
   /** Where these files start, and Reset goes back to. */
@@ -952,6 +1015,10 @@ function TrackTable({
 }) {
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  // A track's language as preferred languages are compared: the one chosen here, else the source's.
+  const langOf = (c: TrackChoice) => (c.lang ?? byId.get(c.id)?.usual ?? byId.get(c.id)?.code ?? "und").toLowerCase();
+  // Sections whose folded languages are shown.
+  const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set());
   const byId = new Map(found.map((t) => [t.id, t]));
   const rows = arrangement.filter((c) => byId.has(c.id));
   const kindOf = (id: string) => byId.get(id)?.kind ?? "";
@@ -980,6 +1047,131 @@ function TrackTable({
     return list.map((l) => ({ value: l.code, label: l.code === "und" ? l.name : `${l.name} (${l.code})` }));
   };
 
+  // Audio, subtitles, and fonts and chapters each get a heading and a list of their own, which scrolls
+  // past MAX_TRACK_ROWS tracks so a file with many subtitle languages does not make the page endless.
+  const sectionOf = (k: string) => (k === "Audio" ? "AUDIO" : k === "Subtitles" ? "SUBTITLES" : "FONTS & CHAPTERS");
+  const sections: { title: string; kind: string; rows: TrackChoice[] }[] = [];
+  for (const c of rows) {
+    const title = sectionOf(kindOf(c.id));
+    const last = sections[sections.length - 1];
+    if (last?.title === title) last.rows.push(c);
+    else sections.push({ title, kind: kindOf(c.id), rows: [c] });
+  }
+  /** Untick every track of a section at once. */
+  const keepAll = (ids: string[], keep: boolean) => onChange(rows.map((c) => (ids.includes(c.id) ? { ...c, keep } : c)));
+  const columns = (
+    <colgroup>
+      <col className="col-move" />
+      <col className="col-keep" />
+      <col className="col-track" />
+      <col className="col-lang" />
+      <col className="col-name" />
+      <col className="col-flag" />
+      <col className="col-flag" />
+      <col className="col-format" />
+      <col className="col-rate" />
+      <col className="col-adv" />
+    </colgroup>
+  );
+
+  const renderRow = (c: TrackChoice) => {
+    const t = byId.get(c.id)!;
+    const media = t.kind === "Audio" || t.kind === "Subtitles";
+    const same = rows.filter((x) => kindOf(x.id) === t.kind);
+    const place = same.findIndex((x) => x.id === c.id);
+    return (
+      <tr
+        key={c.id}
+        className={[c.keep ? "" : "off", dragging === c.id ? "dragging" : "", over === c.id && dragging && kindOf(dragging) === t.kind ? "drop-target" : ""].join(" ").trim() || undefined}
+        onDragOver={(e) => {
+          if (!dragging || kindOf(dragging) !== t.kind) return;
+          e.preventDefault();
+          setOver(c.id);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          if (dragging) moveTo(dragging, c.id);
+          setDragging(null);
+          setOver(null);
+        }}
+      >
+        <td className="move-cell">
+          {media && same.length > 1 && (
+            <span className="row move">
+              <span
+                className="grip"
+                draggable
+                title="Drag to move"
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", c.id);
+                  setDragging(c.id);
+                }}
+                onDragEnd={() => {
+                  setDragging(null);
+                  setOver(null);
+                }}
+              >
+                <GripVertical size={13} />
+              </span>
+              <button className="icon-btn tiny" aria-label={`Move ${t.kind} ${t.n} up`} disabled={place === 0} onClick={() => step(c.id, -1)}>
+                <ChevronUp size={12} />
+              </button>
+              <button className="icon-btn tiny" aria-label={`Move ${t.kind} ${t.n} down`} disabled={place === same.length - 1} onClick={() => step(c.id, 1)}>
+                <ChevronDown size={12} />
+              </button>
+            </span>
+          )}
+        </td>
+        <td>
+          <Checkbox on={c.keep} onChange={(on) => set(c.id, { keep: on })} label={`Keep ${t.kind} ${t.n || ""}`.trim()} />
+        </td>
+        <td>
+          <div className="track-cell">
+            <span>{t.n ? `${t.kind} ${t.n}` : t.kind}</span>
+            <span className="muted small">{media ? t.fmt : t.name}</span>
+          </div>
+        </td>
+        <td>
+          {media && (
+            <Select
+              value={c.lang ?? t.code}
+              options={languageOptions(c.lang ?? t.code)}
+              onChange={(lang) => set(c.id, { lang })}
+              label={`Language of ${t.kind} ${t.n}`}
+            />
+          )}
+        </td>
+        <td className="name-col">
+          {media && (
+            <input
+              className="input cell-input wide"
+              value={c.name ?? ""}
+              placeholder="No name"
+              aria-label={`Name of ${t.kind} ${t.n}`}
+              onChange={(e) => set(c.id, { name: e.target.value })}
+            />
+          )}
+        </td>
+        <td>
+          {media && <Checkbox on={!!c.default} disabled={!c.keep} onChange={(on) => setDefault(c.id, on)} label={`${t.kind} ${t.n} is the default`} />}
+        </td>
+        <td>
+          {t.kind === "Subtitles" && <Checkbox on={!!c.forced} disabled={!c.keep} onChange={(on) => set(c.id, { forced: on })} label={`${t.kind} ${t.n} is forced`} />}
+        </td>
+        {t.kind === "Audio" && audio ? (
+          <AudioCells track={t} convert={c.convert} formats={audio} onChange={(convert) => set(c.id, { convert })} />
+        ) : (
+          <>
+            <td />
+            <td />
+            <td />
+          </>
+        )}
+      </tr>
+    );
+  };
+
   return (
     <section className="surface tracks-box">
       <div className="surface-head row">
@@ -990,128 +1182,248 @@ function TrackTable({
         </button>
       </div>
       <div className="table-scroll">
-        <table className="table track-table">
-          <thead>
-            <tr>
-              <th aria-label="Move" />
-              <th>Keep</th>
-              <th>Track</th>
-              <th>Language</th>
-              <th>Name</th>
-              <th title="The track players pick first">Default</th>
-              <th title="Subtitles shown even when subtitles are off (signs, songs, foreign lines)">Forced</th>
-            </tr>
-          </thead>
-          <tbody
-            // Leaving the list, not just moving between the parts of a row, takes the line away (rows have
-            // many parts, and leaving each one would make the line flicker).
-            onDragLeave={(e) => {
-              if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setOver(null);
-            }}
-          >
-            {rows.map((c, i) => {
-              const t = byId.get(c.id)!;
-              const media = t.kind === "Audio" || t.kind === "Subtitles";
-              const same = rows.filter((x) => kindOf(x.id) === t.kind);
-              const place = same.findIndex((x) => x.id === c.id);
-              const section = (k: string) => (k === "Audio" ? "AUDIO" : k === "Subtitles" ? "SUBTITLES" : "FONTS & CHAPTERS");
-              const prev = i > 0 ? byId.get(rows[i - 1].id)?.kind : undefined;
-              const heading = i === 0 || section(prev ?? "") !== section(t.kind);
-              return (
-                <Fragment key={c.id}>
-                {heading && (
-                  <tr className="track-section">
-                    <td colSpan={7}>
-                      <Eyebrow small>{section(t.kind)}</Eyebrow>
-                    </td>
-                  </tr>
+        <div className="track-sheet">
+          <table className="table track-table">
+            {columns}
+            <thead>
+              <tr>
+                <th aria-label="Move" />
+                <th>Keep</th>
+                <th>Track</th>
+                <th>Language</th>
+                <th>Name</th>
+                <th title="The track players pick first">Default</th>
+                <th title="Subtitles shown even when subtitles are off (signs, songs, foreign lines)">Forced</th>
+                <th title="Audio: copied as it is, or converted to another format">Format</th>
+                <th title="Audio: how much space the converted sound gets; the bitrate follows the track's channels">Bitrate</th>
+                <th title="Audio: type the track's FFmpeg arguments instead">Advanced</th>
+              </tr>
+            </thead>
+          </table>
+          {sections.map((sec) => {
+            const ids = sec.rows.map((c) => c.id);
+            const kept = sec.rows.filter((c) => c.keep).length;
+            // Folded: unticked tracks in a language not preferred (an unknown language is never folded, and a
+            // ticked track always stays in view, so nothing going into the output is out of sight).
+            const preferred = sec.kind === "Audio" || sec.kind === "Subtitles" ? folding[sec.kind] : [];
+            const folds = (c: TrackChoice) => {
+              const lang = langOf(c);
+              return preferred.length > 0 && !c.keep && lang !== "und" && !preferred.includes(lang);
+            };
+            const folded = sec.rows.filter(folds);
+            const open = unfolded.has(sec.title);
+            const visible = open ? sec.rows : sec.rows.filter((c) => !folds(c));
+            const media = sec.kind === "Audio" || sec.kind === "Subtitles";
+            const what = sec.kind === "Audio" ? "audio tracks" : "subtitle tracks";
+            return (
+              <div key={sec.title} className="track-group">
+                <div className="track-section">
+                  <Eyebrow small>{sec.title}</Eyebrow>
+                  <span className="muted small">
+                    {kept} of {sec.rows.length} kept
+                  </span>
+                  {visible.length > MAX_TRACK_ROWS && (
+                    <span className="scroll-hint">
+                      <ChevronsDown size={12} /> Scroll for all {visible.length}
+                    </span>
+                  )}
+                  <span className="grow" />
+                  {media && sec.rows.length > 1 && (
+                    <button
+                      className="btn small"
+                      title={`Untick every ${what.slice(0, -1)} in this layout`}
+                      disabled={kept === 0}
+                      onClick={() => keepAll(ids, false)}
+                    >
+                      Untick all
+                    </button>
+                  )}
+                </div>
+                <TrackScroll>
+                  <table className="table track-table">
+                    {columns}
+                    <tbody
+                      // Leaving the list, not just moving between the parts of a row, takes the line away (rows
+                      // have many parts, and leaving each one would make the line flicker).
+                      onDragLeave={(e) => {
+                        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setOver(null);
+                      }}
+                    >
+                      {visible.map(renderRow)}
+                    </tbody>
+                  </table>
+                </TrackScroll>
+                {folded.length > 0 && (
+                  <button
+                    className="track-fold"
+                    aria-expanded={open}
+                    onClick={() =>
+                      setUnfolded((u) => {
+                        const next = new Set(u);
+                        if (open) next.delete(sec.title);
+                        else next.add(sec.title);
+                        return next;
+                      })
+                    }
+                  >
+                    {open ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                    {open
+                      ? `Fold away ${folded.length} other language${folded.length === 1 ? "" : "s"}`
+                      : `Show ${folded.length} more in other languages (${shortList([...new Set(folded.map(langOf))])})`}
+                  </button>
                 )}
-                <tr
-                  className={[c.keep ? "" : "off", dragging === c.id ? "dragging" : "", over === c.id && dragging && kindOf(dragging) === t.kind ? "drop-target" : ""].join(" ").trim() || undefined}
-                  onDragOver={(e) => {
-                    if (!dragging || kindOf(dragging) !== t.kind) return;
-                    e.preventDefault();
-                    setOver(c.id);
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    if (dragging) moveTo(dragging, c.id);
-                    setDragging(null);
-                    setOver(null);
-                  }}
-                >
-                  <td className="move-cell">
-                    {media && same.length > 1 && (
-                      <span className="row move">
-                        <span
-                          className="grip"
-                          draggable
-                          title="Drag to move"
-                          onDragStart={(e) => {
-                            e.dataTransfer.effectAllowed = "move";
-                            e.dataTransfer.setData("text/plain", c.id);
-                            setDragging(c.id);
-                          }}
-                          onDragEnd={() => {
-                            setDragging(null);
-                            setOver(null);
-                          }}
-                        >
-                          <GripVertical size={13} />
-                        </span>
-                        <button className="icon-btn tiny" aria-label={`Move ${t.kind} ${t.n} up`} disabled={place === 0} onClick={() => step(c.id, -1)}>
-                          <ChevronUp size={12} />
-                        </button>
-                        <button className="icon-btn tiny" aria-label={`Move ${t.kind} ${t.n} down`} disabled={place === same.length - 1} onClick={() => step(c.id, 1)}>
-                          <ChevronDown size={12} />
-                        </button>
-                      </span>
-                    )}
-                  </td>
-                  <td>
-                    <Checkbox on={c.keep} onChange={(on) => set(c.id, { keep: on })} label={`Keep ${t.kind} ${t.n || ""}`.trim()} />
-                  </td>
-                  <td>
-                    <div className="track-cell">
-                      <span>{t.n ? `${t.kind} ${t.n}` : t.kind}</span>
-                      <span className="muted small">{media ? t.fmt : t.name}</span>
-                    </div>
-                  </td>
-                  <td>
-                    {media && (
-                      <Select
-                        value={c.lang ?? t.code}
-                        options={languageOptions(c.lang ?? t.code)}
-                        onChange={(lang) => set(c.id, { lang })}
-                        label={`Language of ${t.kind} ${t.n}`}
-                      />
-                    )}
-                  </td>
-                  <td className="name-col">
-                    {media && (
-                      <input
-                        className="input cell-input wide"
-                        value={c.name ?? ""}
-                        placeholder="No name"
-                        aria-label={`Name of ${t.kind} ${t.n}`}
-                        onChange={(e) => set(c.id, { name: e.target.value })}
-                      />
-                    )}
-                  </td>
-                  <td>
-                    {media && <Checkbox on={!!c.default} disabled={!c.keep} onChange={(on) => setDefault(c.id, on)} label={`${t.kind} ${t.n} is the default`} />}
-                  </td>
-                  <td>
-                    {t.kind === "Subtitles" && <Checkbox on={!!c.forced} disabled={!c.keep} onChange={(on) => set(c.id, { forced: on })} label={`${t.kind} ${t.n} is forced`} />}
-                  </td>
-                </tr>
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </section>
+  );
+}
+
+/**
+ * An audio track's conversion: format and bitrate, and Advanced, which swaps the two for the track's own
+ * FFmpeg arguments. Copy keeps the track as it is.
+ */
+function AudioCells({
+  track,
+  convert,
+  formats,
+  onChange,
+}: {
+  track: Track;
+  convert?: AudioConvert;
+  formats: AudioFormats;
+  onChange: (convert: AudioConvert | undefined) => void;
+}) {
+  const what = `audio ${track.n}`;
+  const channels = track.channels ?? 2;
+  const fmt = formats.formats.find((f) => f.id === convert?.format);
+  const quality = convert?.quality ?? "high";
+  const advanced = !!convert?.advanced;
+  const setAdvanced = (on: boolean) => {
+    if (on) {
+      // Advanced starts from what Simple mode would write (Opus at High for a copied track), or from what was
+      // typed before.
+      const base: AudioConvert = convert ?? { format: formats.formats[0]?.id ?? "opus", quality: "high" };
+      onChange({ ...base, advanced: true, args: base.args?.trim() ? base.args : simpleText(formats, base, channels) });
+    } else if (convert) onChange({ ...convert, advanced: false });
+  };
+  return (
+    <>
+      {advanced ? (
+        <td colSpan={2}>
+          <AudioArgs value={convert?.args ?? ""} label={`FFmpeg arguments for ${what}`} onChange={(args) => onChange({ ...convert!, args })} />
+        </td>
+      ) : (
+        <>
+          <td>
+            <Select
+              value={convert?.format ?? "copy"}
+              options={[{ value: "copy", label: "Copy" }, ...formats.formats.map((f) => ({ value: f.id, label: f.label }))]}
+              onChange={(format) => onChange(format === "copy" ? undefined : { ...convert, format, quality })}
+              label={`Format of ${what}`}
+            />
+          </td>
+          <td>
+            {!fmt ? (
+              <span className="muted small">As it is</span>
+            ) : fmt.lossless ? (
+              <span className="muted small" title="FLAC keeps the source's bit depth: 16-bit stays 16-bit, 24-bit stays 24-bit">
+                Lossless · {flacDepth(track.bits)}-bit
+              </span>
+            ) : (
+              <Select
+                value={quality}
+                options={formats.presets.map((p) => ({ value: p.id, label: `${p.label} · ${bitrate(fmt, p.id, channels)}k` }))}
+                onChange={(q) => onChange({ ...convert!, quality: q })}
+                label={`Bitrate of ${what}`}
+              />
+            )}
+          </td>
+        </>
+      )}
+      <td>
+        <Switch on={advanced} onChange={setAdvanced} label={`Type FFmpeg arguments for ${what}`} />
+      </td>
+    </>
+  );
+}
+
+/** An audio track's Advanced arguments, checked as they are typed (after a short pause). */
+function AudioArgs({ value, label, onChange }: { value: string; label: string; onChange: (v: string) => void }) {
+  const [problems, setProblems] = useState<string[]>([]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      api
+        .audioCheck(value)
+        .then((r) => setProblems(r.problems.filter((p) => p.level === "error").map((p) => (p.token ? `${p.token}: ${p.message}` : p.message))))
+        .catch(() => setProblems([]));
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [value]);
+  return (
+    <div className="audio-args">
+      <input
+        className={problems.length ? "input cell-input wide mono invalid" : "input cell-input wide mono"}
+        value={value}
+        spellCheck={false}
+        placeholder="-c:a libopus -b:a 256k"
+        aria-label={label}
+        aria-invalid={problems.length > 0}
+        title={problems.length ? problems.join("\n") : "FFmpeg audio arguments for this track. No track number is needed: Amberkit adds it."}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {problems.length > 0 && <span className="audio-args-error small">{problems[0]}</span>}
+    </div>
+  );
+}
+
+/** A few codes, then how many more: "ger, ita, fre and 9 more". */
+function shortList(codes: string[], most = 5): string {
+  return codes.length <= most ? codes.join(", ") : `${codes.slice(0, most).join(", ")} and ${codes.length - most} more`;
+}
+
+/** The most tracks a section of the track list shows before it scrolls. */
+const MAX_TRACK_ROWS = 5;
+
+/**
+ * A section's list of tracks: as tall as MAX_TRACK_ROWS rows, plus a peek at the next one, and it
+ * scrolls when there are more. A shadow at the top or bottom edge shows there is more that way.
+ */
+function TrackScroll({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [max, setMax] = useState<number | undefined>(undefined);
+  const [edges, setEdges] = useState({ above: false, below: false });
+  const update = () => {
+    const el = ref.current;
+    if (!el) return;
+    const above = el.scrollTop > 1;
+    const below = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+    setEdges((e) => (e.above === above && e.below === below ? e : { above, below }));
+  };
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const rows = el.querySelectorAll<HTMLElement>("tbody > tr");
+    let next: number | undefined;
+    if (rows.length > MAX_TRACK_ROWS) {
+      // Measured, so it holds at any interface size: the top of the list to the bottom of the last row
+      // shown, and a third of the next row, so a cut-off row says there is more.
+      const top = el.getBoundingClientRect().top - el.scrollTop * uiZoom();
+      const last = rows[MAX_TRACK_ROWS - 1].getBoundingClientRect();
+      const peek = rows[MAX_TRACK_ROWS].getBoundingClientRect().height / 3;
+      next = Math.round((last.bottom - top + peek) / uiZoom());
+    }
+    setMax((m) => (m === next ? m : next));
+    update();
+  });
+  return (
+    <div className={["track-scroll-wrap", edges.above ? "more-above" : "", edges.below ? "more-below" : ""].join(" ").trim()}>
+      <div ref={ref} className={max ? "track-scroll scrolls" : "track-scroll"} style={max ? { maxHeight: max } : undefined} onScroll={update}>
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -1194,7 +1506,7 @@ export function OutputEditor({
               Edit the files in place
               <span className="help">
                 Changes the files themselves instead of writing new ones: only their title and their tracks&apos; names, languages and Default and Forced
-                flags, as set in Tracks &amp; names. Takes seconds, but there is no copy to go back to. Needs MKVToolNix and MKV files, with the video layers
+                flags, as set in Tracks and Metadata. Takes seconds, but there is no copy to go back to. Needs MKVToolNix and MKV files, with the video layers
                 and Encode off, every track kept in its place, and no trim or output name.
               </span>
             </label>
@@ -1202,7 +1514,7 @@ export function OutputEditor({
           </div>
           <dl className="facts">
             <dt>File name</dt>
-            <dd>The source's name, or the one typed in Tracks &amp; names (Settings &gt; Defaults &gt; Output naming pattern)</dd>
+            <dd>The source's name, or the one typed in Metadata (Settings &gt; Defaults &gt; Output naming pattern)</dd>
           </dl>
         </section>
       </div>

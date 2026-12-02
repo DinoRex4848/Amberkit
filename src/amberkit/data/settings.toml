@@ -178,9 +178,36 @@ icon = "file-cog"
   help = "Gives each finished output the date and time its source was last changed, so the two sort together."
   wired = true
 
+  [[category.setting]]
+  key = "audio_convert"
+  label = "Audio conversion"
+  kind = "choice"
+  default = "copy"
+  options = [
+    { value = "copy", label = "Copy (keep the audio as it is)" },
+    { value = "opus", label = "Opus" },
+    { value = "aac", label = "AAC" },
+    { value = "flac", label = "FLAC (lossless sources only)" },
+  ]
+  help = "The format audio tracks start with in the track list. A track already in that format is copied, and FLAC converts only lossless audio (TrueHD, DTS-HD MA, PCM), since lossy audio would only grow. Change any track in the list."
+  wired = true
+
+  [[category.setting]]
+  key = "audio_bitrate"
+  label = "Audio bitrate"
+  kind = "choice"
+  default = "high"
+  options = [
+    { value = "medium", label = "Medium (Opus 2.0: 192k, 5.1: 384k)" },
+    { value = "high", label = "High (Opus 2.0: 320k, 5.1: 640k)" },
+    { value = "max", label = "Max (Opus 2.0: 512k, 5.1: 1536k)" },
+  ]
+  help = "The bitrate preset for Opus and AAC; it follows each track's channels (see the Tracks guide for every value). FLAC is lossless and keeps the source's bit depth."
+  wired = true
+
 [[category]]
 id = "tracks"
-label = "Tracks & names"
+label = "Tracks"
 icon = "languages"
 
   [[category.setting]]
@@ -192,11 +219,27 @@ icon = "languages"
   wired = true
 
   [[category.setting]]
+  key = "audio_hide_others"
+  label = "Fold away other audio languages"
+  kind = "toggle"
+  default = false
+  help = "In the track list, audio in languages not in Preferred audio languages is folded under Show more, as long as it is unticked. A track you tick stays in view. Needs Preferred audio languages."
+  wired = true
+
+  [[category.setting]]
   key = "subtitle_languages"
   label = "Preferred subtitle languages"
   kind = "text"
   default = ""
   help = "As for audio (eng, ger). Within a language, full subtitles come before signs and songs."
+  wired = true
+
+  [[category.setting]]
+  key = "subtitle_hide_others"
+  label = "Fold away other subtitle languages"
+  kind = "toggle"
+  default = false
+  help = "As for audio, with Preferred subtitle languages: subtitles in other languages are folded under Show more while unticked."
   wired = true
 
   [[category.setting]]
@@ -253,6 +296,11 @@ icon = "languages"
   ]
   wired = true
 
+[[category]]
+id = "metadata"
+label = "Metadata"
+icon = "tags"
+
   [[category.setting]]
   key = "title_service"
   label = "Title lookup service"
@@ -263,7 +311,7 @@ icon = "languages"
     { value = "tvmaze", label = "TVMaze" },
     { value = "tmdb", label = "TMDB" },
   ]
-  help = "Look up titles in Tracks & names fetches episode titles from this service. Off until you choose one: only the show's name you type there is sent. TVMaze needs nothing more; TMDB needs a free key of your own."
+  help = "Look up titles in Metadata fetches episode titles from this service. Off until you choose one: only the show's name you type there is sent. TVMaze needs nothing more; TMDB needs a free key of your own."
   wired = true
 
   [[category.setting]]

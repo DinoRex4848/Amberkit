@@ -80,6 +80,8 @@ This happens easily when the picture arrives slowly (from a model at 13 fps, or 
 - reads the source three times, as separate inputs: once for the picture, once for audio (with timestamps regenerated), once for subtitles, fonts and chapters, so a long gap between subtitles cannot hold the audio back;
 - tells FFmpeg to keep streams within one second of each other (`-max_interleave_delta 1000000`).
 
+When audio is converted in Tracks, the muxer instead waits for every stream and writes strictly in time order (`-max_interleave_delta 0`). With the one-second limit, encoded audio gets written up to ten seconds ahead at the end of the file, while the video encoder empties its lookahead (SVT-AV1 holds back several seconds of frames). Copied audio doesn't have this problem, because FFmpeg holds it back until the video catches up. Waiting costs some memory while packets are held, a few hundred MB at most in testing.
+
 This is the method Dino Compile's compile step uses, which is known to give files that seek correctly. As a check, every output is read through before it is saved: if its audio is stored more than 3 seconds ahead of the video, the job fails with that reason and the file is kept as `.partial` instead of being saved.
 
 ## Outputs
@@ -101,7 +103,7 @@ The output check expects exactly what was kept.
 
 ## Tracks
 
-Every audio track, subtitle, attachment and chapter, and the file's title and tags, are copied across unchanged, except the tracks unticked in Tracks & names, which are left out (each kept track is mapped by its number, `-map 1:a:0`; unticked fonts drop every attachment, unticked chapters write `-map_chapters -1`). For an MKV output, MP4's text subtitles (`mov_text`), which Matroska cannot hold, are converted to SRT, keeping their text and timing. A cover picture is not carried, and Amberkit says so before the job starts. Switching off the recipe's Tracks & names part keeps every track and the source's names; switching off only **Audio & subtitles** keeps every track, and only **Episode names** keeps the source's names and titles. Reordering tracks and changing their names arrives with Tracks & names in milestone 4.
+Every audio track, subtitle, attachment and chapter, and the file's title and tags, are copied across unchanged, except the tracks unticked in Tracks, which are left out, and audio tracks given a format in Tracks, which are converted (`-c:a:1 libopus -b:a:1 320k` for the second audio track of the output; the others get `-c:a:0 copy` and so on; see [Tracks: Converting audio](../guides/tracks.md#converting-audio)) (each kept track is mapped by its number, `-map 1:a:0`; unticked fonts drop every attachment, unticked chapters write `-map_chapters -1`). For an MKV output, MP4's text subtitles (`mov_text`), which Matroska cannot hold, are converted to SRT, keeping their text and timing. A cover picture is not carried, and Amberkit says so before the job starts. Switching off the recipe's **Tracks** part keeps every track as the source has it; switching off **Metadata** keeps the source's names and titles. Each is independent of the other.
 
 ## Cancelling and closing
 

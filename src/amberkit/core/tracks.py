@@ -7,8 +7,11 @@ fonts and chapters)::
 
     {"id": "a2", "keep": True, "name": "English 5.1", "lang": "eng", "default": True, "forced": False}
 
+An audio track can also be converted: ``"convert": {"format": "opus", "quality": "high"}`` (see
+core/audio.py). Without it the track is copied as it is.
+
 ``id`` is the track in the source (``a2`` is its second audio track, see ``pipeline.track_id``; ``f`` is
-every attachment, ``c`` the chapters). Files whose tracks match share a layout in Tracks & names, and an
+every attachment, ``c`` the chapters). Files whose tracks match share a layout in Tracks, and an
 edit there gives every file of that layout in the group the same arrangement. Each file keeps its own in
 the project file, so moving a file between groups never changes another group's files.
 """
@@ -18,6 +21,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import audio
 from .probe import MediaInfo, Track, language_code, language_name
 
 KINDS = ("Audio", "Subtitles")
@@ -57,7 +61,7 @@ def source_arrangement(info: MediaInfo) -> list[dict[str, Any]]:
 
 @dataclass
 class Rules:
-    """Settings > Tracks & names: how a file's tracks start out. The defaults change nothing but the flags
+    """Settings > Tracks: how a file's tracks start out. The defaults change nothing but the flags
     (rule 12): every track kept in its own order and names, the first audio and subtitle track default."""
 
     #: Language codes in order of preference; empty keeps every language. Tracks of an unknown language
@@ -74,12 +78,17 @@ class Rules:
     default_subtitle: str = "first"
     #: "keep" the source's names, or name tracks "language", "language-channels" or "language-format".
     naming: str = "keep"
+    #: The format audio starts converted to ("copy", or one in data/audio.toml), and its bitrate preset
+    #: (Settings > Defaults).
+    audio_convert: str = "copy"
+    audio_quality: str = "high"
 
 
 def _codes(text: Any) -> list[str]:
     """Language codes from a setting: three-letter codes, or the two-letter ones many people know (ja, en)."""
     out = []
-    for part in re.split(r"[,\s;]+", str(text or "")):
+    # Anything that is not a letter separates codes, so "(jpn, eng)", "jpn/eng" or "jpn; eng" all work.
+    for part in re.split(r"[^A-Za-z]+", str(text or "")):
         part = part.strip().lower()
         part = TWO_LETTER.get(part, part)
         code = language_code(part) if _CODE.match(part) else ""
@@ -91,8 +100,8 @@ def _codes(text: Any) -> list[str]:
 def rules_from(settings: dict[str, Any]) -> Rules:
     """The rules from settings values ("tracks.audio_languages" and so on); anything unknown is left at its
     default."""
-    def pick(key: str, allowed: tuple[str, ...], default: str) -> str:
-        value = str(settings.get(f"tracks.{key}") or default)
+    def pick(key: str, allowed: tuple[str, ...], default: str, category: str = "tracks") -> str:
+        value = str(settings.get(f"{category}.{key}") or default)
         return value if value in allowed else default
 
     return Rules(
@@ -103,6 +112,9 @@ def rules_from(settings: dict[str, Any]) -> Rules:
         signs_forced=bool(settings.get("tracks.signs_forced", False)),
         default_subtitle=pick("default_subtitle", ("first", "none"), "first"),
         naming=pick("track_naming", ("keep", "language", "language-channels", "language-format"), "keep"),
+        # Settings > Defaults: the format and bitrate audio starts with.
+        audio_convert=pick("audio_convert", ("copy", *(f["id"] for f in audio.formats())), "copy", "defaults"),
+        audio_quality=pick("audio_bitrate", tuple(p["id"] for p in audio.presets()), "high", "defaults"),
     )
 
 
@@ -164,8 +176,8 @@ def track_name(t: Track, style: str, signs: bool = False) -> str:
 
 
 def default_arrangement(info: MediaInfo, rules: Rules | None = None) -> list[dict[str, Any]]:
-    """Where a file starts in Tracks & names, and what Reset goes back to, from the rules in Settings >
-    Tracks & names. With the default rules: every track kept in its own order with its own names and
+    """Where a file starts in Tracks, and what Reset goes back to, from the rules in Settings >
+    Tracks. With the default rules: every track kept in its own order with its own names and
     languages, the first audio and the first subtitle track default, and nothing forced (sources often mark
     several tracks default, or none).
 
@@ -208,6 +220,10 @@ def default_arrangement(info: MediaInfo, rules: Rules | None = None) -> list[dic
         choice["name"] = track_name(t, rules.naming, choice["id"] in signs)
         choice["forced"] = t.kind == "Subtitles" and rules.signs_forced and choice["id"] in signs and choice["keep"]
         choice["default"] = False
+        if t.kind == "Audio":
+            convert = start_convert(t, rules)
+            if convert:
+                choice["convert"] = convert
 
     def sort_key(c: dict[str, Any]) -> tuple:
         t = by_id.get(c["id"])
@@ -230,6 +246,28 @@ def default_arrangement(info: MediaInfo, rules: Rules | None = None) -> list[dic
         full = [c for c in subs if c["id"] not in signs]
         (full or subs)[0]["default"] = True
     return out
+
+
+#: Audio formats that are lossless, by FFmpeg's codec name (and PCM of any kind).
+LOSSLESS = {"truehd", "mlp", "flac", "alac", "wavpack", "tta"}
+
+
+def is_lossless(t: Track) -> bool:
+    return t.codec in LOSSLESS or t.codec.startswith("pcm") or (t.codec == "dts" and "MA" in t.profile)
+
+
+def start_convert(t: Track, rules: Rules) -> dict[str, Any] | None:
+    """The conversion an audio track starts with, from Settings > Tracks > Audio conversion: none for Copy, for a
+    track already in that format, and for lossy audio when the format is lossless (it would only grow)."""
+    if rules.audio_convert == "copy":
+        return None
+    try:
+        fmt = audio.audio_format(rules.audio_convert)
+    except audio.EncodeError:
+        return None
+    if t.codec == fmt["id"] or (fmt.get("lossless") and not is_lossless(t)):
+        return None
+    return {"format": fmt["id"], "quality": rules.audio_quality}
 
 
 def _kind_rank(track: str) -> int:
@@ -263,6 +301,11 @@ def arrangement_of(info: MediaInfo, saved: Any = None, drop: Any = (), rules: Ru
             for flag in ("default", "forced"):
                 if isinstance(item.get(flag), bool):
                     choice[flag] = item[flag]
+            # A track it names without a conversion is copied, whatever the rules start it with.
+            choice.pop("convert", None)
+            convert = audio.clean(item.get("convert")) if track.startswith("a") else None
+            if convert:
+                choice["convert"] = convert
         out.append(choice)
     out += [dict(c) for c in start if c["id"] not in seen]
     dropped = {str(d) for d in drop} if isinstance(drop, (list, tuple, set, frozenset)) else set()
@@ -280,11 +323,11 @@ def dropped(arrangement: list[dict[str, Any]]) -> frozenset[str]:
 
 
 def is_changed(info: MediaInfo, arrangement: list[dict[str, Any]], rules: Rules | None = None) -> bool:
-    """Whether the arrangement leaves out, moves, renames or relabels a track compared with where the file
+    """Whether the arrangement leaves out, moves, renames, relabels or converts a track compared with where the file
     starts (``default_arrangement``). Default and Forced are not compared: files of one layout start from its
     first file's flags, which can differ a little from a file's own (signs told apart by line counts)."""
     def plain(arr: list[dict[str, Any]]) -> list[tuple]:
-        return [(c["id"], c.get("keep", True), c.get("name"), c.get("lang")) for c in arr]
+        return [(c["id"], c.get("keep", True), c.get("name"), c.get("lang"), c.get("convert")) for c in arr]
     return plain(arrangement) != plain(default_arrangement(info, rules))
 
 

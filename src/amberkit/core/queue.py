@@ -49,9 +49,9 @@ class Job:
     #: Output name (no extension) and title for this file, when the user set them.
     out_name: str = ""
     out_title: str | None = None
-    #: Track ids unticked in Tracks & names, left out of the output (the older way of saying it).
+    #: Track ids unticked in Tracks, left out of the output (the older way of saying it).
     drop: list[str] = field(default_factory=list)
-    #: The track arrangement from Tracks & names (see core/tracks.py); None keeps the source's.
+    #: The track arrangement from Tracks (see core/tracks.py); None keeps the source's.
     tracks: list[dict] | None = None
     #: An output made before that this job may keep from (see core/outputs.py): {"from": its path,
     #: "route": what the check before Start found}. Looked at again when the job runs.
@@ -790,7 +790,7 @@ class Queue:
             return f"its video is {out.duration_text} long, the source's is {source.duration_text}"
         if size and (out.width, out.height) != size:
             return f"its picture is {out.width}×{out.height}, not the planned {size[0]}×{size[1]}"
-        # What the plan meant to keep: the source's tracks less any unticked in Tracks & names.
+        # What the plan meant to keep: the source's tracks less any unticked in Tracks.
         keeps = keeps or pipeline._keeps(source, frozenset())
         for kind in ("Audio", "Subtitles"):
             got = sum(t.kind == kind for t in out.tracks)

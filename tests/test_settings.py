@@ -41,7 +41,7 @@ def test_update_saves_only_changes_and_reloads():
     ("preview.cache_mb", 1),
     ("preview.cache_mb", True),
     ("general.when_done", "explode"),
-    ("tracks.title_service_key", "secret"),  # secrets never go in the file
+    ("metadata.title_service_key", "secret"),  # secrets never go in the file
     ("nothing.here", 1),
 ])
 def test_invalid_values_are_refused(key, value):
@@ -66,6 +66,17 @@ def test_broken_file_falls_back_and_is_kept():
     assert store.problems and store.values()["appearance.theme"] == "amber"
     store.update({"appearance.theme": "dino"})
     assert (config / "settings.toml.broken").read_text(encoding="utf-8") == "this is [not toml"
+
+
+def test_a_setting_that_moved_is_read_from_its_old_place():
+    config = paths.config_dir()
+    config.mkdir(parents=True)
+    (config / "settings.toml").write_text('[tracks]\ntitle_service = "tvmaze"\n', encoding="utf-8")
+    store = SettingsStore()
+    assert store.values()["metadata.title_service"] == "tvmaze" and not store.problems
+    store.update({"appearance.theme": "dino"})
+    text = store.path.read_text(encoding="utf-8")
+    assert "[metadata]" in text and "[tracks]" not in text
 
 
 def test_invalid_saved_value_uses_default():

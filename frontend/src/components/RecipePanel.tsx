@@ -36,7 +36,8 @@ export type RecipeSel =
   | { part: "video"; id: string }
   | { part: "script"; id: string }
   | { part: "encode" }
-  | { part: "tracks"; id: string }
+  | { part: "tracks" }
+  | { part: "metadata" }
   | { part: "output" };
 
 function PartHeader({
@@ -192,8 +193,8 @@ export const RecipePanel = memo(function RecipePanel({
   onEditScript: (layerId: string) => void;
   /** Save a VS filter layer as a new filter of the user's own. */
   onSaveFilter: (layerId: string) => void;
-  /** Live summaries for the Tracks & names cards, by item id, from what is set in the editor. */
-  trackSummaries?: Record<string, string>;
+  /** Live summaries for the Tracks and Metadata cards, from what is set in their editors. */
+  trackSummaries?: { tracks: string; metadata: string };
   /** Picture size of the selected source, for the engine status. */
   size?: [number, number];
   runtime: RuntimeStatus | null;
@@ -556,50 +557,19 @@ export const RecipePanel = memo(function RecipePanel({
         <section className={recipe.tracks.enabled ? "part" : "part part-off"}>
           <PartHeader
             kind="kind-tracks"
-            label="TRACKS & NAMES"
-            onOpen={() =>
-              onSelect(
-                selection.part === "tracks" || !recipe.tracks.items.length
-                  ? PREVIEW
-                  : { part: "tracks", id: recipe.tracks.items[0].id },
-              )
-            }
+            label="TRACKS"
+            onOpen={() => onSelect(selection.part === "tracks" ? PREVIEW : { part: "tracks" })}
             active={selection.part === "tracks"}
-            openTitle="Open tracks and names"
+            openTitle="Open the audio and subtitle tracks"
             on={recipe.tracks.enabled}
             onToggle={(on) => onChange((r) => ({ ...r, tracks: { ...r.tracks, enabled: on } }))}
           />
-          {/* One box with a row for each half, each with its own switch: both open the same editor. */}
-          <div
-            className={`card card-group${selection.part === "tracks" ? " sel" : ""}`}
-            tabIndex={0}
-            onClick={() =>
-              onSelect(selection.part === "tracks" || !recipe.tracks.items.length ? PREVIEW : { part: "tracks", id: recipe.tracks.items[0].id })
-            }
-            onKeyDown={(e) => {
-              if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
-                e.preventDefault();
-                onSelect(selection.part === "tracks" ? PREVIEW : { part: "tracks", id: recipe.tracks.items[0]?.id ?? "" });
-              }
-            }}
-          >
-            {recipe.tracks.items.map((item) => (
-              <div key={item.id} className={item.enabled ? "card-head card-row" : "card-head card-row off"}>
-                <span className="card-title">{item.title}</span>
-                <span className="card-summary">{trackSummaries?.[item.id] ?? item.summary}</span>
-                <Switch
-                  on={item.enabled}
-                  label={`${item.enabled ? "Turn off" : "Turn on"} ${item.title}`}
-                  onChange={(on) =>
-                    onChange((r) => ({
-                      ...r,
-                      tracks: { ...r.tracks, items: r.tracks.items.map((x) => (x.id === item.id ? { ...x, enabled: on } : x)) },
-                    }))
-                  }
-                />
-              </div>
-            ))}
-          </div>
+          <Card
+            selected={selection.part === "tracks"}
+            title={recipe.tracks.enabled ? "Audio & subtitles" : "Copy tracks as they are"}
+            summary={recipe.tracks.enabled ? (trackSummaries?.tracks ?? "All kept") : undefined}
+            onClick={() => onSelect(selection.part === "tracks" ? PREVIEW : { part: "tracks" })}
+          />
         </section>
 
         <section className={recipe.encode.enabled ? "part" : "part part-off"}>
@@ -630,6 +600,24 @@ export const RecipePanel = memo(function RecipePanel({
               <span>Video can only be copied as it is when no video layers are on. Turn the layers off, or turn encoding back on.</span>
             </div>
           )}
+        </section>
+
+        <section className={recipe.metadata.enabled ? "part" : "part part-off"}>
+          <PartHeader
+            kind="kind-tracks"
+            label="METADATA"
+            onOpen={() => onSelect(selection.part === "metadata" ? PREVIEW : { part: "metadata" })}
+            active={selection.part === "metadata"}
+            openTitle="Open the output names and titles"
+            on={recipe.metadata.enabled}
+            onToggle={(on) => onChange((r) => ({ ...r, metadata: { ...r.metadata, enabled: on } }))}
+          />
+          <Card
+            selected={selection.part === "metadata"}
+            title={recipe.metadata.enabled ? "Episode names" : "Keep the source's names"}
+            summary={recipe.metadata.enabled ? (trackSummaries?.metadata ?? "Unchanged") : undefined}
+            onClick={() => onSelect(selection.part === "metadata" ? PREVIEW : { part: "metadata" })}
+          />
         </section>
 
         <section className="part">

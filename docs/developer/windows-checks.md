@@ -18,7 +18,7 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 ### Jobs
 
 - [ ] An **MP4 source with text subtitles** (phone or web video with captions): the job finishes and the subtitles are in the MKV as SRT.
-- [ ] **Untick a subtitle and Fonts** in Tracks & names, run a job, and check the output has neither.
+- [ ] **Untick a subtitle and Fonts** in Tracks, run a job, and check the output has neither.
 - [ ] A source path with **spaces and non-English characters**, in the source folder name and the output name.
 - [ ] **FFmpeg installed through a shim** (Scoop or Chocolatey) is found and runs. Amberkit no longer follows the shim to its target.
 - [ ] Convert a **.pth model** (PyTorch on Windows) and build its engine.
@@ -34,7 +34,7 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 
 ### Recipes and projects (milestone 2)
 
-- [ ] Save recipes called **CON**, **NUL** and **日本語のレシピ**: each saves, and all show in the list. Name an output **CON** in Tracks & names: the job writes `CON_.mkv`.
+- [ ] Save recipes called **CON**, **NUL** and **日本語のレシピ**: each saves, and all show in the list. Name an output **CON** in Metadata: the job writes `CON_.mkv`.
 - [ ] A recipe whose output folder is a **Linux path** (`/mnt/out`, from a file made on Linux): the job refuses it and says the folder is from another computer.
 - [ ] Output folder **inside the project folder** on another drive: `amberkit-project.json` keeps it relative (`"folder": "Done"`), and reopening shows the full path again.
 - [ ] Open a season folder whose project file holds a **script from someone else**: the layer says so, Start refuses, and **Trust this script** lets it run.
@@ -74,7 +74,8 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] **G-Sync** drops the monitor to about 50 Hz while Amberkit is open. Try the two fixes in [follow-ups](follow-ups.md#windows-g-sync-drops-the-monitor-to-about-50-hz-milestone-1), one at a time, and note which keeps the full refresh rate.
 - [ ] **Refresh files** (right-click the empty space in Sources, or F5) picks up a file added in Explorer, and keeps ticks and typed names.
 - [ ] **Models folder** and **Engines folder** buttons in Library open Explorer at the right place.
-- [ ] Tracks & names: rename a track with non-English characters (Japanese, accents) and give it another language, then remux: the output's track menu in a player shows the name and language, and the default and forced flags hold.
+- [ ] Tracks: convert a 5.1 audio track (a Blu-ray's TrueHD if you have one) to Opus, another to FLAC, and remux with the FFmpeg you use on Windows (gyan.dev's has libopus): the Opus track is 5.1, the FLAC track keeps 24 bits (MediaInfo or `ffprobe -show_streams` shows `bits_per_raw_sample=24`).
+- [ ] Tracks: rename a track with non-English characters (Japanese, accents) and give it another language, then remux: the output's track menu in a player shows the name and language, and the default and forced flags hold.
 - [ ] Rename episodes with a pattern containing characters Windows does not allow in file names (`:`, `?`): they are left out of the output names.
 - [ ] Title lookup with TVMaze and with a TMDB key: titles arrive, with Japanese or accented titles intact. Saving the TMDB key writes `keys.toml` beside `settings.toml` (Windows gets no owner-only mode here; check the key is not in the settings file), and Forget removes it.
 - [ ] Existing outputs: with MKVToolNix installed in Program Files (not on PATH), change only an episode's title and Start: the output is edited in place (the log shows the mkvpropedit command). Try it while the output is open in a player (a locked file): the job fails with a plain message, and the output is unharmed.
