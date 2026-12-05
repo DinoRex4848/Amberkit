@@ -68,19 +68,6 @@ The script editor takes the preview's place while it is open. Showing the frame 
 
 The global shortcut handler now ignores keys a component already handled (`event.defaultPrevented`). Any new component that uses Space, Enter or arrow keys on a focusable element that is not a native control must call `preventDefault()`, or the shortcut will run too.
 
-### Episode naming needs a major revision (asked for during milestone 4)
-
-DinoRex found renaming episodes too complicated after milestone 4, and wants it reworked later, as one design rather than more pieces. As a first step, Tracks & names was split into Tracks and Metadata, and the episode list (now one list per group, no longer one per track layout) moved to Metadata as it was. Today there are many ways in, each added on its own:
-
-- typing into the Output name and Title boxes, several at once with multi-cursor editing (F2);
-- **Link**, which ties names and titles together per group;
-- **Names from titles**, **Titles from names** and **Reset** buttons;
-- the **Rename…** bar with three tabs: Pattern (`##`, `{name}`, `{title}`, `{season}`, `{episode}`, Start at), List, and Look up titles;
-- a separate **Look up titles…** button opening that same bar;
-- Settings > Defaults > Output naming pattern, which only knows `{name}`.
-
-Before changing it, ask what the workflow should be (likely: one place that builds names and titles from parts, with lookup feeding it), then replace these rather than add to them. The pattern logic (`frontend/src/lib/rename.ts`, with tests) and title lookup (`core/titles.py`) are the parts worth keeping.
-
 ## From the milestone 1 review
 
 Found by the review and left for later, with the reason.
