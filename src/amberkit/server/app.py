@@ -262,8 +262,13 @@ def create_app(
         return plain(session.title_search, query)
 
     @app.post("/api/titles/episodes")
-    def title_episodes(show: str = Body(..., embed=True), seasons: list[int] = Body([], embed=True)) -> dict:
-        return plain(session.title_episodes, show, seasons)
+    def title_episodes(show: str = Body(..., embed=True), seasons: list[int] = Body([], embed=True),
+                       group: str = Body("", embed=True)) -> dict:
+        return plain(session.title_episodes, show, seasons, group)
+
+    @app.post("/api/titles/orders")
+    def title_orders(show: str = Body(..., embed=True)) -> dict:
+        return plain(session.title_orders, show)
 
     @app.get("/api/titles/key")
     def title_key_state() -> dict:
@@ -407,6 +412,15 @@ def create_app(
     def benchmark_model(model: str = Body(..., embed=True), width: int = Body(..., embed=True),
                         height: int = Body(..., embed=True)) -> dict:
         return plain(session.benchmark, model, width, height)
+
+    @app.post("/api/encode/benchmark/info")
+    def encode_benchmark_info(source: str = Body(..., embed=True),
+                              recipe: dict[str, Any] = Body(..., embed=True)) -> dict:
+        return plain(session.encode_benchmark_info, source, recipe)
+
+    @app.post("/api/encode/benchmark")
+    def benchmark_encode(source: str = Body(..., embed=True), recipe: dict[str, Any] = Body(..., embed=True)) -> dict:
+        return plain(session.benchmark_encode, source, recipe)
 
     @app.post("/api/models/delete")
     def delete_model(model: str = Body(..., embed=True)) -> dict:

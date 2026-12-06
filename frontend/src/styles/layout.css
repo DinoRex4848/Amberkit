@@ -1174,14 +1174,75 @@
   box-shadow: inset 0 2px 0 var(--accent);
 }
 
-/* Renaming several episodes with a pattern or a list. */
-.rename-bar {
+/* Batch rename: a row of patterns under the column names, and a tick box on each episode. */
+.episodes-table {
+  table-layout: fixed;
+  min-width: 900px;
+}
+.episodes-table col.col-file { width: 20%; }
+.episodes-table col.col-tick { width: 150px; }
+.episodes-table .col-tick {
+  text-align: center;
+}
+.episodes-table td.file-cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.episodes-table .batch-row th {
+  white-space: normal;
+}
+.episodes-table td.col-tick .checkbox {
+  margin: 0 auto;
+}
+.episodes-table .batch-row th {
+  background: var(--raised);
+  font-weight: normal;
+  text-transform: none;
+  letter-spacing: normal;
+  vertical-align: middle;
+}
+.batch-help {
   display: flex;
   flex-direction: column;
+  gap: 2px;
+  color: var(--text);
+}
+.batch-help .segmented {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+.batch-help code {
+  font-size: var(--fs-11);
+  color: var(--text);
+}
+/* Apply and Cancel sit above the episodes' tick boxes. */
+.batch-actions {
+  gap: 6px;
+  flex-wrap: nowrap;
+  justify-content: center;
+}
+/* The Fetch titles popup: the search above, the files and the titles found below. */
+.fetch-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fetch-search {
   gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--raised);
+  flex-wrap: nowrap;
+}
+.fetch-search .input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+.fetch-list {
+  max-height: 46vh;
+}
+.fetch-list .col-tick {
+  width: 36px;
+  text-align: center;
 }
 .rename-row {
   gap: 8px;
@@ -1199,11 +1260,6 @@
 }
 .rename-start .input {
   width: 64px;
-}
-.rename-list {
-  width: 100%;
-  resize: vertical;
-  font-family: inherit;
 }
 .rename-help {
   margin: 0;
@@ -1443,4 +1499,15 @@
 .track-fold:hover {
   color: var(--text);
   background: color-mix(in srgb, var(--raised) 50%, transparent);
+}
+
+/* ---------- Encoder benchmark (right-click Encode) ---------- */
+
+.bench-facts {
+  padding: 0;
+  grid-template-columns: 130px 1fr;
+}
+.small-dialog-body .bench-args {
+  white-space: normal;
+  word-break: break-all;
 }

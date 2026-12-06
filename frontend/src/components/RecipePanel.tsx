@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, CircleAlert, Copy, Download, FileCode, FolderOpen, GripVertical, Plus, Power, Save, SaveAll, Settings2, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CircleAlert, Copy, Download, FileCode, FolderOpen, Gauge, GripVertical, Plus, Power, Save, SaveAll, Settings2, Trash2 } from "lucide-react";
 import { isChanged, savedOf } from "../lib/recipes";
 import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
 import { uiZoom } from "../lib/appearance";
@@ -48,9 +48,12 @@ function PartHeader({
   onOpen,
   active,
   openTitle,
+  onMenu,
 }: {
   kind: string;
   label: string;
+  /** Right-click on the heading. */
+  onMenu?: (e: React.MouseEvent) => void;
   on?: boolean;
   onToggle?: (on: boolean) => void;
   /** Makes the heading a button, for example to show the preview. */
@@ -59,7 +62,7 @@ function PartHeader({
   openTitle?: string;
 }) {
   return (
-    <div className="part-head">
+    <div className="part-head" onContextMenu={onMenu}>
       <Dot kind={kind} />
       {onOpen ? (
         <button className={active ? "part-link on" : "part-link"} onClick={onOpen} title={openTitle} aria-pressed={active}>
@@ -167,7 +170,10 @@ export const RecipePanel = memo(function RecipePanel({
   runtime,
   encodePreview = false,
   onEncodePreview,
+  onEncodeBenchmark,
 }: {
+  /** Open the encoder benchmark (right-click the Encode card). */
+  onEncodeBenchmark?: () => void;
   /** Preview Encode: whether the preview shows frames after the encoder. */
   encodePreview?: boolean;
   onEncodePreview?: (on: boolean) => void;
@@ -376,6 +382,16 @@ export const RecipePanel = memo(function RecipePanel({
 
   const activeLayers = recipe.video.enabled && layers.some((l) => l.enabled);
   const copyBlocked = !recipe.encode.enabled && activeLayers;
+  const encodeMenu = (e: React.MouseEvent | React.KeyboardEvent) =>
+    openMenu(e, [
+      { label: "Open the encode settings", icon: <Settings2 size={14} />, onSelect: () => onSelect({ part: "encode" }) },
+      {
+        label: recipe.encode.enabled ? "Benchmark the encoder…" : "Benchmark the encoder… (Encode is off)",
+        icon: <Gauge size={14} />,
+        disabled: !recipe.encode.enabled || !onEncodeBenchmark,
+        onSelect: () => onEncodeBenchmark?.(),
+      },
+    ]);
   const saved = savedOf(recipe, recipes);
   const changed = isChanged(recipe, recipes);
   // The recipe in use heads the list; when it has changes, the list says so.
@@ -581,8 +597,10 @@ export const RecipePanel = memo(function RecipePanel({
             openTitle="Open the encode settings"
             on={recipe.encode.enabled}
             onToggle={(on) => onChange((r) => ({ ...r, encode: { ...r.encode, enabled: on } }))}
+            onMenu={encodeMenu}
           />
           <Card
+            onMenu={encodeMenu}
             selected={selection.part === "encode"}
             title={recipe.encode.enabled ? recipe.encode.title : "Copy video as it is"}
             summary={recipe.encode.enabled ? recipe.encode.summary : undefined}
@@ -667,7 +685,7 @@ function LayerControl({ setting: s, onChange }: { setting: LayerSetting; onChang
         <Select label={s.label} value={String(s.value)} options={s.options ?? []} onChange={onChange} />
       </div>
     );
-  return <Slider label={s.label} min={s.min} max={s.max} step={s.step} value={Number(s.value)} onChange={onChange} />;
+  return <Slider label={s.label} min={s.min} max={s.max} step={s.step} value={Number(s.value)} onChange={onChange} title={s.help} />;
 }
 
 /** Whether the chosen model's engine exists for the selected file's size, is being built, or will be. */

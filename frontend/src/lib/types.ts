@@ -100,6 +100,8 @@ export interface Layer {
   /** The setting that switches the filter off at 0. */
   bypass?: string;
   deinterlaces?: boolean;
+  /** The filter reads ``before`` (the picture before the last Model layer), so it needs a Model above it. */
+  needs_model?: boolean;
   /** The script came in a project or recipe file and has not been trusted on this computer yet. */
   untrusted?: boolean;
   /** The layer names a VS filter that is not installed. */
@@ -379,6 +381,10 @@ export interface QueueItem {
   convert?: boolean;
   /** Timing a model at a size (Library > Models > Benchmark). */
   benchmark?: boolean;
+  /** Timing the encoder at the output size (right-click Encode > Benchmark the encoder). */
+  encodeBenchmark?: boolean;
+  /** Which encoder settings and size an encoder benchmark is for (EncodeBenchInfo.key). */
+  benchKey?: string;
   /** Engine builds: the model id and picture size. */
   model?: string;
   size?: number[];
@@ -510,6 +516,16 @@ export interface TitleShow {
   year: string;
 }
 
+/** A TMDB episode group: another numbering of a show's episodes, such as its broadcast seasons. */
+export interface TitleGroup {
+  id: string;
+  name: string;
+  /** "TV order", "story arcs"…; "" when TMDB does not say. */
+  kind: string;
+  seasons: number;
+  episodes: number;
+}
+
 /** One episode's title from title lookup. */
 export interface TitleEpisode {
   season: number;
@@ -539,4 +555,33 @@ export interface CatalogModel {
   sha256: string;
   installed: boolean;
   downloading: boolean;
+}
+
+/** A finished encoder benchmark, kept by encoder settings and size (core/encode_bench.py). */
+export interface EncodeBenchResult {
+  fps: number;
+  /** CPU cores the encoder kept busy on average; null where it could not be told. */
+  cores: number | null;
+  kbps: number;
+  frames: number;
+  width: number;
+  height: number;
+  format: string;
+  source: string;
+  when: string;
+}
+
+/** What the encoder benchmark would time for a file and recipe (POST /api/encode/benchmark/info). */
+export interface EncodeBenchInfo {
+  file: string;
+  width: number;
+  height: number;
+  format: string;
+  /** The encoder's FFmpeg arguments, as typed. */
+  args: string;
+  key: string;
+  frames: number;
+  result: EncodeBenchResult | null;
+  /** Each model in the recipe, at the size it runs at, with its speed from its own benchmark. */
+  models: { model: string; name: string; width: number; height: number; fps: number | null; engine: boolean }[];
 }

@@ -1,25 +1,36 @@
 // Run with `npm test` (Node's own test runner; Node 22.18 or newer reads TypeScript as it is).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { episodeOf, expand, varies } from "../src/lib/rename.ts";
+import { batchName, combine, episodeOf, hasCounter } from "../src/lib/rename.ts";
 
 const file = (name: string, title = "") => ({ name, title });
 
-test("a run of # counts up, padded to its length", () => {
-  const names = ["a.mkv", "b.mkv", "c.mkv"].map((n, i) => expand("Jujutsu Kaisen S02E##", file(n), i));
-  assert.deepEqual(names, ["Jujutsu Kaisen S02E01", "Jujutsu Kaisen S02E02", "Jujutsu Kaisen S02E03"]);
-  assert.equal(expand("Ep ###", file("x.mkv"), 4, 13), "Ep 017");
-  assert.equal(expand("#", file("x.mkv"), 120), "121"); // wider than the run: not cut
-  assert.equal(expand("Part \\# #", file("x.mkv"), 0), "Part # 1");
+test("a counter counts up from its start, padded to two digits", () => {
+  const names = [0, 1, 2].map((i) => batchName("Attack on Titan S01E(1,25)", i));
+  assert.deepEqual(names, ["Attack on Titan S01E01", "Attack on Titan S01E02", "Attack on Titan S01E03"]);
+  assert.equal(batchName("Attack on Titan S02E(26,37)", 0), "Attack on Titan S02E26");
+  assert.equal(batchName("Show E( 1 , 120 )", 4), "Show E005"); // as wide as the end
+  assert.equal(batchName("Show (2019) S01E(1,3)", 0), "Show (2019) S01E01"); // no comma: kept as typed
 });
 
-test("placeholders come from the source", () => {
-  const f = file("JJK_S01E05.mkv", "Ryomen Sukuna");
-  assert.equal(expand("{name} - {title}", f, 0), "JJK_S01E05 - Ryomen Sukuna");
-  assert.equal(expand("Show S{season}E{episode}", f, 0), "Show S01E05");
-  assert.equal(expand("E{episode:3}", f, 0), "E005");
-  assert.equal(expand("{nope} {", f, 0), "{nope} {"); // not a placeholder: kept as typed
-  assert.equal(expand("S{season}", file("Movie.mkv"), 0), "S");
+test("episodes past a counter's end are not renamed", () => {
+  assert.equal(batchName("Show S02E(26,37)", 11), "Show S02E37");
+  assert.equal(batchName("Show S02E(26,37)", 12), undefined);
+  assert.equal(batchName("Show (5,5)", 0), "Show 05");
+  assert.equal(batchName("Show", 40), "Show"); // no counter: never runs out
+});
+
+test("new text goes in place of, before or after what a box holds", () => {
+  assert.equal(combine("Jujutsu Kaisen E48", "Execution", "after"), "Jujutsu Kaisen E48 - Execution");
+  assert.equal(combine("Execution", "Jujutsu Kaisen E48", "before"), "Jujutsu Kaisen E48 - Execution");
+  assert.equal(combine("Old", "New", "replace"), "New");
+  assert.equal(combine("  ", "Execution", "after"), "Execution"); // nothing to join to
+});
+
+test("a pattern without a counter is noticed", () => {
+  assert.equal(hasCounter("Show"), false);
+  assert.equal(hasCounter("Show (2019)"), false);
+  assert.equal(hasCounter("Show S01E(1,12)"), true);
 });
 
 test("episode numbers are found in common naming styles", () => {
@@ -29,13 +40,6 @@ test("episode numbers are found in common naming styles", () => {
   assert.deepEqual(episodeOf("[Group] Show - 05 [1080p].mkv"), { episode: 5 });
   assert.deepEqual(episodeOf("Show EP12.mkv"), { episode: 12 });
   assert.deepEqual(episodeOf("Show 1080p x265.mkv"), {});
-});
-
-test("a pattern that gives every file the same name is noticed", () => {
-  assert.equal(varies("Show"), false);
-  assert.equal(varies("Show \\#"), false);
-  assert.equal(varies("Show ##"), true);
-  assert.equal(varies("{name} v2"), true);
 });
 
 import { showGuess } from "../src/lib/rename.ts";

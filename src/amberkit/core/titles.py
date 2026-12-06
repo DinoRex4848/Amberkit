@@ -126,13 +126,74 @@ def search(service: str, query: str, key: str = "") -> list[dict[str, Any]]:
     raise TitleError("Title lookup is off. Choose TVMaze or TMDB in Settings > Metadata.")
 
 
-def episodes(service: str, show: str, seasons: list[int], key: str = "") -> list[dict[str, Any]]:
-    """Episode titles of a show: [{"season", "episode", "title"}], for the seasons asked (every season when
-    the list is empty, for TVMaze)."""
+#: TMDB's kinds of episode group.
+GROUP_KINDS = {1: "air date order", 2: "absolute order", 3: "DVD order", 4: "digital order", 5: "story arcs",
+               6: "production order", 7: "TV order"}
+
+
+def _check_show(show: str) -> None:
     if not re.fullmatch(r"\d{1,12}", str(show)):
         raise TitleError("Pick a show from the list first.")
+
+
+def orders(service: str, show: str, key: str = "") -> dict[str, Any]:
+    """The ways a show's episodes are numbered: the service's own seasons, and (TMDB) the episode groups
+    people made, such as one with the seasons a long anime was broadcast in when TMDB lists it as a single
+    season. {"seasons": [numbers], "groups": [{"id", "name", "kind", "seasons", "episodes"}]}."""
+    _check_show(show)
+    if service != "tmdb":
+        return {"seasons": [], "groups": []}
+    found = _tmdb(f"/tv/{show}", key)
+    seasons = sorted(int(s["season_number"]) for s in found.get("seasons", []) if isinstance(s, dict)
+                     and isinstance(s.get("season_number"), int)) if isinstance(found, dict) else []
+    listed = _tmdb(f"/tv/{show}/episode_groups", key)
+    groups = [{"id": str(g["id"]), "name": str(g.get("name") or ""), "kind": GROUP_KINDS.get(g.get("type"), ""),
+               "seasons": int(g.get("group_count") or 0), "episodes": int(g.get("episode_count") or 0)}
+              for g in (listed.get("results") or [] if isinstance(listed, dict) else [])
+              if isinstance(g, dict) and re.fullmatch(r"[0-9a-f]{24}", str(g.get("id") or ""))]
+    return {"seasons": seasons, "groups": groups}
+
+
+def _group_season(group: dict[str, Any]) -> int:
+    """The season number of one part of an episode group: "Season 3: Part 1" is 3, "Specials" 0, and
+    anything else its place in the group."""
+    name = str(group.get("name") or "")
+    m = re.search(r"season\s*(\d+)", name, re.I)
+    if m:
+        return int(m.group(1))
+    if re.search(r"special", name, re.I):
+        return 0
+    return int(group.get("order") or 0)
+
+
+def episodes(service: str, show: str, seasons: list[int], key: str = "", group: str = "") -> list[dict[str, Any]]:
+    """Episode titles of a show: [{"season", "episode", "title"}], for the seasons asked (every season when
+    the list is empty, for TVMaze). With a TMDB episode ``group``, numbered as that group has them."""
+    _check_show(show)
     wanted = {int(s) for s in seasons if int(s) >= 0}
     out: list[dict[str, Any]] = []
+    if service == "tmdb" and group:
+        if not re.fullmatch(r"[0-9a-f]{24}", group):
+            raise TitleError("Pick an episode order from the list.")
+        found = _tmdb(f"/tv/episode_group/{group}", key)
+        parts = [p for p in (found.get("groups", []) if isinstance(found, dict) else []) if isinstance(p, dict)]
+        parts.sort(key=lambda p: p.get("order") or 0)
+        seen: dict[int, int] = {}
+        for part in parts:
+            season = _group_season(part)
+            if wanted and season not in wanted:
+                continue
+            eps = sorted((e for e in part.get("episodes", []) if isinstance(e, dict)),
+                         key=lambda e: e.get("order") if e.get("order") is not None else 0)
+            offset = seen.get(season, 0)
+            high = offset
+            for i, ep in enumerate(eps):
+                order = ep.get("order")
+                num = offset + (int(order) if order is not None else i) + 1
+                high = max(high, num)
+                out.append({"season": season, "episode": num, "title": str(ep.get("name") or "")})
+            seen[season] = high
+        return out
     if service == "tvmaze":
         found = _get(f"https://api.tvmaze.com/shows/{show}/episodes?specials=1")
         for ep in found if isinstance(found, list) else []:

@@ -21,13 +21,14 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] **Untick a subtitle and Fonts** in Tracks, run a job, and check the output has neither.
 - [ ] A source path with **spaces and non-English characters**, in the source folder name and the output name.
 - [ ] **FFmpeg installed through a shim** (Scoop or Chocolatey) is found and runs. Amberkit no longer follows the shim to its target.
-- [ ] Convert a **.pth model** (PyTorch on Windows) and build its engine.
+- [ ] **Convert a .pth model** (PyTorch on Windows) and build its engine.
+- [ ] Run a **model upscale job** (and switch preview settings several times on a model recipe) on Windows: the single-context dual-stream CUDA runner (`trt_runtime.Runner`), blocking event sync (`cudaEventBlockingSync`), `core.create_video_frame`, and VapourSynth thread cap work cleanly, CPU stays low during model-only runs, and GPU memory is released when preview scripts reload.
 
 ### VS filters (milestone 2)
 
 - [ ] **Denoise (Light)** runs: KNLMeansCL uses OpenCL through the NVIDIA driver on Windows.
 - [ ] Every built-in filter in one job (Deinterlace, Crop, Resize, both denoisers, Deband, Sharpen, Grain): the plugin wheels for Windows load.
-- [ ] **Deep Clean** with every option on (Strong, Dehalo, Anti-alias, Descale 720): the vsjetpack plugin wheels load, and BM3D runs on the GPU through vszipcu. Then with BM3D switched to DFTTest.
+- [ ] **Deep Clean** with every option on (Denoise 9, Dehalo, Anti-alias, Descale 720): the vsjetpack plugin wheels load, and BM3D runs on the GPU through vszipcu. Then with BM3D switched to DFTTest.
 - [ ] **Test** in the script editor, on a file with spaces and non-English characters in its path: it takes about a second, even the first time.
 - [ ] After a job, BestSource's index is in `%LOCALAPPDATA%\Amberkit\Cache\index`, not in a `bsindex` folder in your user folder.
 - [ ] **Save as a new filter**, then find it in the filters folder (`%APPDATA%\Amberkit\filters`) from the Library.
@@ -50,6 +51,7 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] **Keep the source's modified time**: the output's date in Explorer matches the source's.
 - [ ] **Pause the queue after this job**, then **Resume**; **Run again** on a finished job replaces its output.
 - [ ] **Show in file manager** on a source opens Explorer at its folder.
+- [ ] **Encoder benchmark** (right-click the Encode card): it finishes with an fps figure and a number of **CPU threads busy** (read from the process's times on Windows, a different path from Linux). Cancel one while it prepares or encodes: `frames.y4m` and `encoded.mkv` are gone from the job's folder afterwards.
 
 ### The preview (milestone 3)
 
@@ -92,3 +94,4 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] Settings > Models & engines > Engine shapes > Dynamic: one engine is built for a folder of mixed sizes, and jobs at each size use it.
 - [ ] Library > Models > Open… on a model: Show in folder opens the folder holding its file in Explorer, and the licence and page links open in the browser. Right-click > Build a dynamic engine builds one with Engine shapes on Static.
 - [ ] A catalog whose address ends in `..\..\x.onnx`-style backslashes downloads under the model's id inside Amberkit's cache folder, nowhere else; an id such as `con` is refused.
+- [ ] Settings > Queue & performance > **Memory limit**: a job script carries `core.max_cache_size` (and omits it at `0`), and converting audio on an episode whose sparse subtitle track ends early keeps FFmpeg memory flat and passes the audio-lead check.

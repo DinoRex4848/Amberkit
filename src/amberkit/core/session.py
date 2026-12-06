@@ -17,7 +17,7 @@ import shutil
 import subprocess
 import sys
 
-from . import catalog, convert, engines, filters, models, outputs, paths, pipeline, probe, profiles, project, recipes, titles, tools, tracks
+from . import catalog, convert, encode_bench, engines, filters, models, outputs, paths, pipeline, probe, profiles, project, recipes, titles, tools, tracks
 from .models import Model
 from .indexer import Indexer
 from .preview import FrameCache, PreviewBusy, PreviewError, PreviewWorker, script_key
@@ -676,10 +676,17 @@ class Session:
         except titles.TitleError as exc:
             raise SessionError(str(exc)) from None
 
-    def title_episodes(self, show: str, seasons: list[int]) -> dict[str, Any]:
+    def title_episodes(self, show: str, seasons: list[int], group: str = "") -> dict[str, Any]:
         service = self._title_service()
         try:
-            return {"episodes": titles.episodes(service, show, seasons, titles.read_key(service))}
+            return {"episodes": titles.episodes(service, show, seasons, titles.read_key(service), group)}
+        except titles.TitleError as exc:
+            raise SessionError(str(exc)) from None
+
+    def title_orders(self, show: str) -> dict[str, Any]:
+        service = self._title_service()
+        try:
+            return titles.orders(service, show, titles.read_key(service))
         except titles.TitleError as exc:
             raise SessionError(str(exc)) from None
 
@@ -759,8 +766,10 @@ class Session:
         # A few frames from the middle, cut out with FFmpeg, which jumps straight there: opening the whole
         # file would make BestSource index all of it first (half a minute for an episode).
         snippet = self._snippet(src)
+        mem_gb = max(0, int(self.settings().get("queue.memory_limit") or 0))
+        cache_lines = [f"core.max_cache_size = min(core.max_cache_size, {mem_gb * 1024})"] if mem_gb else []
         lines = ["import vapoursynth as vs", "from amberkit.core.vs_layers import to_16bit", "core = vs.core",
-                 pipeline.source_line(snippet, str(snippet.parent))]
+                 *cache_lines, "before = None", pipeline.source_line(snippet, str(snippet.parent)), "original = clip"]
         for n, layer in enumerate(layers, start=1):
             if layer is not target and not (layer.get("enabled") and layer in pipeline.active_layers(recipe)):
                 continue
@@ -771,6 +780,7 @@ class Session:
                     scale = models.find(self.models_folder(), str(layer.get("model") or "")).scale
                 except Exception:  # no model chosen: the test is about the filter, so skip it
                     continue
+                lines.append("before = core.resize.Point(clip, format=vs.YUV444PS)")
                 lines.append(f"clip = core.resize.Point(clip, width=clip.width * {scale}, "
                              f"height=clip.height * {scale}, format=vs.YUV444PS)")
             if layer is target:
@@ -881,7 +891,7 @@ class Session:
         def script(with_layers: bool) -> str:
             lines = ["import vapoursynth as vs",
                      "from amberkit.core.vs_layers import ffmpeg_frames, model, recover_detail, to_16bit",
-                     "core = vs.core", *opening, "source = clip"]
+                     "core = vs.core", "before = None", *opening, "original = clip", "source = clip"]
             if with_layers and enc:
                 # What the encoder gets, kept before it is turned into RGB for the screen.
                 if not layers:
@@ -942,11 +952,88 @@ class Session:
             return cached
         # With Preview Encode, the result before encoding stands beside the encoded one; the source is not sent.
         outputs = ["result"] if encode else ["source", "result"]
-        rendered = self.preview_worker.render(script, frame, outputs, 1, ticket, encode=encode)
+        mem_gb = max(0, int(self.settings().get("queue.memory_limit") or 0))
+        rendered = self.preview_worker.render(script, frame, outputs, 1, ticket, encode=encode, memory_limit=mem_gb)
         if rendered is not None:
             self._frames.limit = int(self.settings().get("preview.cache_mb") or 1024) * 1024 * 1024
             self._frames.put(key, rendered)
         return rendered
+
+    # ------------------------------------------------------------ encoding benchmark
+
+    def _encode_bench_plan(self, source_id: str, recipe: dict) -> tuple[project.SourceFile, dict, list[dict]]:
+        """What the encoding benchmark needs for one file and recipe: the source, the encoder's part of the
+        plan (arguments, format, the size FFmpeg is handed) and each model's measured speed at its size."""
+        try:
+            src = self.project.find(source_id)
+        except KeyError:
+            raise SessionError("That file is no longer in the project. Open the folder again.") from None
+        if src.info is None:
+            raise SessionError(f"{src.path.name} could not be read, so it cannot be used for the benchmark.")
+        if not (recipe.get("encode") or {}).get("enabled"):
+            raise SessionError("Encode is off, so the video is copied and there is no encoder to time. "
+                               "Turn Encode on first.")
+        self._refuse_untrusted(recipe)
+        used: list[tuple[Model, int, int, Path | None]] = []
+
+        def engine(model: Model, width: int, height: int, precision: str) -> Path | None:
+            try:
+                found = self.engine_path(model, width, height, precision)
+            except Exception:  # no GPU or TensorRT: no engine, and no speed to show
+                found = None
+            used.append((model, width, height, found))
+            return found
+
+        plan = pipeline.plan_job(src.path, src.info, recipe, self.settings(), ffmpeg=self.tool("ffmpeg"),
+                                 find_model=lambda m: models.find(self.models_folder(), m), engine_path=engine,
+                                 measure=self.measure, plugins=self.plugins(), index_dir=str(paths.index_dir()),
+                                 preview=True)
+        errors = [p.message for p in plan.errors if not p.message.startswith(("The output", "Its output"))]
+        if errors:
+            raise SessionError(errors[0])
+        if plan.encode_preview is None:
+            raise SessionError("This recipe does not encode the video, so there is no encoder to time.")
+        rates = []
+        for model, width, height, found in used:
+            fps = None
+            if found is not None:
+                try:
+                    about = json.loads(found.with_suffix(".json").read_text(encoding="utf-8"))
+                    by_size = about.get("benchmarks") if isinstance(about.get("benchmarks"), dict) else {}
+                    fps = by_size.get(f"{width}x{height}") or (None if about.get("dynamic")
+                                                               else about.get("benchmark_fps"))
+                except (OSError, ValueError):
+                    pass
+            rates.append({"model": model.id, "name": model.name, "width": width, "height": height,
+                          "fps": fps, "engine": found is not None})
+        return src, plan.encode_preview, rates
+
+    def encode_benchmark_info(self, source_id: str, recipe: dict) -> dict[str, Any]:
+        """What Encode > Benchmark the encoder shows: the size and settings it would time, the last result for
+        exactly those, and the speed of each model in the recipe (from their own benchmarks)."""
+        src, enc, rates = self._encode_bench_plan(source_id, recipe)
+        quote = subprocess.list2cmdline if sys.platform == "win32" else shlex.join
+        k = encode_bench.key(enc["video_args"], enc["width"], enc["height"], enc["format"])
+        count = encode_bench.frame_count(enc["width"], enc["height"], enc["format"], src.info.fps, src.info.frames)
+        return {"file": src.path.name, "width": enc["width"], "height": enc["height"], "format": enc["format"],
+                "args": quote(enc["video_args"]), "key": k, "frames": count,
+                "result": encode_bench.load().get(k), "models": rates}
+
+    def benchmark_encode(self, source_id: str, recipe: dict) -> dict[str, Any]:
+        """Queue timing the recipe's encoder at the output size, on a few seconds from the middle of the file."""
+        src, enc, _ = self._encode_bench_plan(source_id, recipe)
+        info = src.info
+        width, height, fmt = enc["width"], enc["height"], enc["format"]
+        count = encode_bench.frame_count(width, height, fmt, info.fps, info.frames)
+        start = max(0, info.frames // 2 - count // 2)
+        k = encode_bench.key(enc["video_args"], width, height, fmt)
+        bench = {"key": k, "format": fmt, "video_args": enc["video_args"], "ffmpeg": str(self.tool("ffmpeg")),
+                 "results": str(encode_bench.results_path()), "source_name": src.path.name,
+                 "script": encode_bench.script(src.path, info, width, height, fmt, enc["matrix"], enc["range"],
+                                               start, count, str(paths.index_dir()), bool(enc.get("rgb")))}
+        job = self.queue.add_encode_benchmark(bench, f"Encoder benchmark: {width}×{height}")
+        self.queue.changed()
+        return {"queued": True, "job": job, "key": k}
 
     # ------------------------------------------------------------ project
 
@@ -1194,6 +1281,12 @@ class Session:
     def rerun(self, job_id: str) -> dict[str, Any]:
         """Queue a finished, failed or cancelled job again, with the recipe and names it had."""
         job = self.queue.job(job_id)
+        if job.kind == "encode_benchmark" and job.bench:
+            if job.state in ("queued", "running"):
+                raise SessionError("That benchmark is already in the queue.")
+            self.queue.add_encode_benchmark(job.bench, job.name)
+            self.queue.changed()
+            return {"queued": 1, "skipped": []}
         if job.kind != "video" or job.recipe is None or job.path is None:
             raise SessionError("Only file jobs can be run again. Engine builds and conversions are queued when needed.")
         if job.state in ("queued", "running"):

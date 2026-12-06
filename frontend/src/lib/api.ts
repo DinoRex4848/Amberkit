@@ -1,6 +1,6 @@
 import type {
   ArgProblem, Bootstrap, EncodePart, EncodeSimple, JobDetails, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe,
-  RecipeEntry, RuntimeStatus, StartCheck, Theme, Values, FilterEntry, FilterTest, Layer, CommandPreview, PreviewFrame, PreviewPicture, TrackChoice, TitleShow, TitleEpisode, Skipped, CatalogModel,
+  RecipeEntry, RuntimeStatus, StartCheck, Theme, Values, FilterEntry, FilterTest, Layer, CommandPreview, PreviewFrame, PreviewPicture, TrackChoice, TitleShow, TitleEpisode, TitleGroup, Skipped, CatalogModel, EncodeBenchInfo,
 } from "./types";
 
 const TOKEN_KEY = "amberkit-token";
@@ -99,11 +99,15 @@ export const api = {
   start: (batches: StartBatch[], existing: string) =>
     call<{ queued: number; skipped: Skipped[]; queue: QueueItem[] }>("POST", "/api/queue/start", { batches, existing }),
   titleSearch: (query: string) => call<{ service: string; shows: TitleShow[] }>("POST", "/api/titles/search", { query }),
-  titleEpisodes: (show: string, seasons: number[]) =>
-    call<{ episodes: TitleEpisode[] }>("POST", "/api/titles/episodes", { show, seasons }),
+  titleEpisodes: (show: string, seasons: number[], group = "") =>
+    call<{ episodes: TitleEpisode[] }>("POST", "/api/titles/episodes", { show, seasons, group }),
+  titleOrders: (show: string) => call<{ seasons: number[]; groups: TitleGroup[] }>("POST", "/api/titles/orders", { show }),
   titleKey: (key?: string) =>
     key === undefined ? call<{ set: boolean; file: string }>("GET", "/api/titles/key") : call<{ set: boolean; file: string }>("POST", "/api/titles/key", { key }),
   benchmarkModel: (model: string, width: number, height: number) => call<{ queued: boolean }>("POST", "/api/models/benchmark", { model, width, height }),
+  encodeBenchmarkInfo: (source: string, recipe: Recipe) => call<EncodeBenchInfo>("POST", "/api/encode/benchmark/info", { source, recipe }),
+  benchmarkEncode: (source: string, recipe: Recipe) =>
+    call<{ queued: boolean; job: string; key: string }>("POST", "/api/encode/benchmark", { source, recipe }),
   deleteModel: (model: string) => call<ModelsInfo & { deleted: string }>("POST", "/api/models/delete", { model }),
   deleteEngines: (model: string) => call<ModelsInfo & { removed: number }>("POST", "/api/models/delete-engines", { model }),
   engineCache: () => call<{ bytes: number; engines: number; folder: string }>("GET", "/api/engines"),

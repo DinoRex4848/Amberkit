@@ -298,3 +298,33 @@ def test_tracks_and_names_switched_off_are_not_used():
     p = run(recipe)
     assert p.output.name == "E01.mkv" and not any(a.startswith("title=") for a in p.ffmpeg)
     assert p.keeps["Subtitles"] == 0
+
+
+def test_last_model_skips_yuv444ps_intermediate():
+    # When Recover Detail (or another layer) follows a model, the script converts to YUV444PS between them.
+    with_recover = plan(project.new_recipe(model="m"))
+    assert "format=vs.YUV444PS, matrix_s='709'" in with_recover.script
+    # When the model is the last active layer, skip the extra 4K YUV444PS pass and convert directly to the encoder format.
+    recipe = project.new_recipe(model="m")
+    recipe["video"]["layers"][1]["settings"][0]["value"] = 0  # Recover Detail off (bypass)
+    last_model = plan(recipe)
+    assert "format=vs.YUV444PS, matrix_s='709'" not in last_model.script
+    assert "clip = up" in last_model.script
+    assert "format=vs.YUV420P10, range_s='limited', matrix_s='709'" in last_model.script
+    # encode_preview["to_encoder"] converts RGB, while encode_preview["rgb"] still reflects the YUV source for encode_bench.
+    assert last_model.encode_preview is not None
+    assert "matrix_s='709'" in last_model.encode_preview["to_encoder"]
+    assert last_model.encode_preview["rgb"] is False
+
+
+def test_memory_limit_sets_vapoursynth_cache_size():
+    recipe = project.new_recipe(model="m")
+    limited = pipeline.plan_job(Path("/videos/E01.mkv"), info(), recipe, {"queue.memory_limit": 8},
+                                ffmpeg=Path("/bin/ffmpeg"), find_model=lambda i: MODEL,
+                                engine_path=lambda *a: Path("/e"))
+    assert "core.max_cache_size = min(core.max_cache_size, 8192)" in limited.script
+    unlimited = pipeline.plan_job(Path("/videos/E01.mkv"), info(), recipe, {"queue.memory_limit": 0},
+                                  ffmpeg=Path("/bin/ffmpeg"), find_model=lambda i: MODEL,
+                                  engine_path=lambda *a: Path("/e"))
+    assert "max_cache_size" not in unlimited.script
+

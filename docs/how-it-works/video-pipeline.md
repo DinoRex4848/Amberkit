@@ -25,8 +25,8 @@ source file
   → BestSource: frame-accurate decoding
   → for each model layer:
         picture to RGB (16- or 32-bit float, to match the engine)
-        → the model's TensorRT engine, one frame at a time
-        → back to YUV (32-bit float, kept between layers)
+        → the model's TensorRT engine (single context, overlapped compute and transfer streams)
+        → back to YUV (32-bit float) when another layer follows; left in RGB when it is the last layer
   → Recover Detail, if it is on
   → to 4:2:0 YUV at the encoder's bit depth, with error-diffusion dithering
   → piped to FFmpeg as Y4M
@@ -34,6 +34,10 @@ source file
   → written as <name>.partial.mkv
   → checked, then renamed to <name>.mkv
 ```
+
+When piping VapourSynth into a software encoder (SVT-AV1, x265, x264), the worker caps `vs.core.num_threads` to half the logical CPU threads (matching the physical core count on SMT processors) so VapourSynth filters and the encoder do not oversubscribe the CPU; hardware encoders (NVENC, QSV, AMF, VAAPI, VideoToolbox) leave nearly all threads for VapourSynth. A user script that sets `core.num_threads` explicitly overrides this.
+
+Settings > Queue & performance > **Memory limit** (default 8 GB; 0 leaves VapourSynth's default) writes `core.max_cache_size = min(core.max_cache_size, …)` into job scripts and applies the same cap to the preview worker, keeping VapourSynth's frame cache from growing to half of system RAM when multi-frame filters are active without ever raising it above VapourSynth's default on machines with less memory. FFmpeg's and the encoder's own memory is not counted by it.
 
 BestSource reads frames exactly, which needs an index of the file: the first time a file is opened, it is read through once (a pass that takes some seconds to half a minute for an episode). The index is kept in Amberkit's cache folder (`~/.cache/Amberkit/index` on Linux, `%LOCALAPPDATA%\Amberkit\Cache\index` on Windows), so later jobs on the same file start straight away. The cache can be deleted at any time; it is made again when needed.
 
@@ -55,6 +59,7 @@ The script is a plain `.vpy` file. The **Report** tab shows it, with the FFmpeg 
 - **Even sizes.** The encoder needs an even width and height. A result that would be odd (a 1× or 3× model on an odd-sized source) is refused before the job starts.
 - **Interlaced sources** run, with a warning that models expect whole frames, unless a Deinterlace layer is above the model.
 - **Filters that resize or crop** are measured before each job (see [VS filters](vs-filters.md)), so engines and the output check use the size the filters give. After a Resize or Crop, pixels are taken to be square.
+- **Length and frame count.** A source's length comes from its video stream, then the container. Matroska files also carry a frame count written by the muxer (MakeMKV, mkvmerge). A file cut out of a longer one with `ffmpeg -c copy` keeps the original's count unchanged, so when the count disagrees with the length by more than 1%, it and the file's other statistics (such as subtitle line counts) are ignored, and the frame count is worked out from the length and frame rate. `mkvpropedit --add-track-statistics-tags` rewrites the statistics for the file as it is.
 - **Trims.** A trim set in the preview opens every input at the first kept frame and stops at the last (`-ss` and `-to` before each `-i`), so the video, audio, subtitles and chapters are cut together; on the VapourSynth route the script also keeps just those frames (`clip[first:last + 1]`). The output check expects the trimmed length. See [The preview](preview.md#trim).
 
 ### HDR
@@ -80,7 +85,7 @@ This happens easily when the picture arrives slowly (from a model at 13 fps, or 
 - reads the source three times, as separate inputs: once for the picture, once for audio (with timestamps regenerated), once for subtitles, fonts and chapters, so a long gap between subtitles cannot hold the audio back;
 - tells FFmpeg to keep streams within one second of each other (`-max_interleave_delta 1000000`).
 
-When audio is converted in Tracks, the muxer instead waits for every stream and writes strictly in time order (`-max_interleave_delta 0`). With the one-second limit, encoded audio gets written up to ten seconds ahead at the end of the file, while the video encoder empties its lookahead (SVT-AV1 holds back several seconds of frames). Copied audio doesn't have this problem, because FFmpeg holds it back until the video catches up. Waiting costs some memory while packets are held, a few hundred MB at most in testing.
+When audio is converted in Tracks, the muxer instead allows up to thirty seconds (`-max_interleave_delta 30000000`). With the one-second limit, encoded audio gets written up to ~13 seconds ahead while the video encoder empties its lookahead (SVT-AV1 holds back several seconds of frames). Copied audio doesn't have this problem, because FFmpeg holds it back until the video catches up. Allowing 30 seconds covers slow encoder lookaheads so audio and video are written in time order, without using `0` (unlimited), which would stall writing to disk forever whenever a sparse subtitle track ends early in the file and buffer the rest of the episode in memory.
 
 This is the method Dino Compile's compile step uses, which is known to give files that seek correctly. As a check, every output is read through before it is saved: if its audio is stored more than 3 seconds ahead of the video, the job fails with that reason and the file is kept as `.partial` instead of being saved.
 
@@ -104,6 +109,16 @@ The output check expects exactly what was kept.
 ## Tracks
 
 Every audio track, subtitle, attachment and chapter, and the file's title and tags, are copied across unchanged, except the tracks unticked in Tracks, which are left out, and audio tracks given a format in Tracks, which are converted (`-c:a:1 libopus -b:a:1 320k` for the second audio track of the output; the others get `-c:a:0 copy` and so on; see [Tracks: Converting audio](../guides/tracks.md#converting-audio)) (each kept track is mapped by its number, `-map 1:a:0`; unticked fonts drop every attachment, unticked chapters write `-map_chapters -1`). For an MKV output, MP4's text subtitles (`mov_text`), which Matroska cannot hold, are converted to SRT, keeping their text and timing. A cover picture is not carried, and Amberkit says so before the job starts. Switching off the recipe's **Tracks** part keeps every track as the source has it; switching off **Metadata** keeps the source's names and titles. Each is independent of the other.
+
+## The encoder benchmark
+
+On the VapourSynth route, VapourSynth feeds FFmpeg through a pipe, so a job runs at the speed of the slower of the two and its one fps figure cannot tell them apart. A model's speed is measured by its own benchmark (see [Models and engines](models-and-engines.md#benchmark-deleting-and-clearing-engines)); the encoder benchmark measures the other side. It is opened by right-clicking the Encode card (`frontend/src/components/EncodeBenchmarkDialog.tsx`), and the work is in `core/encode_bench.py` and the worker's `encode_benchmark` step.
+
+- **What it encodes.** About 5 seconds from the middle of the selected file, at the size and in the format FFmpeg would be handed in a job (after the model and any resizing, before a `-vf` in the arguments, which it applies as a job would). The frames are real pictures, since a test pattern encodes unrealistically fast, enlarged with a plain Bicubic resize: the model and VS filters are left out. Large pictures get fewer frames (100 at 4K, never fewer than 48), because the frames are written to disk first.
+- **What is timed.** The frames are made first, into `frames.y4m` in the job's folder (it checks there is room), then FFmpeg encodes them with the recipe's video arguments into a throwaway MKV, reporting with `-progress`. Only FFmpeg is timed, from the first progress report past a tenth of the frames, so an encoder's slow start (reading ahead, starting threads) does not count against it. The CPU time FFmpeg used gives the threads it kept busy on average. Both files are deleted afterwards, also when the benchmark is cancelled or fails.
+- **Where it runs.** In the queue, like a model benchmark, so it never competes with an export. Its details in the queue show the script that makes the frames and the FFmpeg command that is timed, and **Run again** queues it again.
+- **What is kept.** Results go in `encode-benchmarks.json` in Amberkit's data folder, one per encoder arguments, size and format, so the popup shows the last result for the settings open now (with the file and date it was measured on).
+- **The verdict.** With every model in the recipe benchmarked at the size it runs at, the popup says which side is slower. VS filters are not part of either figure: those on the CPU share it with the encoder during a job, so a job using them can run slower than both. Encoding speed also depends on the picture; dark, grainy scenes are slower to encode than clean ones.
 
 ## Cancelling and closing
 

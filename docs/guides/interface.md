@@ -82,9 +82,9 @@ Each file has two boxes:
 
 Three buttons above the list fill them for every file shown: **Names from titles** names each output after its file's title (handy when sources are called `JJK_S01E01.mkv` but titled "Jujutsu Kaisen - S01E01 - Ryomen Sukuna"), **Titles from names** sets each title to its output name, and **Reset** empties the boxes. Two files given the same output name are refused when you press Start. A file with its own output name is listed by that name in the queue.
 
-**Rename…** (above the list, or Shift+F2) renames the selected episodes, or all of them, with a pattern such as `Jujutsu Kaisen S02E##` (each run of `#` counts up: 01, 02 …) or a pasted list of names, showing the result in every box before it is applied. See [Renaming many episodes at once](metadata.md#renaming-many-episodes-at-once).
+**Batch rename** (above the list, or Shift+F2) adds a row of pattern boxes under the column names and a tick box on each episode. A pattern such as `Attack on Titan S01E(1,25)` counts 01 to 25 down the ticked episodes, showing the result in every box until **Apply**. See [Batch rename](metadata.md#batch-rename).
 
-**Look up titles…** (above the list) fetches episode titles from TVMaze or TMDB once one is turned on in Settings > Metadata. See [Renaming many episodes at once](metadata.md#renaming-many-episodes-at-once).
+**Fetch titles…** (above the list) opens a popup that fetches episode titles from TVMaze or TMDB, once one is turned on in Settings > Metadata. See [Fetch titles](metadata.md#fetch-titles).
 
 **Link** (above the list) links names and titles for that group: typing in either box fills both, and the name leaves out characters a file name cannot have. Turning it on copies each typed name into its title. It stays on for that group of that folder while Amberkit is open.
 
@@ -109,6 +109,8 @@ Click the Encode card in the recipe to open its settings in the middle. At the t
 - **Advanced**: type FFmpeg arguments yourself. **These are for the video stream only.** Audio, subtitles, fonts and chapters are handled in Tracks, and titles in Metadata, so options such as `-c:a`, `-c:s`, `-map`, `-an` or `-metadata` are refused, and so are `-i`, `-y` and file names, because Amberkit supplies the input and output. A bare `-c` is refused too because it applies to every stream: write `-c:v`. Problems are listed above the box as you type, and a job cannot start until they are fixed. Only video encoding options are allowed: the codec (`-c:v`), each encoder's own quality and speed flags, encoder parameter strings (`-x265-params`, `-svtav1-params` and the like), `-vf` video filters, `-pix_fmt`, rate control (`-b:v`, `-maxrate`, `-bufsize`, `-crf`, `-cq`, `-qp`), GOP settings (`-g`, `-bf`, `-refs`), threads and tiles, and the video colour tags. Any other option is refused by name. Inside parameter strings and filters, anything that reads or writes a file (`stats=`, `pass=`, `movie=`, a path) is refused, and `-c:v copy` is refused because it is not an encode: switch Encode off instead. The first time you open Advanced, a short explanation of these rules appears; after **I understand** it stays away, and the **Rules** button at the top right shows it again. Settings > Advanced > *Explain the rules when opening Advanced encoding* turns the first-time explanation back on.
 
 Turning Encode off in the recipe copies the video as it is, which is only possible when no video layers are on.
+
+**Benchmark the encoder.** Right-click the Encode card (or its heading) and choose **Benchmark the encoder…** to see how fast these encoder settings run at the output size, on their own. The popup shows the size and arguments it will time; **Run benchmark** queues it, and the result appears in the popup (and as a notification): frames per second, how many CPU threads the encoder kept busy, and the bitrate. Beside it is each model's speed from its own benchmark, with a **Benchmark it** button if it has none, and which of the two is the slower part of a job. See [The encoder benchmark](../how-it-works/video-pipeline.md#the-encoder-benchmark).
 
 ### The preview
 
@@ -136,7 +138,7 @@ The queue panel below can be dragged taller or shorter by its top edge, or colla
 
 ### The queue, log and report
 
-- **Queue** lists every job: model conversions and engine builds first, then each file, with its speed and time left while it runs. **Clear finished** removes jobs that are done, failed or cancelled. Double-click a job to open its report. Right-click a job for:
+- **Queue** lists every job: model conversions and engine builds first, then each file, with its speed (averaged over the last 10 seconds, so it holds steady) and time left while it runs, and its total time (with average speed for encoded jobs) once done. **Clear finished** removes jobs that are done, failed or cancelled. Double-click a job to open its report. Right-click a job for:
   - **Pause the queue after this job**: the running job finishes and nothing else starts until you press **Paused · Resume**;
   - **Run again** on a finished, failed or cancelled file job: it is queued again with the recipe and names it had, replacing the output it wrote;
   - cancel, remove, the output folder, and the script and commands.

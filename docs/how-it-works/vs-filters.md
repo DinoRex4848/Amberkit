@@ -30,7 +30,7 @@ Several clean-up steps in one layer, built on [vsjetpack](https://github.com/Jad
 4. **Anti-alias**: smooths jagged lines with NNEDI3 and EEDI3, near lines only.
 5. **Deband**: smooths banding in flat areas, protecting lines and detail with a mask.
 
-**Denoise strength** (Off, Light, Medium, Strong) sets the degrain, BM3D and DFTTest strengths and the deband threshold together. Start on Light. Dehalo, Anti-alias and Descale are off by default; they mostly help animation.
+**Denoise** (a slider from 0 to 10) sets the degrain, BM3D and DFTTest strengths and the deband threshold together: 3 is light, 6 medium, 9 strong, and values between blend the two nearest. Frames averaged on each side go from 1 to 2 at 4.5. Start at 3. At 0 only the denoise is left out; the deband and any other steps that are on still run, so switch the layer off to skip it entirely. (Version 1 of the filter had four fixed choices, Off, Light, Medium and Strong, which are 0, 3, 6 and 9 on the slider.) Dehalo, Anti-alias and Descale are off by default; they mostly help animation.
 
 Deep Clean needs vsjetpack and about 17 plugin packages (around 150 MB), in the optional `vsjetpack` extra in `pyproject.toml`, at exact versions. The development setup installs it. Without it, a job with Deep Clean is refused before it starts, naming the missing plugin (`mvu`, `vszip`, `dfttest2_cpu`). vsjetpack needs Python 3.13.
 
@@ -44,7 +44,7 @@ Layers run in the order shown, so a Deinterlace goes above a model, and Grain us
 
 ## The script editor
 
-The script receives the picture as `clip` and leaves its result in `clip`. Each setting is a variable of the same name, and `core` and `vs` are there as in any VapourSynth script.
+The script receives the picture as `clip` and leaves its result in `clip`. Each setting is a variable of the same name, and `core`, `vs`, `original` (the raw source picture before any filter or model), and `before` (the float YUV picture right before the last Model layer, or `None` when no model ran above) are there as well.
 
 - **Test** runs the recipe's filters, up to and including this one, on a few frames cut from the middle of the selected file, and renders the middle one. Cutting them out with FFmpeg is quick; opening the whole file would mean indexing all of it first. Test checks that the script runs and what it gives back; to see the picture, close the editor (×): the preview shows the result of the whole recipe. It reports the size and format the filter gives, or the mistake, with the line it is on marked in red. Models above the filter are stood in for by a plain enlargement, so testing is quick and needs no engine.
 - **Settings on the layer** are the sliders, switches and lists the layer shows. Each has a name used in the script, a label, and a range or list of choices.
@@ -55,7 +55,7 @@ The script receives the picture as `clip` and leaves its result in `clip`. Each 
   - *Switched off at 0 by*: the setting that leaves the layer out at 0.
   - *Needs plugins*: VapourSynth plugin namespaces (`knlm`, `cas`), checked before a job.
 
-A setting's name is a Python name: letters, digits and `_`, not starting with a digit, not a Python word (`lambda`, `if` …) and not `clip`, `core` or `vs`. A name that cannot be used is outlined in red, and a job will not start with it. Renaming a setting keeps *Switched off at 0 by* pointing at it. The choices of a list and the plugins in *Needs plugins* are read when you leave the box, so commas can be typed freely.
+A setting's name is a Python name: letters, digits and `_`, not starting with a digit, not a Python word (`lambda`, `if` …) and not `clip`, `core`, `vs`, `before` or `original`. A name that cannot be used is outlined in red, and a job will not start with it. Renaming a setting keeps *Switched off at 0 by* pointing at it. The choices of a list and the plugins in *Needs plugins* are read when you leave the box, so commas can be typed freely.
 
 Before every job with a filter, Amberkit runs the filters on a blank picture of the source's shape (a fraction of a second), so it knows the size, length and frame rate they give even when *Keeps the picture size* is on. If a filter changes the number of frames or the frame rate, it warns before the job starts: the copied audio and subtitles would no longer line up. If you start anyway, the output is checked against the new length.
 
@@ -99,7 +99,7 @@ clip = core.knlm.KNLMeansCL(clip, d=1, a=2, h=strength, channels="Y")
 """
 ```
 
-A built-in file may also have `order` (its place in the list) and `deinterlaces = true` (Amberkit then does not warn about interlaced sources when the filter is above a model).
+A filter file may also set `needs_model = true` when its script uses `before` (Amberkit then checks before the job starts that a Model layer sits above it and nothing cropped or resized the picture in between). A built-in file may also have `order` (its place in the list) and `deinterlaces = true` (Amberkit then does not warn about interlaced sources when the filter is above a model).
 
 **Imported filters are code.** A filter from someone else runs with your permissions, like any script. Read it in the script editor before using it. Import is in the Library's VS Filters tab.
 

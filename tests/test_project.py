@@ -85,3 +85,20 @@ def test_video_start_and_matroska_stream_duration():
             "format": {"start_time": "0.500000", "duration": "9.0"}}
     i = parse(Path("x.mkv"), data)
     assert i.video_start == 1.0 and i.duration == 5.0
+
+
+def test_stale_matroska_statistics_from_a_cut_are_ignored():
+    """`ffmpeg -ss ... -c copy` keeps the original's NUMBER_OF_FRAMES; the cut's own length wins."""
+    from pathlib import Path
+
+    from amberkit.core.probe import parse
+
+    stats = {"DURATION": "00:25:10.716000000", "DURATION-eng": "02:48:41.319541666", "NUMBER_OF_FRAMES-eng": "242669"}
+    data = {"streams": [{"index": 0, "codec_type": "video", "width": 64, "height": 64,
+                         "avg_frame_rate": "24000/1001", "tags": stats},
+                        {"index": 1, "codec_type": "subtitle", "codec_name": "hdmv_pgs_subtitle",
+                         "tags": {"DURATION-eng": "02:48:19.8", "NUMBER_OF_FRAMES-eng": "4444"}}],
+            "format": {"duration": "1510.716"}}
+    i = parse(Path("cut.mkv"), data)
+    assert i.duration == 1510.716 and i.frames == round(1510.716 * 24000 / 1001)
+    assert i.tracks[-1].events is None

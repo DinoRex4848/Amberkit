@@ -76,6 +76,7 @@ export function Slider({
   onChange,
   label,
   display,
+  title,
 }: {
   value: number;
   min: number;
@@ -85,10 +86,11 @@ export function Slider({
   label: string;
   /** Text shown for the value, when the number itself is not meaningful. */
   display?: string;
+  title?: string;
 }) {
   const pct = ((value - min) / (max - min || 1)) * 100;
   return (
-    <div className="slider-field">
+    <div className="slider-field" title={title}>
       <div className="field-row">
         <span>{label}</span>
         <span className="num">{display ?? value}</span>

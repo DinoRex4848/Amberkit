@@ -8,7 +8,7 @@ import { Eyebrow, Select, Switch } from "./controls";
 const RESERVED = new Set([
   "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif", "else", "except",
   "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try",
-  "while", "with", "yield", "clip", "core", "vs",
+  "while", "with", "yield", "clip", "core", "vs", "before", "original",
 ]);
 
 /** Why a setting's name cannot be used in the script, or "". */

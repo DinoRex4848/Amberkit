@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BottomPanel } from "../components/BottomPanel";
 import { EncodeEditor } from "../components/EncodeEditor";
+import { EncodeBenchmarkDialog } from "../components/EncodeBenchmarkDialog";
 import { MetadataEditor, OutputEditor, TracksEditor } from "../components/PartEditors";
 import { PreviewStage, type CompareMode } from "../components/PreviewStage";
 import { PREVIEW, RecipePanel, type RecipeSel } from "../components/RecipePanel";
@@ -123,6 +124,7 @@ export function WorkView({
   const [frames, setFrames] = useState<Record<string, number>>(() => kept.frames);
   const [bottomHeight, setBottomHeight] = useState(() => kept.bottomHeight);
   const [collapsed, setCollapsed] = useState(() => kept.collapsed);
+  const [benchOpen, setBenchOpen] = useState(false);
   useEffect(() => {
     Object.assign(kept, { frames, mode, bottomHeight, collapsed });
   }, [frames, mode, bottomHeight, collapsed]);
@@ -358,6 +360,7 @@ export function WorkView({
       <RecipePanel
         encodePreview={encodePreview}
         onEncodePreview={onEncodePreview}
+        onEncodeBenchmark={() => setBenchOpen(true)}
         group={group}
         groupCount={project.groups.length}
         fileCount={fileCount}
@@ -380,6 +383,14 @@ export function WorkView({
         size={source?.size?.[0] ? source.size : undefined}
         runtime={runtime}
       />
+      {benchOpen && (
+        <EncodeBenchmarkDialog
+          source={source ? { id: source.id, name: source.name } : null}
+          recipe={group.recipe}
+          queue={project.queue}
+          onClose={() => setBenchOpen(false)}
+        />
+      )}
     </div>
   );
 }

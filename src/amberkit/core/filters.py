@@ -60,7 +60,7 @@ def check_setting_ids(settings: list[dict[str, Any]]) -> None:
     seen: set[str] = set()
     for s in settings:
         sid = str(s.get("id", "")) if isinstance(s, dict) else ""
-        if not sid.isidentifier() or keyword.iskeyword(sid) or sid in ("clip", "core", "vs"):
+        if not sid.isidentifier() or keyword.iskeyword(sid) or sid in ("clip", "core", "vs", "before", "original"):
             raise FilterError(f"A setting's name must be a plain name usable in the script (letters, digits and "
                               f"_, not starting with a digit, and not a Python word), not {sid!r}.")
         if sid in seen:
@@ -89,6 +89,7 @@ def layer_from(item: library.Item, values: dict[str, Any] | None = None) -> dict
         "keeps_size": bool(data.get("keeps_size", False)),
         "bypass": str(data.get("bypass") or ""),
         "deinterlaces": bool(data.get("deinterlaces", False)),
+        "needs_model": bool(data.get("needs_model", False)),
         "enabled": True,
         "summary": "",
     }
@@ -99,7 +100,7 @@ def custom_layer() -> dict[str, Any]:
     return {"type": "filter", "filter": "", "version": 0, "builtin": False, "title": "Custom script",
             "category": "Custom", "help": CUSTOM_HELP, "code": "# The picture arrives as clip.\nclip = clip\n",
             "settings": [], "requires": [], "format": "any", "keeps_size": False, "bypass": "",
-            "deinterlaces": False, "enabled": True, "summary": ""}
+            "deinterlaces": False, "needs_model": False, "enabled": True, "summary": ""}
 
 
 def expand(layer: dict[str, Any]) -> dict[str, Any]:
@@ -133,7 +134,7 @@ def compact_layer(layer: dict[str, Any]) -> dict[str, Any]:
         # Only the name of the filter it needs, so it comes back once the filter is installed.
         return {k: layer[k] for k in ("type", "id", "enabled", "filter", "title") if k in layer}
     keep = ("type", "id", "enabled", "filter", "version", "title", "category", "help", "code", "requires", "format",
-            "keeps_size", "bypass", "deinterlaces", "declined")
+            "keeps_size", "bypass", "deinterlaces", "needs_model", "declined")
     out = {k: layer[k] for k in keep if k in layer and layer[k] not in ("", [], None)}
     out["keeps_size"] = bool(layer.get("keeps_size"))
     out["settings"] = [{k: v for k, v in s.items() if k != "value"} | {"default": s["value"]}
@@ -200,6 +201,7 @@ def save(layer: dict[str, Any], name: str, *, category: str = "", description: s
         "keeps_size": bool(layer.get("keeps_size")),
         **({"bypass": layer["bypass"]} if layer.get("bypass") else {}),
         **({"deinterlaces": True} if layer.get("deinterlaces") else {}),
+        **({"needs_model": True} if layer.get("needs_model") else {}),
         "settings": [{k: v for k, v in s.items() if k != "value"} | {"default": s["value"]}
                      for s in layer.get("settings", [])],
         "script": {"code": str(layer.get("code") or "").strip("\n") + "\n"},

@@ -13,6 +13,7 @@ import errno
 import itertools
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -23,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from . import outputs, paths, pipeline, tools
+from . import outputs, paths, pipeline, tools, worker
 from .pipeline import EngineNeed, Plan
 from .probe import MediaInfo, ProbeError, audio_lead, keyframe_before, probe
 
@@ -36,7 +37,7 @@ LOG_LIMIT = 2000
 @dataclass
 class Job:
     id: str
-    kind: str  # "engine", "benchmark", "convert", "download" or "video"
+    kind: str  # "engine", "benchmark", "encode_benchmark", "convert", "download" or "video"
     name: str
     source: str = ""
     path: Path | None = None
@@ -46,6 +47,8 @@ class Job:
     weights: Path | None = None
     #: A catalog entry to download (see core/catalog.py), for a "download" job.
     download: dict | None = None
+    #: What an "encode_benchmark" job encodes (see Queue.add_encode_benchmark).
+    bench: dict | None = None
     #: Output name (no extension) and title for this file, when the user set them.
     out_name: str = ""
     out_title: str | None = None
@@ -67,6 +70,7 @@ class Job:
     progress: float = 0.0
     detail: str = "Waiting"
     fps: float = 0.0
+    frames: int = 0
     folder: Path | None = None
     plan: Plan | None = None
     output: str = ""
@@ -80,6 +84,9 @@ class Job:
             # A download adds a model, as a conversion does: the window reads the model list again after either.
             "kind": "video", "engine": self.kind == "engine", "convert": self.kind in ("convert", "download"),
             "benchmark": self.kind == "benchmark",
+            # Timing the encoder (Encode > Benchmark the encoder), and which settings and size it is for.
+            "encodeBenchmark": self.kind == "encode_benchmark",
+            "benchKey": self.bench["key"] if self.bench else "",
             "route": self.route, "state": self.state, "progress": round(self.progress, 2), "detail": self.detail,
             "fps": self.fps, "output": self.output,
             # Which model an engine build is for, so the window can show it beside the model.
@@ -215,10 +222,21 @@ class Queue:
             job = self._get(job_id)
             plan = job.plan
             script_path = str(job.folder / "job.vpy") if job.folder else "job.vpy"
+            script, commands = (plan.script, plan.commands_text(script_path)) if plan else ("", "")
+            if job.bench:
+                # The encoder benchmark: the script that makes the test frames, and the encode that is timed.
+                from .encode_bench import ffmpeg_command
+
+                folder = job.folder or Path(".")
+                quote = subprocess.list2cmdline if sys.platform == "win32" else shlex.join
+                script = job.bench["script"]
+                commands = (f"{quote(['vspipe', '-c', 'y4m', str(folder / 'bench.vpy'), str(folder / 'frames.y4m')])}\n"
+                            + quote(ffmpeg_command(job.bench["ffmpeg"], folder / "frames.y4m", job.bench["video_args"],
+                                                   folder / "encoded.mkv")))
             return {
                 "id": job.id, "name": job.name, "route": job.route, "state": job.state,
-                "script": plan.script if plan else "",
-                "commands": plan.commands_text(script_path) if plan else "",
+                "script": script,
+                "commands": commands,
                 "output": str(plan.output) if plan else "",
                 "log": list(job.log),
             }
@@ -300,6 +318,20 @@ class Queue:
             self._jobs.append(job)
             self._wake.notify_all()
         self.log(f"Queued a benchmark of {need.model.name} at {need.width}×{need.height}.")
+        return job.id
+
+    def add_encode_benchmark(self, bench: dict, name: str) -> str:
+        """Queue timing the encoder at a picture size, unless the same one is waiting. ``bench`` holds the
+        worker's job (core/encode_bench.py): "key", "script", "ffmpeg", "video_args", "format", "results"."""
+        with self._lock:
+            for j in self._jobs:
+                if j.kind == "encode_benchmark" and j.state in ACTIVE and j.bench and j.bench["key"] == bench["key"]:
+                    return j.id
+            job = Job(id=f"j{next(self._ids)}", kind="encode_benchmark", bench=dict(bench), name=name,
+                      route="Benchmark")
+            self._jobs.append(job)
+            self._wake.notify_all()
+        self.log(f"Queued an encoding benchmark ({name.removeprefix('Encoder benchmark: ')}).")
         return job.id
 
     def add_download(self, entry: dict) -> str:
@@ -488,6 +520,8 @@ class Queue:
             self._run_download(job, ctx)
         elif job.kind == "benchmark":
             self._run_benchmark(job, ctx)
+        elif job.kind == "encode_benchmark":
+            self._run_encode_benchmark(job)
         else:
             self._run_video(job, ctx)
 
@@ -526,6 +560,19 @@ class Queue:
         if self._spawn(job, {"kind": "benchmark", "engine": str(engine), "width": need.width, "height": need.height}):
             job.state, job.progress = "done", 100
             job.detail = job.detail if "fps" in job.detail else "Measured"
+
+    def _run_encode_benchmark(self, job: Job) -> None:
+        assert job.bench and job.folder
+        job.detail = "Preparing frames"
+        self.changed()
+        try:
+            if self._spawn(job, {**job.bench, "kind": "encode_benchmark", "folder": str(job.folder)}):
+                job.state, job.progress = "done", 100
+                job.detail = job.detail if "fps" in job.detail else "Measured"
+        finally:
+            # A cancelled worker cannot tidy up: its test frames can be gigabytes.
+            for name in ("frames.y4m", "encoded.mkv"):
+                remove_file(job.folder / name, tries=8)
 
     def _run_convert(self, job: Job, ctx: Context) -> None:
         assert job.weights
@@ -636,7 +683,8 @@ class Queue:
         if final.exists() and job.existing == "rename":
             final = free_name(final)
         os.replace(plan.partial, final)
-        self._finished(job, ctx, final, f"finished. Output checked and saved as {final.name}.")
+        encoded = plan.frames or job.frames if plan.route in (pipeline.ROUTE_VS, pipeline.ROUTE_FFMPEG) else 0
+        self._finished(job, ctx, final, f"finished. Output checked and saved as {final.name}.", frames=encoded)
 
     def _edit_in_place(self, job: Job, ctx: Context, plan: Plan) -> None:
         """Give the file itself new names, languages and flags (the one change to a source, asked for in
@@ -668,16 +716,23 @@ class Queue:
                 pass
         self._finished(job, ctx, job.path, "edited in place: names and flags changed.", remember=False)
 
-    def _finished(self, job: Job, ctx: Context, final: Path, said: str, remember: bool = True) -> None:
+    def _finished(self, job: Job, ctx: Context, final: Path, said: str, remember: bool = True,
+                  frames: int = 0) -> None:
         if ctx.settings.get("defaults.keep_modified_time") and job.path:
             try:
                 source_time = job.path.stat().st_mtime
                 os.utime(final, (final.stat().st_atime, source_time))
             except OSError:
                 pass  # a convenience: the output is fine without it
+        elapsed = max(0.0, time.time() - job.started) if job.started else 0.0
+        avg = frames / elapsed if frames > 0 and elapsed > 0 else 0.0
         job.output = str(final)
         job.state, job.progress = "done", 100
-        job.detail = f"Finished in {_duration(time.time() - job.started)}"
+        if avg > 0:
+            job.fps = round(avg, 2)
+            job.detail = f"Finished in {_duration(elapsed)} at {avg:.1f} fps"
+        else:
+            job.detail = f"Finished in {_duration(elapsed)}"
         self.log(f"{job.name}: {said}", "ok")
         if not remember:
             return
@@ -856,6 +911,7 @@ class Queue:
                 continue
             if msg.get("type") == "progress":
                 total = msg.get("total") or 0
+                job.frames = max(job.frames, int(msg.get("frame") or 0), int(total))
                 job.progress = min(99.9, 100 * msg["frame"] / total) if total else 0
                 job.fps = msg.get("fps", 0.0)
                 left = (total - msg["frame"]) / job.fps if job.fps and total else 0
@@ -881,7 +937,14 @@ class Queue:
         if job.id in self._cancelled:
             return self._was_cancelled(job)
         if code != 0:
-            reason = errors[-1] if errors else f"the worker stopped with code {code}"
+            if sys.platform != "win32" and code == -9:
+                reason = ("The worker was killed by the system (usually out of memory). "
+                          "Try lowering Settings > Queue & performance > Memory limit.")
+            elif sys.platform == "win32" and code in worker.WIN_OOM_CODES:
+                reason = ("The worker ran out of memory. "
+                          "Try lowering Settings > Queue & performance > Memory limit.")
+            else:
+                reason = errors[-1] if errors else f"the worker stopped with code {code}"
             job.state, job.detail = "failed", reason
             job.log += list(errors)
             self.log(f"{job.name}: failed. {reason} (full log: {job.folder / 'worker.log'})", "danger")

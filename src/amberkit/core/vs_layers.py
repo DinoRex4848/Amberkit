@@ -5,8 +5,6 @@ functions (rule 2), so it can be read, and run by hand with ``vspipe``.
 """
 from __future__ import annotations
 
-import threading
-
 import numpy as np
 import vapoursynth as vs
 
@@ -35,44 +33,52 @@ def model(clip: vs.VideoNode, engine_path: str, sessions: int = 2) -> vs.VideoNo
     """Run an AI model (a TensorRT engine) on every frame of an RGB clip.
 
     The clip must be planar RGB in the engine's float type (RGBH for a 16-bit
-    engine, RGBS for 32-bit) at the engine's input size. Several sessions let
-    copying one frame overlap with running another.
+    engine, RGBS for 32-bit) at the engine's input size.
+
+    VapourSynth runs one ModifyFrame call at a time, so a single filter leaves
+    the GPU idle while each result is copied out. With several slots the
+    frames are dealt out in turn (0, 2, 4 … to one, 1, 3, 5 … to the next),
+    each share has its own filter and I/O buffers feeding one shared TensorRT
+    execution context over separate compute and transfer streams, and the
+    shares are woven back into order: copying one frame overlaps with running
+    the next without paying for a second execution context in VRAM.
     """
-    from .trt_runtime import Session
+    from .trt_runtime import Runner
 
     engine = _engine(engine_path)
-    pool = [Session(engine, (3, clip.height, clip.width)) for _ in range(max(1, sessions))]
-    first = pool[0]
-    want = vs.RGBH if first.dtype == np.float16 else vs.RGBS
+    slots = max(1, min(sessions, clip.num_frames))
+    runner = Runner(engine, (3, clip.height, clip.width), slots=slots)
+    want = vs.RGBH if runner.dtype == np.float16 else vs.RGBS
     if clip.format.id != want:
         raise vs.Error(f"model: the clip must be {'RGBH' if want == vs.RGBH else 'RGBS'} for this engine.")
-    if (clip.height, clip.width) != first.input_shape[1:]:
-        raise vs.Error(f"model: the engine is for {first.input_shape[2]}×{first.input_shape[1]}, "
+    if (clip.height, clip.width) != runner.input_shape[1:]:
+        raise vs.Error(f"model: the engine is for {runner.input_shape[2]}×{runner.input_shape[1]}, "
                        f"the clip is {clip.width}×{clip.height}.")
-    free = list(pool)
-    available = threading.Condition()
-    blank = clip.std.BlankClip(width=first.output_shape[2], height=first.output_shape[1], keep=True)
+    out_fmt = clip.format
+    ow, oh = runner.output_shape[2], runner.output_shape[1]
 
-    def run(n: int, f: list[vs.VideoFrame]) -> vs.VideoFrame:
-        with available:
-            while not free:
-                available.wait()
-            session = free.pop()
-        try:
-            src = f[0]
+    def share(part: vs.VideoNode, idx: int) -> vs.VideoNode:
+        slot = runner.slots[idx]
+        blank = part.std.BlankClip(width=ow, height=oh, keep=True)
+
+        def run(n: int, f: vs.VideoFrame) -> vs.VideoFrame:
             for p in range(3):
-                session.host_in[p] = np.asarray(src[p])
-            session.infer()
-            out = f[1].copy()
+                slot.host_in[p] = np.asarray(f[p])
+            runner.infer(idx)
+            # Allocate a fresh uninitialised frame rather than copying blank's zeros (avoids 50 MB CoW at 4K).
+            out = core.create_video_frame(out_fmt, ow, oh)
             for p in range(3):
-                np.copyto(np.asarray(out[p]), session.host_out[p])
+                np.copyto(np.asarray(out[p]), slot.host_out[p])
             return out
-        finally:
-            with available:
-                free.append(session)
-                available.notify()
 
-    return blank.std.ModifyFrame(clips=[clip, blank], selector=run)
+        return blank.std.ModifyFrame(clips=[part], selector=run)
+
+    if slots == 1:
+        return share(clip, 0)
+    woven = core.std.Interleave([share(clip[k::slots], k) for k in range(slots)])
+    # Interleave pads shares of unequal length; the length and frame rate are the clip's own again.
+    out = woven[:clip.num_frames]
+    return out.std.AssumeFPS(src=clip) if clip.fps.numerator > 0 else out
 
 
 def recover_detail(result: vs.VideoNode, before: vs.VideoNode, amount: float) -> vs.VideoNode:

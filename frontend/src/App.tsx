@@ -215,12 +215,14 @@ export function App() {
     (q: QueueItem[], paused: boolean) => {
       setQueue(q);
       setQueuePaused(paused);
-      const finished = q.filter((j) => (j.convert || j.engine || j.benchmark) && j.state === "done" && !modelJobsDone.current.has(j.id));
+      const finished = q.filter((j) => (j.convert || j.engine || j.benchmark || j.encodeBenchmark) && j.state === "done" && !modelJobsDone.current.has(j.id));
       if (!finished.length) return;
       finished.forEach((j) => modelJobsDone.current.add(j.id));
       const fresh = finished.filter((j) => j.convert);
       for (const j of finished.filter((j) => j.engine)) notify.push("ok", "Engine ready", j.name.replace(/^Engine: /, ""));
       for (const j of finished.filter((j) => j.benchmark)) notify.push("ok", j.name.replace(/^Benchmark: /, ""), `${j.detail} (frames per second through the model alone).`);
+      for (const j of finished.filter((j) => j.encodeBenchmark)) notify.push("ok", j.name, `${j.detail} (frames per second through the encoder alone).`);
+      if (finished.every((j) => j.encodeBenchmark)) return;
       api
         .models()
         .then((m) => {

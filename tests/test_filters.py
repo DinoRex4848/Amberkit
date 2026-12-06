@@ -15,10 +15,12 @@ def built_in(filter_id, **values):
     return filters.layer_from(filters.store.find(filter_id), values)
 
 
-def run_layers(layers, fmt="YUV420P8", width=640, height=360):
+def run_layers(layers, fmt="YUV420P8", width=640, height=360, with_before=False):
     """Run filter layers exactly as a job script would, on a blank picture."""
     lines = ["import vapoursynth as vs", "from amberkit.core.vs_layers import to_16bit", "core = vs.core",
-             f"clip = core.std.BlankClip(format=vs.{fmt}, width={width}, height={height}, length=4)"]
+             f"clip = core.std.BlankClip(format=vs.{fmt}, width={width}, height={height}, length=4)",
+             "original = clip",
+             "before = core.resize.Point(clip, format=vs.YUV444PS)" if with_before else "before = None"]
     for n, layer in enumerate(layers, start=1):
         lines += pipeline.filter_lines(layer, n)
     namespace = {}
@@ -47,7 +49,7 @@ def test_every_built_in_filter_runs():
             continue  # the optional vsjetpack extra; tested on its own below
         assert layer["code"] and layer["help"] and layer["category"], f["id"]
         for fmt in ("YUV420P8", "YUV420P10", "YUV444PS"):
-            clip = run_layers([layer], fmt)
+            clip = run_layers([layer], fmt, with_before=bool(layer.get("needs_model")))
             assert clip.num_frames == 4, (f["id"], fmt)
 
 
@@ -55,8 +57,10 @@ def test_every_built_in_filter_runs():
 @pytest.mark.parametrize("values", [
     {},
     {"denoiser": "dfttest"},
-    {"preset": "strong", "dehalo": True, "aa": True, "descale_height": 540, "descale_kernel": "catrom"},
-    {"preset": "off", "deband": False},
+    {"denoise": 9, "dehalo": True, "aa": True, "descale_height": 540, "descale_kernel": "catrom"},
+    {"denoise": 0, "deband": False},
+    {"denoise": 4.5, "denoiser": "dfttest"},
+    {"denoise": 10},
 ])
 def test_deep_clean_runs_with_each_option(values):
     clip = run_layers([built_in("deep-clean", **values)], width=1280, height=720)
@@ -230,3 +234,38 @@ def test_recover_detail_after_a_16_bit_filter_keeps_the_brightness():
     stats = core.std.PlaneStats(mixed).get_frame(0).props
     assert mixed.format.id == result.format.id
     assert stats["PlaneStatsAverage"] == pytest.approx(0.5, abs=0.01)
+
+
+def test_custom_filter_needs_model_before_and_original():
+    model = {"type": "model", "model": "m"}
+    post = {
+        **filters.custom_layer(),
+        "title": "Post-Model Check",
+        "keeps_size": True,
+        "needs_model": True,
+        "bypass": "strength",
+        "settings": [{"id": "strength", "label": "Strength", "kind": "number", "min": 0, "max": 100, "step": 1,
+                      "default": 50, "value": 50}],
+        "code": "if strength > 0 and before is not None and original is not None:\n    clip = clip",
+    }
+    # Without a model above it, refused before the job starts.
+    assert any("needs a Model layer above it" in e.message for e in plan(recipe_with(post)).errors)
+    # After a post-model resize/crop, also refused.
+    after_crop = plan(recipe_with(model, built_in("crop", left=8), post),
+                      measure=lambda s: {"width": 3832, "height": 2160, "frames": 100, "fps": [24, 1]})
+    assert any("crops or resizes after the model" in e.message for e in after_crop.errors)
+    # Below a model: plans cleanly with before and original in scope, and strength=0 bypasses it completely.
+    ok = plan(recipe_with(model, post))
+    assert not ok.errors and "original = clip" in ok.script and "before = " in ok.script and "Post-Model Check" in ok.script
+    off_layer = {**post, "settings": [{**post["settings"][0], "value": 0}]}
+    off = plan(recipe_with(model, off_layer))
+    assert not off.errors and "Post-Model Check" not in off.script
+    # Custom user filter with needs_model round-trips through save(), and "before"/"original" are reserved.
+    saved = filters.save(post, "My Post-Model Filter")
+    assert filters.layer_from(saved)["needs_model"] is True
+    with pytest.raises(LibraryError, match="plain name"):
+        filters.save({**filters.custom_layer(), "settings": [{"id": "before", "value": 1}]}, "Bad before")
+    with pytest.raises(LibraryError, match="plain name"):
+        filters.save({**filters.custom_layer(), "settings": [{"id": "original", "value": 1}]}, "Bad original")
+
+

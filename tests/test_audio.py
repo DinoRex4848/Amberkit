@@ -104,8 +104,9 @@ def test_a_job_converts_only_the_tracks_asked():
     assert "-c:a" not in cmd  # no blanket copy: each track says what it gets
     assert after(cmd, "-c:a:0") == "flac" and after(cmd, "-c:a:1") == "copy" and after(cmd, "-c:a:2") == "aac"
     assert after(cmd, "-b:a:2") == "320k"
-    # Encoded audio is written in strict time order, or it runs ahead while the video encoder finishes.
+    # Encoded audio allows encoder lookahead while staying bounded (not 0, which stalls on sparse subtitles).
     assert after(cmd, "-max_interleave_delta") == pipeline.INTERLEAVE_STRICT
+    assert int(pipeline.INTERLEAVE_STRICT) > int(pipeline.INTERLEAVE_DELTA)
     # Nothing converted: one -c:a copy, as before.
     assert after(plan().ffmpeg, "-c:a") == "copy"
     assert after(plan().ffmpeg, "-max_interleave_delta") == pipeline.INTERLEAVE_DELTA

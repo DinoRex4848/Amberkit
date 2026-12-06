@@ -2,11 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FakeCaret } from "./FakeCaret";
 import { ChevronDown, ChevronsDown, ChevronUp, CircleAlert, FolderOpen, GripVertical, Info, Link2, ListOrdered, RotateCcw, Search, Unlink2 } from "lucide-react";
 import { cleanName, mirrorEdit, stem } from "../lib/names";
-import { episodeOf, expand, showGuess } from "../lib/rename";
+import { batchName, combine, episodeOf, hasCounter, showGuess, type Place } from "../lib/rename";
+import { Dialog } from "./Dialog";
 import { api } from "../lib/api";
 import { uiZoom } from "../lib/appearance";
 import { useNotify } from "../lib/notify";
-import type { AudioConvert, AudioFormats, Project, Recipe, Source, TitleEpisode, TitleShow, Track, TrackChoice } from "../lib/types";
+import type { AudioConvert, AudioFormats, Project, Recipe, Source, TitleEpisode, TitleGroup, TitleShow, Track, TrackChoice } from "../lib/types";
 import { bitrate, flacDepth, simpleText } from "../lib/audio";
 
 
@@ -179,12 +180,14 @@ export function MetadataEditor({
   const [linked, setLinked] = useState(() => new Set(linkedGroups.get(linkKey)));
   useEffect(() => setLinked(new Set(linkedGroups.get(linkKey))), [linkKey]);
   const [selected, setSelected] = useState<{ ids: string[]; anchor: string }>({ ids: [], anchor: "" });
-  // Renaming several episodes with a pattern (or a pasted list), for one layout at a time; the boxes show
-  // what each file would get until it is applied.
-  const [rename, setRename] = useState<RenameState | null>(null);
-  // The boxes the rename bar fills: titles looked up always go into titles.
-  const renameField = rename ? (rename.mode === "lookup" ? "title" : rename.field) : null;
-  const lastRename = useRef<Omit<RenameState, "layout">>({ field: "name", mode: "pattern", pattern: "", list: "", start: 1, lookup: LOOKUP_START });
+  // Batch rename: a pattern for names and one for titles, and the episodes it leaves out (their boxes are
+  // unticked). The boxes show what each episode would get until it is applied.
+  // ``place`` puts the new text in place of what the boxes hold, or before or after it.
+  const [batch, setBatch] = useState<{ name: string; title: string; place: Place; off: Set<string> } | null>(null);
+  const lastBatch = useRef<{ name: string; title: string; place: Place }>({ name: "", title: "", place: "replace" });
+  // Fetching titles: the popup is open, and what was last searched (kept while Amberkit is open).
+  const [fetching, setFetching] = useState(false);
+  const lastLookup = useRef<Lookup | null>(null);
   // Typing into several selected episodes at once: the column, the box with focus, and a cursor position in
   // each box. Every box keeps its own cursor, clamped to its own text, as in a file manager's multi-rename.
   // ``tick`` counts cursor changes: the drawn cursors restart their blink together on each one.
@@ -314,8 +317,8 @@ export function MetadataEditor({
   /** What a box shows: while several are being typed in, the name each would get; otherwise what was typed
    *  (an empty box shows the source's name greyed out). */
   const shownText = (f: Source, field: "name" | "title") => {
-    const planned = renamed.get(f.id);
-    if (planned !== undefined && (renameField === field || linked.has(rename?.layout ?? ""))) return field === "name" ? cleanName(planned) : planned;
+    const planned = (field === "name" ? plannedName : plannedTitle).get(f.id);
+    if (planned !== undefined) return planned;
     return cursor?.field === field && multi(f.id) ? textOf(f, field) : field === "name" ? (f.outName ?? "") : (f.outTitle ?? "");
   };
 
@@ -437,67 +440,60 @@ export function MetadataEditor({
   const hidden = files.length - ticked.length;
   const shown = ticked.length ? [{ id: group, files: ticked }] : [];
 
-  // What the rename bar would give each file of the list: the selected ones, or else all those shown.
-  const renameTargets = (layoutFiles: Source[]) => {
-    const chosen = layoutFiles.filter((f) => selected.ids.includes(f.id));
-    return chosen.length ? chosen : layoutFiles;
-  };
-  const renamed = new Map<string, string>();
-  const renameLayout = rename ? shown.find((l) => l.id === rename.layout) : undefined;
-  if (rename && renameLayout) {
-    const lines = rename.list.split(/\r?\n/).map((l) => l.trim());
-    renameTargets(renameLayout.files).forEach((f, i) => {
-      let text: string | undefined;
-      if (rename.mode === "pattern") text = rename.pattern ? expand(rename.pattern, { name: f.name, title: f.outTitle || f.title || "" }, i, rename.start) : undefined;
-      else if (rename.mode === "list") text = lines[i] || undefined;
-      else text = lookedUp(rename.lookup, f, i);
-      if (text !== undefined) renamed.set(f.id, text);
+  // What batch rename would give each ticked episode, counting from the first ticked one. With names and
+  // titles linked, a pattern typed in only one of the two fills both, as typing would.
+  const plannedName = new Map<string, string>();
+  const plannedTitle = new Map<string, string>();
+  const batchFiles = batch ? ticked.filter((f) => !batch.off.has(f.id)) : [];
+  if (batch) {
+    const isLinked = linked.has(group);
+    batchFiles.forEach((f, i) => {
+      const made = (pattern: string, field: "name" | "title") => {
+        const text = pattern.trim() ? batchName(pattern.trim(), i) : undefined;
+        return text === undefined ? undefined : combine(textOf(f, field), text, batch.place);
+      };
+      const name = made(batch.name, "name");
+      const title = made(batch.title, "title");
+      if (name !== undefined) plannedName.set(f.id, cleanName(name));
+      if (title !== undefined) plannedTitle.set(f.id, title);
+      if (isLinked && name !== undefined && !batch.title.trim()) plannedTitle.set(f.id, name);
+      if (isLinked && title !== undefined && !batch.name.trim()) plannedName.set(f.id, cleanName(title));
     });
   }
-  const applyRename = () => {
-    if (!rename) return;
-    const isLinked = linked.has(rename.layout);
-    const plan = new Map(renamed);
-    const field = rename.mode === "lookup" ? "title" : rename.field;
-    onNames([...plan.keys()], (f) => {
-      const text = plan.get(f.id) ?? "";
-      if (field === "name") return isLinked ? { outName: cleanName(text), outTitle: text } : { outName: cleanName(text) };
-      return isLinked ? { outTitle: text, outName: cleanName(text) } : { outTitle: text };
-    });
-    lastRename.current = { field: rename.field, mode: rename.mode, pattern: rename.pattern, list: rename.list, start: rename.start, lookup: rename.lookup };
-    setRename(null);
+  const sameNames = plannedName.size > 1 && new Set([...plannedName.values()].map((t) => t.toLowerCase())).size < plannedName.size;
+  const openBatch = () => {
+    // Several episodes selected: only those start ticked.
+    const chosen = selected.ids.length > 1 ? new Set(selected.ids) : null;
+    setBatch({ ...lastBatch.current, off: new Set(chosen ? ticked.filter((f) => !chosen.has(f.id)).map((f) => f.id) : []) });
   };
-
-  // Title lookup: find the show, then fetch the episode titles of the seasons the files need.
-  const setLookup = (patch: Partial<Lookup>) => setRename((r) => (r ? { ...r, lookup: { ...r.lookup, ...patch } } : r));
-  const searchShows = async () => {
-    if (!rename) return;
-    setLookup({ busy: true, error: "", shows: [], show: "", episodes: [] });
-    try {
-      const r = await api.titleSearch(rename.lookup.query);
-      setLookup({ busy: false, shows: r.shows, show: r.shows[0]?.id ?? "", error: r.shows.length ? "" : "No show of that name was found." });
-    } catch (e) {
-      setLookup({ busy: false, error: (e as Error).message });
+  const applyBatch = () => {
+    if (!batch) return;
+    const ids = [...new Set([...plannedName.keys(), ...plannedTitle.keys()])];
+    const [names, titles] = [new Map(plannedName), new Map(plannedTitle)];
+    onNames(ids, (f) => ({
+      ...(names.has(f.id) ? { outName: names.get(f.id) } : {}),
+      ...(titles.has(f.id) ? { outTitle: titles.get(f.id) } : {}),
+    }));
+    lastBatch.current = { name: batch.name, title: batch.title, place: batch.place };
+    setBatch(null);
+  };
+  const batchKeys = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      setBatch(null);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      applyBatch();
     }
   };
-  const lookupFiles = renameLayout && rename?.mode === "lookup" ? renameTargets(renameLayout.files) : [];
-  const neededSeasons = rename
-    ? [...new Set(rename.lookup.match === "names" ? lookupFiles.map((f) => episodeOf(f.outName || f.name).season ?? rename.lookup.season) : [rename.lookup.season])].sort((a, b) => a - b)
-    : [];
-  const episodesKey = rename?.mode === "lookup" && rename.lookup.show ? `${rename.lookup.show}|${neededSeasons.join(",")}` : "";
-  useEffect(() => {
-    if (!episodesKey) return;
-    const [show, seasons] = episodesKey.split("|");
-    let stale = false;
-    setLookup({ busy: true, error: "" });
-    api
-      .titleEpisodes(show, seasons ? seasons.split(",").map(Number) : [])
-      .then((r) => !stale && setLookup({ busy: false, episodes: r.episodes, error: r.episodes.length ? "" : "That show has no episodes listed for that season." }))
-      .catch((e: Error) => !stale && setLookup({ busy: false, episodes: [], error: e.message }));
-    return () => {
-      stale = true;
-    };
-  }, [episodesKey]);
+  const openFetch = () => {
+    if (titleService === "none") {
+      push("info", "Title lookup is off", "Choose TVMaze or TMDB in Settings > Metadata to fetch episode titles. Nothing is sent anywhere until you do.");
+      return;
+    }
+    setFetching(true);
+  };
 
   return (
     <div
@@ -540,7 +536,8 @@ export function MetadataEditor({
                   if (e.key === "Escape" && !(e.target instanceof HTMLInputElement)) setSelected({ ids: [], anchor: "" });
                   if (e.key === "F2" && e.shiftKey) {
                     e.preventDefault();
-                    setRename({ layout: layout.id, ...lastRename.current });
+                    if (batch) setBatch(null);
+                    else openBatch();
                   } else if (e.key === "F2") {
                     // Into the first selected episode's name box; with several selected, typing goes into all.
                     e.preventDefault();
@@ -556,34 +553,23 @@ export function MetadataEditor({
                   <Eyebrow small>EPISODES</Eyebrow>
                   <span className="grow" />
                   <button
-                    className={rename?.layout === layout.id ? "btn small on" : "btn small"}
-                    aria-pressed={rename?.layout === layout.id}
-                    title="Rename the selected episodes (or all of them) with a pattern such as Show S01E## or a pasted list (Shift+F2)"
-                    onClick={() => setRename(rename?.layout === layout.id ? null : { layout: layout.id, ...lastRename.current })}
+                    className={batch ? "btn small on" : "btn small"}
+                    aria-pressed={!!batch}
+                    title="Name many episodes at once with a counter, such as Show S01E(1,25) (Shift+F2)"
+                    onClick={() => (batch ? setBatch(null) : openBatch())}
                   >
-                    <ListOrdered size={13} /> Rename…
+                    <ListOrdered size={13} /> Batch rename
                   </button>
                   <button
-                    className={rename?.layout === layout.id && rename.mode === "lookup" ? "btn small on" : "btn small"}
+                    className="btn small"
                     title={
                       titleService === "none"
                         ? "Fetch episode titles from TVMaze or TMDB. Turn title lookup on in Settings > Metadata first."
                         : `Fetch the episodes' titles from ${titleService === "tmdb" ? "TMDB" : "TVMaze"}`
                     }
-                    onClick={() => {
-                      if (titleService === "none") {
-                        push("info", "Title lookup is off", "Choose TVMaze or TMDB in Settings > Metadata to fetch episode titles. Nothing is sent anywhere until you do.");
-                        return;
-                      }
-                      if (rename?.layout === layout.id && rename.mode === "lookup") return setRename(null);
-                      const first = layout.files[0];
-                      const lookup = lastRename.current.lookup.query
-                        ? lastRename.current.lookup
-                        : { ...LOOKUP_START, query: first ? showGuess({ name: first.name, title: first.title ?? "" }) : "", season: episodeOf(first?.name ?? "").season ?? 1 };
-                      setRename({ layout: layout.id, ...lastRename.current, mode: "lookup", lookup });
-                    }}
+                    onClick={openFetch}
                   >
-                    <Search size={13} /> Look up titles…
+                    <Search size={13} /> Fetch titles…
                   </button>
                   <button
                     className={linked.has(layout.id) ? "btn small on" : "btn small"}
@@ -616,35 +602,89 @@ export function MetadataEditor({
                     Reset
                   </button>
                 </div>
-                {rename?.layout === layout.id && (
-                  <RenameBar
-                    state={rename}
-                    count={renameTargets(layout.files).length}
-                    selectedCount={layout.files.filter((f) => selected.ids.includes(f.id)).length}
-                    linked={linked.has(layout.id)}
-                    same={renamed.size > 1 && new Set([...renamed.values()].map((t) => cleanName(t).toLowerCase())).size < renamed.size}
-                    onChange={(patch) => setRename({ ...rename, ...patch })}
-                    onLookup={setLookup}
-                    onSearch={searchShows}
-                    guess={layout.files[0] ? showGuess({ name: layout.files[0].name, title: layout.files[0].title ?? "" }) : ""}
-                    seasonGuess={episodeOf(layout.files[0]?.name ?? "").season ?? 1}
-                    onApply={applyRename}
-                    onCancel={() => setRename(null)}
-                  />
-                )}
                 <div className="table-scroll">
                 <table className="table episodes-table">
+                  {/* Fixed columns, so opening Batch rename moves nothing: its tick boxes take the end of the
+                      File column, which otherwise spans both. */}
+                  <colgroup>
+                    <col className="col-file" />
+                    <col className="col-tick" />
+                    <col />
+                    <col />
+                  </colgroup>
                   <thead>
                     <tr>
-                      <th>File</th>
+                      <th colSpan={batch ? 1 : 2}>File</th>
+                      {batch && <th className="col-tick" />}
                       <th>Output name</th>
                       <th>Title</th>
                     </tr>
+                    {batch && (
+                      <tr className="batch-row" onKeyDown={batchKeys}>
+                        <th>
+                          <span className="batch-help">
+                            <span>Batch rename</span>
+                            <span className="muted small">
+                              <code>(1,25)</code> counts 01 to 25 down the ticked episodes
+                            </span>
+                            <PlaceChoice value={batch.place} onChange={(place) => setBatch({ ...batch, place })} />
+                          </span>
+                        </th>
+                        <th className="col-tick">
+                          <span className="row batch-actions">
+                            <button className="btn small primary" disabled={!plannedName.size && !plannedTitle.size} onClick={applyBatch} title="Set the names and titles shown (Enter)">
+                              Apply
+                            </button>
+                            <button className="btn small" onClick={() => setBatch(null)} title="Close without changing anything (Esc)">
+                              Cancel
+                            </button>
+                          </span>
+                        </th>
+                        <th>
+                          <span className="name-cell">
+                            <input
+                              className="input cell-input"
+                              autoFocus
+                              value={batch.name}
+                              placeholder="Show Name S01E(1,25)"
+                              aria-label="Output names to give the ticked episodes"
+                              spellCheck={false}
+                              onChange={(e) => setBatch({ ...batch, name: e.target.value })}
+                            />
+                            <span className="muted">.{ext}</span>
+                          </span>
+                        </th>
+                        <th>
+                          <input
+                            className="input cell-input wide"
+                            value={batch.title}
+                            placeholder="Show Name S01E(1,25)"
+                            aria-label="Titles to give the ticked episodes"
+                            spellCheck={false}
+                            onChange={(e) => setBatch({ ...batch, title: e.target.value })}
+                          />
+                        </th>
+                      </tr>
+                    )}
+                    {batch && sameNames && (
+                      <tr className="batch-row">
+                        <th colSpan={4}>
+                          <div className="msg msg-warn">
+                            <CircleAlert size={14} />
+                            <span>
+                              Some episodes would get the same name{hasCounter(batch.name) ? "" : ": add a counter such as (1,25)"}. Start refuses outputs that would overwrite each
+                              other.
+                            </span>
+                          </div>
+                        </th>
+                      </tr>
+                    )}
                   </thead>
                   <tbody>
                     {layout.files.map((src) => (
                       <tr key={src.id} className={selected.ids.includes(src.id) ? "sel" : undefined}>
                         <td
+                          colSpan={batch ? 1 : 2}
                           className="muted file-cell"
                           title="Click to select; Ctrl or Shift to select several. Then typing in one of their boxes types in all of them (F2 jumps to the name)"
                           onPointerDown={(e) => {
@@ -665,6 +705,20 @@ export function MetadataEditor({
                         >
                           {src.name}
                         </td>
+                        {batch && (
+                          <td className="col-tick">
+                            <Checkbox
+                              on={!batch.off.has(src.id)}
+                              label={`Rename ${src.name}`}
+                              onChange={(on) => {
+                                const off = new Set(batch.off);
+                                if (on) off.delete(src.id);
+                                else off.add(src.id);
+                                setBatch({ ...batch, off });
+                              }}
+                            />
+                          </td>
+                        )}
                         <td>
                           <span className="name-cell">
                             <span className="caret-host">
@@ -672,7 +726,7 @@ export function MetadataEditor({
                                 ref={(el) => {
                                   boxes.current[`name:${src.id}`] = el;
                                 }}
-                                className={["input cell-input", mirroring === "name" && multi(src.id) ? "mirroring" : "", renamed.has(src.id) && (renameField === "name" || linked.has(layout.id)) ? "previewing" : ""].join(" ").trim()}
+                                className={["input cell-input", mirroring === "name" && multi(src.id) ? "mirroring" : "", plannedName.has(src.id) ? "previewing" : ""].join(" ").trim()}
                                 data-name-for={src.id}
                                 value={shownText(src, "name")}
                                 placeholder={stem(src.name)}
@@ -700,7 +754,7 @@ export function MetadataEditor({
                               ref={(el) => {
                                 boxes.current[`title:${src.id}`] = el;
                               }}
-                              className={["input cell-input wide", mirroring === "title" && multi(src.id) ? "mirroring" : "", renamed.has(src.id) && (renameField === "title" || linked.has(layout.id)) ? "previewing" : ""].join(" ").trim()}
+                              className={["input cell-input wide", mirroring === "title" && multi(src.id) ? "mirroring" : "", plannedTitle.has(src.id) ? "previewing" : ""].join(" ").trim()}
                               value={shownText(src, "title")}
                               placeholder={src.title || "No title"}
                               aria-label={`Title for ${src.name}`}
@@ -727,21 +781,42 @@ export function MetadataEditor({
               </section>
         ))}
       </div>
+      {fetching && (
+        <FetchTitles
+          files={ticked}
+          service={titleService === "tmdb" ? "TMDB" : "TVMaze"}
+          linked={linked.has(group)}
+          start={lastLookup.current}
+          onClose={(kept) => {
+            lastLookup.current = kept;
+            setFetching(false);
+          }}
+          onApply={(titles) => {
+            const isLinked = linked.has(group);
+            onNames([...titles.keys()], (f) => {
+              const text = titles.get(f.id) ?? "";
+              return isLinked ? { outTitle: text, outName: cleanName(text) } : { outTitle: text };
+            });
+          }}
+        />
+      )}
     </div>
   );
 }
 
-interface RenameState {
-  layout: string;
-  /** Which boxes it fills (with names and titles linked, both). Titles looked up always go into titles. */
-  field: "name" | "title";
-  /** A pattern (Show S01E##), a pasted list with one line per episode, or titles looked up online. */
-  mode: "pattern" | "list" | "lookup";
-  pattern: string;
-  list: string;
-  /** The first number a run of # gives. */
-  start: number;
-  lookup: Lookup;
+/** Where new text goes in a box: in place of what it holds, or before or after it (joined by " - "). */
+function PlaceChoice({ value, onChange }: { value: Place; onChange: (place: Place) => void }) {
+  return (
+    <Segmented<Place>
+      value={value}
+      onChange={onChange}
+      options={[
+        { value: "replace", label: "Replace" },
+        { value: "before", label: "Before" },
+        { value: "after", label: "After" },
+      ]}
+    />
+  );
 }
 
 /** Looking up episode titles: the show searched for and picked, and how files are matched to episodes. */
@@ -753,16 +828,33 @@ interface Lookup {
   season: number;
   /** "names": by the episode numbers in the file names (or typed output names); "order": in list order. */
   match: "names" | "order";
-  /** In list order: the episode the first file is. */
+  /** In list order: the episode the first ticked file is. */
   from: number;
+  /** Where a title found goes: in place of the file's title, or before or after it. */
+  place: Place;
+  /** A TMDB episode group to number the episodes by; "" for the service's own seasons. */
+  group: string;
+  /** The show's own seasons and its episode groups, once fetched for ``show``. */
+  orders: { show: string; seasons: number[]; groups: TitleGroup[] } | null;
   episodes: TitleEpisode[];
   busy: boolean;
   error: string;
 }
 
-const LOOKUP_START: Lookup = { query: "", shows: [], show: "", season: 1, match: "names", from: 1, episodes: [], busy: false, error: "" };
+const LOOKUP_START: Lookup = { query: "", shows: [], show: "", season: 1, match: "names", from: 1, place: "replace", group: "", orders: null, episodes: [], busy: false, error: "" };
 
-/** The title looked up for the file at ``index`` of those being renamed, if one was found. */
+/** An episode group to start from when the files need seasons the service's own list does not have (TMDB
+ *  lists some long anime as one season): one numbered in seasons that covers them, the fullest first. */
+function groupFor(orders: { seasons: number[]; groups: TitleGroup[] }, needed: number[]): string {
+  if (!orders.groups.length || needed.every((n) => orders.seasons.includes(n))) return "";
+  const most = Math.max(...needed);
+  const fits = orders.groups
+    .filter((g) => g.seasons >= most)
+    .sort((a, b) => Number(/season/i.test(b.name)) - Number(/season/i.test(a.name)) || b.episodes - a.episodes);
+  return fits[0]?.id ?? "";
+}
+
+/** The title looked up for the file at ``index`` of those ticked, if one was found. */
 function lookedUp(l: Lookup, f: Source, index: number): string | undefined {
   let season = l.season;
   let number: number;
@@ -775,216 +867,246 @@ function lookedUp(l: Lookup, f: Source, index: number): string | undefined {
   return l.episodes.find((e) => e.season === season && e.episode === number)?.title || undefined;
 }
 
-/** The rename bar above an episode list. The boxes below show what each file would get. */
-function RenameBar({
-  state,
-  count,
-  selectedCount,
+/** The Fetch titles popup: find the show, match the files to its episodes, and fill in their titles. */
+function FetchTitles({
+  files,
+  service,
   linked,
-  same,
-  onChange,
-  onLookup,
-  onSearch,
-  guess,
-  seasonGuess,
+  start,
   onApply,
-  onCancel,
+  onClose,
 }: {
-  onLookup: (patch: Partial<Lookup>) => void;
-  onSearch: () => void;
-  /** The show's name guessed from the first file, and its season. */
-  guess: string;
-  seasonGuess: number;
-  state: RenameState;
-  count: number;
-  selectedCount: number;
+  files: Source[];
+  /** The service's name, for the words. */
+  service: string;
   linked: boolean;
-  /** Two files would get the same name. */
-  same: boolean;
-  onChange: (patch: Partial<RenameState>) => void;
-  onApply: () => void;
-  onCancel: () => void;
+  /** What was searched last time, to start from. */
+  start: Lookup | null;
+  onApply: (titles: Map<string, string>) => void;
+  /** Closed, with what was searched, to start from next time. */
+  onClose: (kept: Lookup) => void;
 }) {
-  const keys = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      onCancel();
-    } else if (e.key === "Enter" && state.mode === "lookup" && !(e.ctrlKey || e.metaKey) && e.target instanceof HTMLInputElement && e.target.name === "show") {
-      e.preventDefault();
-      onSearch();
-    } else if (e.key === "Enter" && (state.mode === "pattern" || state.mode === "lookup" || e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      onApply();
+  const first = files[0];
+  const [l, setL] = useState<Lookup>(
+    () =>
+      start ?? {
+        ...LOOKUP_START,
+        query: first ? showGuess({ name: first.name, title: first.title ?? "" }) : "",
+        season: episodeOf(first?.name ?? "").season ?? 1,
+      },
+  );
+  const set = (patch: Partial<Lookup>) => setL((x) => ({ ...x, ...patch }));
+  const [off, setOff] = useState<Set<string>>(new Set());
+  const query = useRef<HTMLInputElement>(null);
+  // Into the show's name (the dialog itself focuses its main button first).
+  useEffect(() => {
+    const t = window.setTimeout(() => query.current?.focus(), 0);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  const search = async () => {
+    set({ busy: true, error: "", shows: [], show: "", group: "", orders: null, episodes: [] });
+    try {
+      const r = await api.titleSearch(l.query);
+      set({ busy: false, shows: r.shows, show: r.shows[0]?.id ?? "", error: r.shows.length ? "" : "No show of that name was found." });
+    } catch (e) {
+      set({ busy: false, error: (e as Error).message });
     }
   };
-  const lines = state.list.split(/\r?\n/).filter((l) => l.trim()).length;
-  const what = linked ? "names and titles" : state.mode === "lookup" || state.field === "title" ? "titles" : "names";
-  const l = state.lookup;
+  const chosen = files.filter((f) => !off.has(f.id));
+  const seasons = [...new Set(l.match === "names" ? chosen.map((f) => episodeOf(f.outName || f.name).season ?? l.season) : [l.season])].sort((a, b) => a - b);
+  // A show picked: how its episodes can be numbered. The files' seasons decide whether to start from an
+  // episode group.
+  useEffect(() => {
+    if (!l.show || l.orders?.show === l.show) return;
+    const show = l.show;
+    let stale = false;
+    set({ busy: true, error: "" });
+    api
+      .titleOrders(show)
+      .then((r) => !stale && setL((x) => ({ ...x, busy: false, orders: { show, ...r }, group: groupFor(r, seasons) })))
+      .catch(() => !stale && setL((x) => ({ ...x, busy: false, orders: { show, seasons: [], groups: [] }, group: "" })));
+    return () => {
+      stale = true;
+    };
+  }, [l.show]);
+  const episodesKey = l.show && l.orders?.show === l.show ? `${l.show}|${seasons.join(",")}|${l.group}` : "";
+  useEffect(() => {
+    if (!episodesKey) return;
+    const [show, list, group] = episodesKey.split("|");
+    let stale = false;
+    set({ busy: true, error: "" });
+    api
+      .titleEpisodes(show, list ? list.split(",").map(Number) : [], group)
+      .then((r) => !stale && set({ busy: false, episodes: r.episodes, error: r.episodes.length ? "" : "That show has no episodes listed for that season." }))
+      .catch((e: Error) => !stale && set({ busy: false, episodes: [], error: e.message }));
+    return () => {
+      stale = true;
+    };
+  }, [episodesKey]);
+
+  // Each file's new title: the one found, in place of the title it has or before or after it.
+  const found = new Map<string, string>();
+  chosen.forEach((f, i) => {
+    const title = lookedUp(l, f, i);
+    if (title !== undefined) found.set(f.id, combine(f.outTitle || f.title || "", title, l.place));
+  });
+  const close = () => onClose({ ...l, busy: false, error: "" });
+  const apply = () => {
+    onApply(found);
+    close();
+  };
+  const what = linked ? "names and titles" : found.size === 1 ? "title" : "titles";
+
   return (
-    <div className="rename-bar" onKeyDown={keys}>
-      <div className="row rename-row">
-        <Segmented<"pattern" | "list" | "lookup">
-          value={state.mode}
-          onChange={(mode) =>
-            onChange(mode === "lookup" && !l.query ? { mode, lookup: { ...l, query: guess, season: seasonGuess } } : { mode })
-          }
-          options={[
-            { value: "pattern", label: "Pattern" },
-            { value: "list", label: "List" },
-            { value: "lookup", label: "Look up titles" },
-          ]}
-        />
-        {!linked && state.mode !== "lookup" && (
-          <Segmented<"name" | "title">
-            value={state.field}
-            onChange={(field) => onChange({ field })}
-            options={[
-              { value: "name", label: "Names" },
-              { value: "title", label: "Titles" },
-            ]}
+    <Dialog
+      title="Fetch titles"
+      icon={<Search size={16} />}
+      wide
+      onClose={close}
+      actions={
+        <>
+          <button className="btn" onClick={close}>
+            Cancel
+          </button>
+          <button className="btn primary" disabled={!found.size} onClick={apply}>
+            {found.size ? `Set ${found.size} ${what}` : "Set titles"}
+          </button>
+        </>
+      }
+    >
+      <div className="fetch-titles">
+        <div className="row fetch-search">
+          <input
+            ref={query}
+            className="input grow"
+            value={l.query}
+            placeholder="The show's name"
+            aria-label="Show to look up"
+            spellCheck={false}
+            onChange={(e) => set({ query: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (l.query.trim() && !l.busy) void search();
+              }
+            }}
           />
-        )}
-        {state.mode === "pattern" && (
-          <>
-            <input
-              className="input grow"
-              autoFocus
-              value={state.pattern}
-              placeholder="Jujutsu Kaisen S02E##"
-              aria-label="Rename pattern"
-              spellCheck={false}
-              onChange={(e) => onChange({ pattern: e.target.value })}
+          <button className="btn small" onClick={() => void search()} disabled={!l.query.trim() || l.busy}>
+            Search
+          </button>
+        </div>
+        {l.shows.length > 0 && (
+          <div className="row rename-row">
+            <Select
+              value={l.show}
+              options={l.shows.map((sh) => ({ value: sh.id, label: sh.year ? `${sh.name} (${sh.year})` : sh.name }))}
+              onChange={(show) => set({ show })}
+              label="Show"
             />
-            <label className="row rename-start" title="The number the first episode gets from a run of #">
-              Start at
+            {(l.orders?.groups.length ?? 0) > 0 && (
+              <Select
+                value={l.group}
+                options={[
+                  { value: "", label: `${service}'s own seasons` },
+                  ...(l.orders?.groups ?? []).map((g) => ({
+                    value: g.id,
+                    label: `${g.name}${g.kind ? ` (${g.kind})` : ""} · ${g.seasons} part${g.seasons === 1 ? "" : "s"}, ${g.episodes} episodes`,
+                  })),
+                ]}
+                onChange={(group) => set({ group })}
+                label="Episode order"
+              />
+            )}
+            <label className="row rename-start" title="The season of files whose names carry none">
+              Season
               <input
                 className="input"
                 type="number"
                 min={0}
-                value={state.start}
-                aria-label="Start at"
-                onChange={(e) => onChange({ start: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
+                value={l.season}
+                aria-label="Season"
+                onChange={(e) => set({ season: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
               />
             </label>
-          </>
-        )}
-        {state.mode === "lookup" && (
-          <>
-            <input
-              className="input grow"
-              name="show"
-              autoFocus
-              value={l.query}
-              placeholder="The show's name"
-              aria-label="Show to look up"
-              spellCheck={false}
-              onChange={(e) => onLookup({ query: e.target.value })}
+            <Segmented<"names" | "order">
+              value={l.match}
+              onChange={(match) => set({ match })}
+              options={[
+                { value: "names", label: "By episode numbers in the names" },
+                { value: "order", label: "In list order" },
+              ]}
             />
-            <button className="btn small" onClick={onSearch} disabled={!l.query.trim() || l.busy}>
-              Search
-            </button>
-          </>
+            {l.match === "order" && (
+              <label className="row rename-start" title="The episode the first ticked file is">
+                From episode
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  value={l.from}
+                  aria-label="From episode"
+                  onChange={(e) => set({ from: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
+                />
+              </label>
+            )}
+            {l.busy && <span className="muted small">Looking up…</span>}
+          </div>
         )}
-        <span className="grow" />
-        <button
-          className="btn small primary"
-          onClick={onApply}
-          disabled={state.mode === "pattern" ? !state.pattern : state.mode === "list" ? !lines : !l.episodes.length}
-        >
-          Rename {count} {what}
-        </button>
-        <button className="btn small" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-      {state.mode === "lookup" && l.shows.length > 0 && (
         <div className="row rename-row">
-          <Select
-            value={l.show}
-            options={l.shows.map((sh) => ({ value: sh.id, label: sh.year ? `${sh.name} (${sh.year})` : sh.name }))}
-            onChange={(show) => onLookup({ show })}
-            label="Show"
-          />
-          <label className="row rename-start" title="The season of files whose names carry none">
-            Season
-            <input
-              className="input"
-              type="number"
-              min={0}
-              value={l.season}
-              aria-label="Season"
-              onChange={(e) => onLookup({ season: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
-            />
-          </label>
-          <Segmented<"names" | "order">
-            value={l.match}
-            onChange={(match) => onLookup({ match })}
-            options={[
-              { value: "names", label: "By episode numbers in the names" },
-              { value: "order", label: "In list order" },
-            ]}
-          />
-          {l.match === "order" && (
-            <label className="row rename-start" title="The episode the first file is">
-              From episode
-              <input
-                className="input"
-                type="number"
-                min={0}
-                value={l.from}
-                aria-label="From episode"
-                onChange={(e) => onLookup({ from: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
-              />
-            </label>
-          )}
-          {l.busy && <span className="muted small">Looking up…</span>}
+          <span className="muted small">Put each title found</span>
+          <PlaceChoice value={l.place} onChange={(place) => set({ place })} />
+          <span className="muted small">{l.place === "replace" ? "in place of the file's title" : `the file's title, joined by " - "`}</span>
         </div>
-      )}
-      {state.mode === "lookup" && l.error && (
-        <div className="msg msg-warn">
-          <CircleAlert size={14} />
-          <span>{l.error}</span>
-        </div>
-      )}
-      {state.mode === "list" && (
-        <textarea
-          className="input rename-list"
-          autoFocus
-          rows={Math.min(10, Math.max(3, count))}
-          value={state.list}
-          placeholder={"One per line, in list order:\nRyomen Sukuna\nFor Myself\nGirl of Steel"}
-          aria-label="Names, one per line"
-          spellCheck={false}
-          onChange={(e) => onChange({ list: e.target.value })}
-        />
-      )}
-      <p className="muted small rename-help">
-        {selectedCount ? `The ${count} selected episode${count === 1 ? "" : "s"}` : `All ${count} episode${count === 1 ? "" : "s"} (select some to rename only those)`},{" "}
-        in list order.{" "}
-        {state.mode === "lookup" ? (
-          <>
-            Titles come from the service chosen in Settings &gt; Metadata (only the show&apos;s name typed here is sent). Each file gets the title of its episode: by the
-            season and episode numbers in its name (or the output name typed for it), or counting in list order. Enter renames, Esc cancels.
-          </>
-        ) : state.mode === "pattern" ? (
-          <>
-            <code>##</code> counts up from the start number, padded to its length (01, 02…); <code>{"{name}"}</code> is the source&apos;s name, <code>{"{title}"}</code> the title (typed, or else the source&apos;s);{" "}
-            <code>{"{season}"}</code> and <code>{"{episode}"}</code> are the numbers in its file name; <code>\#</code> is a plain #. Enter renames, Esc cancels.
-          </>
-        ) : (
-          <>
-            Line 1 goes to the first episode, line 2 to the second, and so on{lines && lines !== count ? ` (${lines} line${lines === 1 ? "" : "s"} for ${count} episodes: the rest keep theirs)` : ""}. Ctrl+Enter renames.
-          </>
+        {l.error && (
+          <div className="msg msg-warn">
+            <CircleAlert size={14} />
+            <span>
+              {l.error}
+              {!l.group && (l.orders?.groups.length ?? 0) > 0 ? ` ${service} may list this show in fewer seasons than it was broadcast in: try another Episode order.` : ""}
+            </span>
+          </div>
         )}
-      </p>
-      {same && (state.field === "name" || linked) && (
-        <div className="msg msg-warn">
-          <CircleAlert size={14} />
-          <span>Some files would get the same name. Add ## or a placeholder, or Start would refuse them.</span>
+        <div className="table-scroll fetch-list">
+          <table className="table">
+            <thead>
+              <tr>
+                <th className="col-tick">
+                  <Checkbox on={off.size === 0} label="Tick every file" onChange={(on) => setOff(new Set(on ? [] : files.map((f) => f.id)))} />
+                </th>
+                <th>File</th>
+                <th>New title</th>
+              </tr>
+            </thead>
+            <tbody>
+              {files.map((f) => (
+                <tr key={f.id}>
+                  <td className="col-tick">
+                    <Checkbox
+                      on={!off.has(f.id)}
+                      label={`Fetch a title for ${f.name}`}
+                      onChange={(on) => {
+                        const next = new Set(off);
+                        if (on) next.delete(f.id);
+                        else next.add(f.id);
+                        setOff(next);
+                      }}
+                    />
+                  </td>
+                  <td className="muted">{f.name}</td>
+                  <td className={found.has(f.id) ? "" : "muted"}>{found.get(f.id) ?? (off.has(f.id) ? "Left as it is" : l.episodes.length ? "No match: left as it is" : "")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-      )}
-    </div>
+        <p className="muted small rename-help">
+          Titles come from {service} (only the show&apos;s name typed here is sent). Each ticked file gets the title of its episode: by the season and episode numbers in its
+          name (the output name typed for it, else the source&apos;s), or counting in list order from the first ticked file.
+          {linked ? " Names and titles are linked, so the names follow." : ""}
+        </p>
+      </div>
+    </Dialog>
   );
 }
 

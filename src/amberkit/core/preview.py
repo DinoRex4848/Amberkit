@@ -117,7 +117,7 @@ class PreviewWorker:
                 pass
 
     def render(self, script: str, frame: int, outputs: list[str], scale: int, ticket: int | None = None,
-               timeout: float = 120, encode: dict | None = None) -> dict | None:
+               timeout: float = 120, encode: dict | None = None, memory_limit: int = 0) -> dict | None:
         """Render ``frame`` of the script's ``outputs`` ("source", "result"). Returns {"frames": {name:
         {"width", "height", "data"}}, "num_frames", "encode"}, or None if a newer request came first.
 
@@ -132,7 +132,7 @@ class PreviewWorker:
             stops = self._stops
             self._ids += 1
             request = {"id": self._ids, "script": script, "frame": frame, "outputs": outputs, "scale": scale,
-                       **({"encode": encode} if encode else {})}
+                       "memory_limit": max(0, int(memory_limit)), **({"encode": encode} if encode else {})}
             for attempt in (1, 2):
                 proc = self._start()
                 assert proc.stdin and proc.stdout

@@ -308,9 +308,17 @@ def parse(path: Path, data: dict) -> MediaInfo:
     fps = _fraction(video.get("avg_frame_rate")) or _fraction(video.get("r_frame_rate"))
     duration = float(video.get("duration") or _tag_seconds(video.get("tags", {})) or fmt.get("duration") or 0)
     frames = int(video.get("nb_frames") or 0)
+    # Matroska statistics tags (NUMBER_OF_FRAMES, BPS, ...) are written once by the muxer. A file cut out of a
+    # longer one with `ffmpeg -c copy` keeps them unchanged, so they describe the whole original. When the
+    # video's frame count disagrees with its length, every statistics tag in the file is ignored.
+    stale = False
     if not frames:
         tags = video.get("tags", {})
         frames = int(tags.get("NUMBER_OF_FRAMES") or tags.get("NUMBER_OF_FRAMES-eng") or 0)
+        if frames and fps and duration:
+            expected = duration * float(fps)
+            if abs(frames - expected) > max(2.0, expected * 0.01):
+                frames, stale = 0, True
     if not frames and fps:
         frames = int(round(duration * float(fps)))
 
@@ -356,7 +364,8 @@ def parse(path: Path, data: dict) -> MediaInfo:
             fmt_text += f" {ch - 1}.1" if ch in (6, 8) else f" {ch}.0"
         lang_code = str(tags.get("language", "und")).lower()
         disposition = s.get("disposition", {})
-        count = next((tags[k] for k in ("NUMBER_OF_FRAMES", "NUMBER_OF_FRAMES-eng") if k in tags), None)
+        count = None if stale else next(
+            (tags[k] for k in ("NUMBER_OF_FRAMES", "NUMBER_OF_FRAMES-eng") if k in tags), None)
         tracks.append(Track(
             index=int(s.get("index", 0)),
             kind=kind,

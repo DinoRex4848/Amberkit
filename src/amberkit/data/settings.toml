@@ -311,7 +311,7 @@ icon = "tags"
     { value = "tvmaze", label = "TVMaze" },
     { value = "tmdb", label = "TMDB" },
   ]
-  help = "Look up titles in Metadata fetches episode titles from this service. Off until you choose one: only the show's name you type there is sent. TVMaze needs nothing more; TMDB needs a free key of your own."
+  help = "Fetch titles in Metadata fetches episode titles from this service. Off until you choose one: only the show's name you type there is sent. TVMaze needs nothing more; TMDB needs a free key of your own."
   wired = true
 
   [[category.setting]]
@@ -400,6 +400,18 @@ icon = "gauge"
   help = "0 means no limit."
 
   [[category.setting]]
+  key = "memory_limit"
+  label = "Memory limit"
+  kind = "number"
+  wired = true
+  default = 8
+  min = 0
+  max = 128
+  step = 1
+  unit = "GB"
+  help = "Caps VapourSynth's frame cache. 0 leaves VapourSynth's default (about half of system RAM). Too low a limit slows jobs with multi-frame filters; FFmpeg and the encoder are not counted."
+
+  [[category.setting]]
   key = "tile_size"
   label = "Tile size"
   kind = "choice"
@@ -464,7 +476,7 @@ icon = "box"
     { value = "static", label = "Static: one size, fastest" },
     { value = "dynamic", label = "Dynamic: a range of sizes" },
   ]
-  help = "Static builds an engine for each picture size, the fastest way. Dynamic builds one engine per model for any size up to 1920×1088 (or the largest size it meets), so a folder of mixed sizes needs one build, at a little speed. An engine built for exactly a file's size is still used when there is one, and a dynamic engine already built is used with either choice: this decides what is built when there is neither."
+  help = "Static builds an engine for each picture size, the fastest way. Dynamic builds one engine per model for any size up to 1920×1088 (or the largest size it meets), so a folder of mixed sizes needs one build, but runs about 10–15% slower. An engine built for exactly a file's size is still used when there is one, and a dynamic engine already built is used with either choice: this decides what is built when there is neither."
   wired = true
 
   [[category.setting]]

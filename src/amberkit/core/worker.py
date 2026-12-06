@@ -14,6 +14,8 @@ Kinds of step:
 
 * ``engine``: build a TensorRT engine for a model at one picture size.
 * ``convert``: convert model weights (.pth, .safetensors) into an ONNX model package.
+* ``benchmark``: time a model's engine at one picture size.
+* ``encode_benchmark``: time the encoder alone at the output size (see core/encode_bench.py).
 * ``vapoursynth``: run a job script and pipe its frames into FFmpeg.
 * ``ffmpeg``: run FFmpeg alone, reading its ``-progress`` output.
 * ``measure``: run a script (on a blank picture) and report the size, length and frame rate it gives.
@@ -38,6 +40,7 @@ from pathlib import Path
 from .tools import CREATE_FLAGS
 
 PROGRESS_EVERY = 0.5  # seconds
+RATE_WINDOW = 10.0  # seconds the shown speed is averaged over
 
 
 def emit(kind: str, **payload) -> None:
@@ -50,15 +53,20 @@ def log(text: str, level: str = "info") -> None:
 
 
 class Rate:
-    """Frames per second over the last few seconds."""
+    """Frames per second averaged over the last RATE_WINDOW seconds, so the
+    speed shown in the queue is steady rather than frame-to-frame noise."""
 
-    def __init__(self) -> None:
-        self.samples: deque[tuple[float, int]] = deque(maxlen=20)
+    def __init__(self, window: float = RATE_WINDOW) -> None:
+        self.window = window
+        self.samples: deque[tuple[float, int]] = deque()
         self.last = 0.0
 
     def update(self, frame: int, total: int, force: bool = False) -> None:
         now = time.monotonic()
         self.samples.append((now, frame))
+        # Keep one sample at or before the window's start, so the span is a full window.
+        while len(self.samples) > 2 and now - self.samples[1][0] >= self.window:
+            self.samples.popleft()
         if not force and now - self.last < PROGRESS_EVERY:
             return
         self.last = now
@@ -69,6 +77,23 @@ class Rate:
 
 #: Encoder chatter FFmpeg prints even at -loglevel warning.
 NOISE = ("Svt[info]", "x265 [info]", "x264 [info]")
+
+
+#: Windows NTSTATUS out-of-memory exit codes (STATUS_NO_MEMORY, STATUS_COMMITMENT_LIMIT), signed and unsigned.
+WIN_OOM_CODES = (-1073741801, 3221225495, -1073741523, 3221225773)
+
+
+def _signal_reason(name: str, code: int | None) -> str:
+    """Plain-language reason when a child process was killed by the OS (for example, out of memory)."""
+    if code is None or code == 0:
+        return ""
+    if sys.platform != "win32" and code < 0:
+        if code == -9:
+            return f"{name} was killed by the system (usually out of memory)."
+        return f"{name} stopped unexpectedly (signal {-code})."
+    if sys.platform == "win32" and code in WIN_OOM_CODES:
+        return f"{name} ran out of memory."
+    return ""
 
 
 def _drain(stream, keep: deque) -> None:
@@ -105,8 +130,9 @@ def run_benchmark(job: dict) -> int:
     import numpy as np
     import tensorrt as trt
 
-    from .trt_runtime import Session
+    from .trt_runtime import Session, use_blocking_sync
 
+    use_blocking_sync()
     path = Path(job["engine"])
     engine = trt.Runtime(trt.Logger(trt.Logger.ERROR)).deserialize_cuda_engine(path.read_bytes())
     if engine is None:
@@ -139,6 +165,111 @@ def run_benchmark(job: dict) -> int:
     return 0
 
 
+def _cpu_seconds(proc: subprocess.Popen) -> float | None:
+    """CPU time a finished child used (all its threads) on Windows, from its process handle (still open after
+    wait). Returns None elsewhere, where the caller reads ``os.times()`` children's times before and after."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    times = [wintypes.FILETIME() for _ in range(4)]
+    handle = getattr(proc, "_handle", None)
+    if handle is None:
+        return None
+    fn = ctypes.windll.kernel32.GetProcessTimes
+    fn.argtypes = [wintypes.HANDLE, *(ctypes.POINTER(wintypes.FILETIME),) * 4]
+    fn.restype = wintypes.BOOL
+    if not fn(wintypes.HANDLE(int(handle)), *[ctypes.byref(t) for t in times]):
+        return None
+    as_seconds = lambda t: ((t.dwHighDateTime << 32) | t.dwLowDateTime) / 1e7  # noqa: E731 - 100 ns units
+    return as_seconds(times[2]) + as_seconds(times[3])
+
+
+def run_encode_benchmark(job: dict) -> int:
+    """Time the encoder alone at the output size (see core/encode_bench.py): write the frames out first, then
+    encode them with the recipe's arguments, reading FFmpeg's -progress output."""
+    import vapoursynth as vs
+
+    from . import encode_bench
+
+    folder = Path(job["folder"])
+    script = folder / "bench.vpy"
+    script.write_text(job["script"], encoding="utf-8")
+    frames_file, out = folder / "frames.y4m", folder / "encoded.mkv"
+    try:
+        namespace = {"__file__": str(script), "__name__": "__vapoursynth__"}
+        exec(compile(script.read_text(encoding="utf-8"), str(script), "exec"), namespace)
+        clip = vs.get_output(0)
+        if isinstance(clip, vs.VideoOutputTuple):
+            clip = clip.clip
+        total = clip.num_frames
+        need = clip.width * clip.height * total * (3 if clip.format.bits_per_sample > 8 else 1.5)
+        if shutil.disk_usage(folder).free < need * 1.2 + 500_000_000:
+            raise RuntimeError(f"There is not enough free disk space for the test frames ({need / 1e9:.1f} GB) "
+                               f"in {folder.parent}. Free some space and try again.")
+
+        def prepared(done: int, all_: int) -> None:
+            emit("stage", text=f"Preparing frames: {done} of {all_}", percent=round(25 * done / max(1, all_), 1))
+
+        with frames_file.open("wb") as fh:
+            clip.output(fh, y4m=True, progress_update=prepared)
+        log(f"Encoding {total} frames at {clip.width}×{clip.height}.")
+
+        cmd = encode_bench.ffmpeg_command(job["ffmpeg"], frames_file, job["video_args"], out)
+        errors: deque[str] = deque(maxlen=40)
+        before = os.times()
+        started = time.monotonic()
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                creationflags=CREATE_FLAGS)
+        reader = threading.Thread(target=_drain, args=(proc.stderr, errors), daemon=True)
+        reader.start()
+        samples: list[tuple[float, int]] = []
+        for raw in iter(proc.stdout.readline, b""):
+            line = raw.decode("utf-8", errors="replace").strip()
+            if line.startswith("frame="):
+                try:
+                    done = int(line[6:])
+                except ValueError:
+                    continue
+                samples.append((time.monotonic(), done))
+                emit("stage", text=f"Encoding: {done} of {total} frames",
+                     percent=round(25 + 74 * done / max(1, total), 1))
+        code = proc.wait()
+        ended = time.monotonic()
+        reader.join(timeout=5)
+        if code != 0:
+            if errors:
+                print("FFmpeg failed:\n" + "\n".join(errors), file=sys.stderr)
+            killed = _signal_reason("FFmpeg", code)
+            if killed:
+                print(killed, file=sys.stderr)
+            elif not errors:
+                print(f"FFmpeg stopped with code {code}.", file=sys.stderr)
+            return code or 1
+        after = os.times()
+        cpu = _cpu_seconds(proc)
+        if cpu is None and sys.platform != "win32":
+            cpu = (after.children_user - before.children_user) + (after.children_system - before.children_system)
+        fps = encode_bench.steady_fps(samples, total, started, ended)
+        cores = cpu / (ended - started) if cpu else None
+        seconds = total * clip.fps.denominator / clip.fps.numerator if clip.fps.numerator else total / 24
+        kbps = out.stat().st_size * 8 / 1000 / max(seconds, 1e-6) if out.is_file() else 0.0
+        result = encode_bench.result(fps, cores, kbps, total, clip.width, clip.height, job["format"],
+                                     job["video_args"], job.get("source_name", ""))
+        encode_bench.store(job["key"], result, Path(job["results"]))
+        emit("benchmark", fps=round(fps, 2))
+        about = f" using about {cores:.1f} CPU cores" if cores else ""
+        log(f"The encoder ran at {fps:.1f} frames per second at {clip.width}×{clip.height}{about}.", "ok")
+        return 0
+    finally:
+        for path in (frames_file, out):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def run_convert(job: dict) -> int:
     from . import convert
 
@@ -147,9 +278,47 @@ def run_convert(job: dict) -> int:
     return 0
 
 
+#: Hardware video encoders that barely touch the CPU, so VapourSynth can use most of it.
+_HW_ENCODER_SUFFIXES = ("_nvenc", "_qsv", "_amf", "_vaapi", "_videotoolbox")
+
+
+def _vs_threads(ffmpeg_cmd: list[str], cpus: int | None = None) -> int:
+    """VapourSynth worker threads for a job piped into FFmpeg.
+
+    VapourSynth defaults to every logical thread, which oversubscribes the CPU
+    when a software encoder (SVT-AV1, x265, x264) runs alongside heavy VS
+    filters. Capping VS to half the logical threads (the physical core count on
+    SMT CPUs) avoids thread and cache contention while keeping plenty of
+    headroom for filters; hardware encoders barely use the CPU and leave nearly
+    all threads free for VS.
+    """
+    total = cpus if cpus is not None else (os.cpu_count() or 4)
+    codec = ""
+    for i, arg in enumerate(ffmpeg_cmd[:-1]):
+        if arg in ("-c:v", "-vcodec", "-codec:v"):
+            codec = ffmpeg_cmd[i + 1].lower()
+            break
+    if codec.endswith(_HW_ENCODER_SUFFIXES):
+        return max(2, total - 2)
+    return max(2, total // 2)
+
+
+def _enable_cuda_blocking_sync() -> None:
+    """Ask CUDA to sleep instead of spin-waiting when syncing, without importing TensorRT."""
+    try:
+        from cuda.bindings import runtime as cr
+
+        cr.cudaSetDeviceFlags(cr.cudaDeviceScheduleBlockingSync)
+    except Exception:  # noqa: BLE001 - CPU-only install or context already created
+        pass
+
+
 def run_vapoursynth(job: dict) -> int:
     import vapoursynth as vs
 
+    _enable_cuda_blocking_sync()
+    threads = _vs_threads(job.get("ffmpeg", []))
+    vs.core.num_threads = threads
     script = Path(job["script"])
     namespace = {"__file__": str(script), "__name__": "__vapoursynth__"}
     exec(compile(script.read_text(encoding="utf-8"), str(script), "exec"), namespace)
@@ -157,7 +326,7 @@ def run_vapoursynth(job: dict) -> int:
     if isinstance(clip, vs.VideoOutputTuple):
         clip = clip.clip
     total = clip.num_frames
-    log(f"Script ready: {clip.width}×{clip.height}, {total} frames.")
+    log(f"Script ready: {clip.width}×{clip.height}, {total} frames ({vs.core.num_threads} VS threads).")
 
     errors: deque[str] = deque(maxlen=40)
     proc = subprocess.Popen(job["ffmpeg"], stdin=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -169,11 +338,21 @@ def run_vapoursynth(job: dict) -> int:
         clip.output(proc.stdin, y4m=True, progress_update=lambda done, all_: rate.update(done, all_))
         proc.stdin.close()
     except (BrokenPipeError, OSError, vs.Error) as exc:
-        proc.kill()
-        proc.wait()
+        died = proc.poll()
+        if died is None:
+            proc.kill()
+            proc.wait()
         reader.join(timeout=2)
-        detail = "\n".join(errors) or str(exc)
-        print(f"The encode stopped: {detail}", file=sys.stderr)
+        for line in errors:
+            log(line, "warn")
+        killed = _signal_reason("FFmpeg", died)
+        if killed:
+            print(killed, file=sys.stderr)
+        elif isinstance(exc, vs.Error):
+            print(f"The VapourSynth script stopped: {exc}", file=sys.stderr)
+        else:
+            detail = "\n".join(errors) or str(exc)
+            print(f"The encode stopped: {detail}", file=sys.stderr)
         return 1
     code = proc.wait()
     reader.join(timeout=5)
@@ -181,7 +360,13 @@ def run_vapoursynth(job: dict) -> int:
     for line in errors:
         log(line, "warn")
     if code != 0:
-        print("FFmpeg failed:\n" + "\n".join(errors), file=sys.stderr)
+        if errors:
+            print("FFmpeg failed:\n" + "\n".join(errors), file=sys.stderr)
+        killed = _signal_reason("FFmpeg", code)
+        if killed:
+            print(killed, file=sys.stderr)
+        elif not errors:
+            print(f"FFmpeg stopped with code {code}.", file=sys.stderr)
         return code or 1
     return 0
 
@@ -266,6 +451,8 @@ def run_preview(folder: Path) -> int:
     import numpy as np
     import vapoursynth as vs
 
+    _enable_cuda_blocking_sync()
+    default_cache = vs.core.max_cache_size
     folder.mkdir(parents=True, exist_ok=True)
     opened: OrderedDict[str, dict] = OrderedDict()
     stdin = sys.stdin.buffer
@@ -276,6 +463,8 @@ def run_preview(folder: Path) -> int:
             continue
         rid = req.get("id")
         script = str(req.get("script") or "")
+        limit_gb = max(0, int(req.get("memory_limit") or 0))
+        vs.core.max_cache_size = min(default_cache, limit_gb * 1024) if limit_gb else default_cache
         try:
             outs = opened.get(script)
             if outs is None:
@@ -423,7 +612,13 @@ def run_ffmpeg(job: dict) -> int:
     for line in errors:
         log(line, "warn")
     if code != 0:
-        print("FFmpeg failed:\n" + "\n".join(errors), file=sys.stderr)
+        if errors:
+            print("FFmpeg failed:\n" + "\n".join(errors), file=sys.stderr)
+        killed = _signal_reason("FFmpeg", code)
+        if killed:
+            print(killed, file=sys.stderr)
+        elif not errors:
+            print(f"FFmpeg stopped with code {code}.", file=sys.stderr)
         return code or 1
     rate.update(total, total, force=True)
     return 0
@@ -472,7 +667,8 @@ def main(argv: list[str]) -> int:
         _end_with_parent()
     argv = [a for a in argv if a != "--watch-parent"]
     job = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
-    runner = {"engine": run_engine, "convert": run_convert, "benchmark": run_benchmark, "vapoursynth": run_vapoursynth,
+    runner = {"engine": run_engine, "convert": run_convert, "benchmark": run_benchmark,
+              "encode_benchmark": run_encode_benchmark, "vapoursynth": run_vapoursynth,
               "ffmpeg": run_ffmpeg, "measure": run_measure, "test": run_test,
               "runtime": run_runtime, "index": run_index}[job["kind"]]
     try:

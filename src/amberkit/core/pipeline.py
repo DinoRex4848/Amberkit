@@ -322,13 +322,17 @@ def _keep_hdr(source: Path, info: MediaInfo, recipe: dict, video_args: list[str]
                          hdr_params(info, style))
 
 
-def _encode_preview(video_args: list[str], depth: int, matrix: str, rng: str, rgb: bool) -> dict:
-    """What Preview Encode needs: the picture in the encoder's format, and the encoder's own arguments."""
+def _encode_preview(video_args: list[str], depth: int, matrix: str, rng: str, rgb: bool,
+                    size: tuple[int, int], source_rgb: bool | None = None) -> dict:
+    """What Preview Encode and the encoding benchmark need: the picture in the encoder's format, the encoder's
+    own arguments, and the size of the picture FFmpeg is handed (before any -vf in the arguments)."""
     fmt = {8: "YUV420P8", 12: "YUV420P12"}.get(depth, "YUV420P10")
     left = f", matrix_s={matrix!r}" if rgb else ""
     return {"to_encoder": f"clip = core.resize.Bicubic(clip, format=vs.{fmt}, range_s={rng!r}{left}, "
                           "dither_type='error_diffusion')",
-            "video_args": list(video_args), "format": fmt, "matrix": matrix, "range": rng}
+            "video_args": list(video_args), "format": fmt, "matrix": matrix, "range": rng,
+            "rgb": rgb if source_rgb is None else source_rgb,
+            "width": size[0], "height": size[1]}
 
 
 def display_source_line(info: MediaInfo) -> str:
@@ -361,10 +365,13 @@ def _colour_tags(info: MediaInfo, video_args: list[str], matrix: str = "") -> li
 
 #: The muxer may let one stream run at most this far ahead of another (microseconds).
 INTERLEAVE_DELTA = "1000000"
-#: With audio converted, 0: the muxer waits for every stream and writes in time order. With 1s, the
-#: encoded audio is written up to ten seconds ahead while the video encoder empties its lookahead at
-#: the end (copied audio is held back by FFmpeg until then, so it does not need this).
-INTERLEAVE_STRICT = "0"
+#: With audio converted, allow up to 30 seconds (microseconds). With 1s, encoded audio is written up
+#: to ~13 seconds ahead while a slow video encoder (SVT-AV1) empties its lookahead (copied audio is
+#: held back by FFmpeg until then, so it does not need this). Using 0 (unlimited) would instead stall
+#: writing to disk forever whenever a sparse subtitle track ends early in the file, buffering the rest
+#: of the episode in RAM until OOM; 30 seconds covers slow encoder lookaheads while capping subtitle-gap
+#: buffering to a few dozen MB.
+INTERLEAVE_STRICT = "30000000"
 
 
 #: How much earlier than -ss FFmpeg seeks when a video has B-frames (3/23 of a second, in its source).
@@ -684,7 +691,8 @@ def plan_job(
         if encode_on:
             rgb = is_rgb(info)
             rng = "full" if info.color_range == "pc" and not rgb else "limited"
-            plan.encode_preview = _encode_preview(video_args, depth, matrix_of(info), rng, rgb)
+            plan.encode_preview = _encode_preview(video_args, depth, matrix_of(info), rng, rgb,
+                                                 (info.width, info.height))
         plan.size = None if resizes else (info.width, info.height)
         plan.route = ROUTE_FFMPEG if encode_on else ROUTE_REMUX
         chapters: list[str] = []
@@ -719,23 +727,32 @@ def plan_job(
         return plan
 
     plan.route = ROUTE_VS
+    mem_gb = max(0, int(settings.get("queue.memory_limit") or 0))
+    cache_lines = ([f"core.max_cache_size = min(core.max_cache_size, {mem_gb * 1024})  # {mem_gb} GB cap"]
+                   if mem_gb else [])
     lines = [
         f"# Amberkit job script for {one_line(source.name)}",
         "# Run it by hand with:  vspipe -c y4m <this file> - | ffmpeg -i - ...",
         "import vapoursynth as vs",
         "from amberkit.core.vs_layers import model, recover_detail, to_16bit",
         "core = vs.core",
+        *cache_lines,
+        "before = None",
         "",
         source_line(source, index_dir),
     ]
     plan.script_head = list(lines)
     if trim is not None:
         lines += [f"clip = clip[{first}:{last + 1}]  # trim: frames {first} to {last}"]
+    lines += ["original = clip"]
+    layers_start = len(lines)
     # The same script on a blank picture of the source's shape, with each model as a plain enlargement:
     # it tells the size after filters that change it, without opening the file or running a model.
-    mlines = [*lines[2:5], f"clip = core.std.BlankClip(format=vs.{vs_format(info.pix_fmt)}, width={info.width}, "
+    mlines = ["import vapoursynth as vs", "from amberkit.core.vs_layers import model, recover_detail, to_16bit",
+              "core = vs.core", "before = None",
+              f"clip = core.std.BlankClip(format=vs.{vs_format(info.pix_fmt)}, width={info.width}, "
               f"height={info.height}, length={max(1, kept)}, fpsnum={fps.numerator}, "
-              f"fpsden={fps.denominator}, keep=True)"]
+              f"fpsden={fps.denominator}, keep=True)", "original = clip"]
     matrix = matrix_of(info)
     rgb_source = is_rgb(info)
     rng = "full" if info.color_range == "pc" and not rgb_source else "limited"
@@ -824,12 +841,19 @@ def plan_job(
                 lines += [f"up = model(rgb, {engine_text!r}, sessions=1)"]
             else:
                 lines += [f"up = model(rgb, {engine_text!r})"]
-            lines += [f"clip = core.resize.Bicubic(up, format=vs.YUV444PS, matrix_s={matrix!r})"]
-            mlines += [f"clip = core.resize.Point(clip, width=clip.width * {m.scale}, height=clip.height * {m.scale}, "
+            if n < len(layers):
+                lines += [f"clip = core.resize.Bicubic(up, format=vs.YUV444PS, matrix_s={matrix!r})"]
+                in_yuv_float = True
+                clip_rgb = False
+            else:
+                # Last layer: skip the extra 4K YUV444PS pass; the final line converts RGB straight to the encoder's YUV.
+                lines += ["clip = up"]
+                in_yuv_float = False
+                clip_rgb = True
+            mlines += ["before = core.resize.Point(clip, format=vs.YUV444PS)",
+                       f"clip = core.resize.Point(clip, width=clip.width * {m.scale}, height=clip.height * {m.scale}, "
                        "format=vs.YUV444PS)"]
             before = "before"
-            in_yuv_float = True
-            clip_rgb = False
             resized_after_model = False
             width, height = width * m.scale, height * m.scale
         elif kind == "recover":
@@ -864,6 +888,15 @@ def plan_job(
                                                  f"{', '.join(missing)}, which is not installed. Run the setup script "
                                                  "again, or add the plugin in Settings > Tools & runtime."))
                 continue
+            if layer.get("needs_model"):
+                if before is None:
+                    if not model_tried:
+                        problems.append(Problem("error", f"{title} needs a Model layer above it."))
+                    continue
+                if resized_after_model:
+                    problems.append(Problem("error", f"{title} compares with the picture from before the model, so it "
+                                                     "must sit above any layer that crops or resizes after the model."))
+                    continue
             code = filter_lines(layer, n, matrix)
             has_filter = True
             if layer.get("format") == "yuv16":
@@ -905,14 +938,15 @@ def plan_job(
     out_fmt = {8: "vs.YUV420P8", 12: "vs.YUV420P12"}.get(depth, "vs.YUV420P10")
     # An RGB source that no model turned into YUV needs the matrix here.
     rgb_left = f", matrix_s={matrix!r}" if clip_rgb else ""
-    plan.script_layers = lines[len(plan.script_head) + (1 if trim is not None else 0):]
+    plan.script_layers = lines[layers_start:]
     to_encoder = (f"clip = core.resize.Bicubic(clip, format={out_fmt}, range_s={rng!r}{rgb_left}, "
                   "dither_type='error_diffusion')")
     # The preview shows what the encoder gets, turned into RGB for the screen.
     plan.display_lines = [to_encoder, f"clip = core.resize.Bicubic(clip, format=vs.RGB24, matrix_in_s={matrix!r}, "
                                       f"range_in_s={rng!r}, dither_type='error_diffusion')"]
     lines += ["", "# To the encoder", to_encoder, "clip.set_output()", ""]
-    plan.encode_preview = _encode_preview(video_args, depth, matrix, rng, clip_rgb)
+    plan.encode_preview = _encode_preview(video_args, depth, matrix, rng, clip_rgb, (width, height),
+                                          source_rgb=rgb_source)
     plan.size = None if resizes else (width, height)
     plan.script = "\n".join(lines)
     # The picture from VapourSynth starts at 0. Where the source's video starts after its audio, it is

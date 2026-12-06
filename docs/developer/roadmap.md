@@ -19,17 +19,6 @@ The Library's lists are flat today. VS filters carry a fixed `category` (Denoise
 - **How it looks and works:** collapsible headings, whether groups remember being folded, how an item is moved (drag, or a right-click "Move to group"), and whether the built-ins start in a folded "Built-in" group.
 - **How it fits with today's filter categories:** keep them as the default groups, or replace them.
 
-### Encoding benchmark
-
-During an export there is one fps counter for the whole job, so there is no telling whether the model or the encoder is the slow part. The model side can already be measured (Benchmark in a model's menu). Wanted: the same for encoding. Encode a short stretch at the **output resolution** with the recipe's encoder settings, and report the encoder's fps on its own, beside the model's figure.
-
-Details to settle when building it:
-
-- **What to encode.** Real frames, because a test pattern encodes unrealistically fast. For example, a few seconds of the selected file, scaled to the output size by a cheap resize so the model is not involved.
-- **Where it lives.** Encode, beside the encoder settings, or a profile's menu in the Library.
-- **What is kept.** Results stored like model benchmarks, per encoder settings and size.
-- **During a job.** Possibly show which side is holding the other up. vspipe feeds FFmpeg through a pipe, so the job runs at the slower of the two.
-
 ### Small things DinoRex may add
 
 Room for the "little things here and there" found in use. Add them here as they come up.
@@ -79,6 +68,7 @@ Smaller gaps in what exists. Details in [follow-ups.md](follow-ups.md) where lin
 - **Preview:** a tone-mapped view for HDR sources (preview only), and the frame after the layer being edited shown beside the script editor.
 - **Saving on close:** a change made in the last moment before closing a very large project can be lost (follow-ups, milestone 2 review).
 - **Startup:** the last folder is probed before the window shows; for very large folders, probe in the background.
+- **Which side holds a job back, during a job:** the encoder benchmark (right-click Encode) measures the encoder alone, beside each model's benchmark. A job could also show live whether VapourSynth or FFmpeg is waiting on the other.
 - **A stale comment:** `core/encode.py` says Keep HDR "is not wired yet (milestone 2)"; it is.
 
 ## Models

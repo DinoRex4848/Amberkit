@@ -1,13 +1,11 @@
 /**
- * Renaming several episodes at once with a pattern, as a file manager's bulk rename does.
+ * Batch renaming episodes, and reading episode numbers out of file names.
  *
- *   Jujutsu Kaisen S02E##     ->  Jujutsu Kaisen S02E01, S02E02, ...
+ *   Attack on Titan S02E(26,37)   ->  Attack on Titan S02E26, S02E27 … S02E37
  *
- * - A run of ``#`` is a number, counting up from the start number, one per file in list order, padded with
- *   zeros to the run's length (``###`` gives 001). ``\#`` is a plain ``#``.
- * - ``{name}`` is the source's file name without its extension, ``{title}`` the source's title.
- * - ``{season}`` and ``{episode}`` are the numbers found in the source's name (S01E05, 1x05, E05, " - 05"),
- *   padded to two digits (``{episode:3}`` pads to three); empty when the name has none.
+ * A counter ``(start,end)`` counts up by one for each episode, starting at ``start`` and padded with zeros to
+ * at least two digits (and to as many as ``end`` has). After ``end`` the counter has run out: the episodes
+ * left over are not renamed. Anything else is kept as typed, brackets without a comma ("(2019)") included.
  */
 
 export interface RenameFile {
@@ -18,6 +16,39 @@ export interface RenameFile {
 }
 
 const pad = (n: number, width: number) => String(n).padStart(width, "0");
+
+/** A counter: "(1,25)", spaces allowed inside. */
+const COUNTER = /\(\s*(\d{1,6})\s*,\s*(\d{1,6})\s*\)/g;
+
+/** Whether a pattern has a counter (else every episode would get the same name). */
+export function hasCounter(pattern: string): boolean {
+  return new RegExp(COUNTER.source).test(pattern);
+}
+
+/** The name a pattern gives the episode at ``index`` (0 for the first ticked one), or undefined once a
+ *  counter has passed its end. */
+export function batchName(pattern: string, index: number): string | undefined {
+  let past = false;
+  const out = pattern.replace(COUNTER, (_, a: string, b: string) => {
+    const [first, last] = [Number(a), Number(b)];
+    const n = first + index;
+    if (n > Math.max(first, last)) past = true;
+    return pad(n, Math.max(2, a.length, b.length));
+  });
+  return past ? undefined : out;
+}
+
+/** Where new text goes in a box: in place of what it holds, or before or after it. */
+export type Place = "replace" | "before" | "after";
+
+/** Joins new text to what a box already holds, with " - " between them: "Jujutsu Kaisen E48" after which
+ *  "Execution" goes gives "Jujutsu Kaisen E48 - Execution". An empty box just gets the new text. */
+export function combine(existing: string, text: string, place: Place): string {
+  const [old, add] = [existing.trim(), text.trim()];
+  if (place === "replace" || !old) return add;
+  if (!add) return old;
+  return place === "before" ? `${add} - ${old}` : `${old} - ${add}`;
+}
 
 /** The season and episode numbers in a file name, when it has them. */
 export function episodeOf(name: string): { season?: number; episode?: number } {
@@ -31,53 +62,6 @@ export function episodeOf(name: string): { season?: number; episode?: number } {
   m = stem.match(/ - (\d{1,4})(?:v\d)?(?:[ ._[(]|$)/);
   if (m) return { episode: Number(m[1]) };
   return {};
-}
-
-/** The name a pattern gives the file at ``index`` (0 for the first) of a list numbered from ``start``. */
-export function expand(pattern: string, file: RenameFile, index: number, start = 1): string {
-  const found = episodeOf(file.name);
-  const stem = file.name.replace(/\.[^.]+$/, "");
-  let out = "";
-  for (let i = 0; i < pattern.length; ) {
-    const c = pattern[i];
-    if (c === "\\" && pattern[i + 1] === "#") {
-      out += "#";
-      i += 2;
-    } else if (c === "#") {
-      let width = 0;
-      while (pattern[i] === "#") {
-        width++;
-        i++;
-      }
-      out += pad(start + index, width);
-    } else if (c === "{") {
-      const end = pattern.indexOf("}", i);
-      const token = end > i ? pattern.slice(i + 1, end) : "";
-      const [key, size] = token.split(":");
-      const width = Math.max(1, Math.min(6, Number(size) || 2));
-      let value: string | null = null;
-      if (key === "name") value = stem;
-      else if (key === "title") value = file.title;
-      else if (key === "season") value = found.season === undefined ? "" : pad(found.season, width);
-      else if (key === "episode") value = found.episode === undefined ? "" : pad(found.episode, width);
-      if (value === null) {
-        out += c; // not a placeholder: kept as typed
-        i++;
-      } else {
-        out += value;
-        i = end + 1;
-      }
-    } else {
-      out += c;
-      i++;
-    }
-  }
-  return out;
-}
-
-/** Whether a pattern uses anything that changes from file to file (else every file would get one name). */
-export function varies(pattern: string): boolean {
-  return /(^|[^\\])#/.test(pattern) || /\{(name|title|season|episode)(:\d+)?\}/.test(pattern);
 }
 
 /** A show's name guessed from a file, for looking up its episode titles: the part of its title (or else

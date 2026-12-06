@@ -52,6 +52,34 @@ def test_tmdb_uses_the_key_and_asks_per_season(answers):
         titles.search("tmdb", "x", "")
 
 
+def test_tmdb_episode_groups_number_episodes_their_own_way(answers):
+    """A long anime TMDB lists as one season, with its broadcast seasons in an episode group."""
+    answers["https://api.themoviedb.org/3/tv/95479/episode_groups"] = {"results": [
+        {"id": "64a3fc4fe9da6900ae2fa807", "type": 6, "name": "Seasons", "group_count": 4, "episode_count": 64},
+        {"id": "../bad", "type": 6, "name": "x"}]}
+    answers["https://api.themoviedb.org/3/tv/95479"] = {"seasons": [{"season_number": 0}, {"season_number": 1}]}
+    answers["https://api.themoviedb.org/3/tv/episode_group/64a3fc4fe9da6900ae2fa807"] = {"groups": [
+        {"order": 0, "name": "Specials", "episodes": [{"order": 0, "name": "New Year's Special"}]},
+        {"order": 3, "name": "Season 3: Part 1", "episodes": [{"order": 1, "name": "One More Time"},
+                                                              {"order": 0, "name": "Execution"}]},
+        {"order": 4, "name": "Season 3: Part 2", "episodes": [{"order": None, "name": "Part 2 Ep 1"},
+                                                              {"order": 1, "name": "Part 2 Ep 2"}]}]}
+    found = titles.orders("tmdb", "95479", "abc")
+    assert found["seasons"] == [0, 1]
+    assert found["groups"] == [{"id": "64a3fc4fe9da6900ae2fa807", "name": "Seasons", "kind": "production order",
+                                "seasons": 4, "episodes": 64}]
+    eps = titles.episodes("tmdb", "95479", [3], "abc", "64a3fc4fe9da6900ae2fa807")
+    assert eps == [
+        {"season": 3, "episode": 1, "title": "Execution"},
+        {"season": 3, "episode": 2, "title": "One More Time"},
+        {"season": 3, "episode": 3, "title": "Part 2 Ep 1"},
+        {"season": 3, "episode": 4, "title": "Part 2 Ep 2"},
+    ]
+    with pytest.raises(titles.TitleError, match="episode order"):
+        titles.episodes("tmdb", "95479", [3], "abc", "../x")
+    assert titles.orders("tvmaze", "41164") == {"seasons": [], "groups": []}
+
+
 def test_lookup_problems_are_plain(answers):
     with pytest.raises(titles.TitleError, match="Type the show"):
         titles.search("tvmaze", "   ")

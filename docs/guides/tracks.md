@@ -86,7 +86,7 @@ These rules arrange a file's tracks before you touch them. They change nothing y
 | Mark signs and songs subtitles as forced | Subtitles that look like signs and songs only are marked Forced, so they show even with subtitles off. |
 | Track naming style | **Keep the source's names**, or name each track by its language (*Japanese*, *English (Signs & Songs)*), language and channels (*Japanese 2.0*), or language and format (*Japanese · FLAC 2.0*). |
 
-**Signs and songs** subtitles are told apart by name (signs, songs or forced in the track's name) or by size: a track with a quarter of the lines of the largest track in its language, or fewer, is taken to be signs and songs only. The line counts come from the statistics most Matroska files carry; without them, only the name counts.
+**Signs and songs** subtitles are told apart by name (signs, songs or forced in the track's name) or by size: a track with a quarter of the lines of the largest track in its language, or fewer, is taken to be signs and songs only. The line counts come from the statistics most Matroska files carry; without them, only the name counts (and when they were left over from a longer file the track was cut from, they are ignored).
 
 Tracks the rules leave out are unticked in the editor, so you can see them and tick them back. A job takes the arrangement the editor showed when Start was pressed: changing a rule afterwards does not change jobs already in the queue. Files of one layout all start from the arrangement its first file gets, and a file added later (or found by a refresh) takes the arrangement of the files already in its layout and group.
 

@@ -39,7 +39,7 @@ Each can be remembered with **Remember my answers**, and changed later in Settin
 
 ## 5. Watch the queue
 
-The queue below the preview shows each job with its speed and time left. The first job for a model at a new picture size is preceded by an **engine build**, which takes from seconds to a few minutes and happens once.
+The queue below the preview shows each job with its speed, averaged over the last 10 seconds, and time left. The first job for a model at a new picture size is preceded by an **engine build**, which takes from seconds to a few minutes and happens once.
 
 - The **Log** tab lists what happened.
 - The **Report** tab shows where each output went, and the exact VapourSynth script and FFmpeg command it ran. Double-click a job to open its report.
