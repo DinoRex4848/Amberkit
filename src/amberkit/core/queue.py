@@ -203,6 +203,15 @@ class Queue:
         self.before_gpu: Callable[[], None] = lambda: None
         #: Called when a file job has written its output, so the project can remember where.
         self.after_output: Callable[[Job], None] = lambda job: None
+        #: Called when the queue runs out of work after running at least one file job (not while paused with
+        #: jobs left, nor when the app closes), with how many jobs were done, failed and cancelled.
+        self.on_finished: Callable[[dict], None] = lambda summary: None
+        #: Called as each job starts (a countdown to sleep or shut down stops: there is work again).
+        self.on_job_start: Callable[[], None] = lambda: None
+        #: The jobs that ended since the queue was last idle, for ``on_finished``.
+        self._ended: list[Job] = []
+        #: Settings > Queue & performance > Process priority, read when each job starts.
+        self._low_priority = False
         self._session = time.strftime("%Y%m%d-%H%M%S")
         self._thread = threading.Thread(target=self._run, name="amberkit-queue", daemon=True)
         self._thread.start()
@@ -471,6 +480,7 @@ class Queue:
             if any(d and d.state in ("failed", "cancelled") for d in deps):
                 job.state, job.detail, job.finished = "failed", "Its engine could not be built", time.time()
                 self.log(f"{job.name}: not started, because the engine it needs could not be built.", "danger")
+                self._ended.append(job)
                 failed = True
                 continue
             if all(d is None or d.state == "done" for d in deps):
@@ -492,6 +502,7 @@ class Queue:
                 job.state, job.detail, job.started = "running", "Starting", time.time()
             self.changed()
             try:
+                self.on_job_start()
                 self._run_job(job)
             except Exception as exc:  # a planning or file error: say what happened, keep the queue going
                 with self._lock:
@@ -501,10 +512,28 @@ class Queue:
                 with self._lock:
                     self._proc = None
                     job.finished = time.time()
+                    self._ended.append(job)
                 self.changed()
+                self._maybe_finished()
+
+    def _maybe_finished(self) -> None:
+        """Tell ``on_finished`` when nothing is left to run, if a file job was among what ran and did not just
+        get cancelled (cancelling the last jobs by hand is not the queue finishing its work)."""
+        with self._lock:
+            if self._stopping or any(j.state in ACTIVE for j in self._jobs):
+                return
+            ended, self._ended = self._ended, []
+        if not any(j.kind == "video" and j.state in ("done", "failed") for j in ended):
+            return
+        summary = {state: sum(1 for j in ended if j.state == state) for state in ("done", "failed", "cancelled")}
+        try:
+            self.on_finished(summary)
+        except Exception as exc:  # noqa: BLE001 - a notification must never stop the queue
+            self.log(f"Could not act on the queue finishing: {exc}", "warn")
 
     def _run_job(self, job: Job) -> None:
         ctx = self._context()
+        self._low_priority = ctx.settings.get("queue.priority") == "low"
         job.folder = ctx.jobs_dir / f"{self._session}-{job.id}"
         job.folder.mkdir(parents=True, exist_ok=True)
         if self._uses_gpu(job):
@@ -868,6 +897,9 @@ class Queue:
     def _spawn(self, job: Job, spec: dict) -> bool:
         """Run a worker for ``job``. Returns True on success; on failure sets the job's state."""
         assert job.folder
+        if self._low_priority and job.kind not in ("benchmark", "encode_benchmark"):
+            # Benchmarks measure speed, so they run at normal priority whatever the setting says.
+            spec = {**spec, "priority": "low"}
         spec_path = job.folder / "job.json"
         spec_path.write_text(json.dumps(spec, indent=2), encoding="utf-8")
         errors: deque[str] = deque(maxlen=30)

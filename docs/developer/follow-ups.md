@@ -43,7 +43,6 @@ Frames go to FFmpeg as Y4M, which has one frame rate. A variable-frame-rate sour
 
 ### Not wired in milestone 1
 
-- **Jobs at once** (Settings > Queue & performance) is fixed at one job. Two GPU jobs at once rarely helps; an engine build next to an encode could.
 - Reordering the queue. (Pause, as "pause after this job", and Run again are wired.)
 
 ### Weight conversion

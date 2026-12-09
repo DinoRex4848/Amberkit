@@ -51,11 +51,12 @@ So far:
 | `worker.py` | `python -m amberkit.core.worker job.json`: runs one engine build, conversion or job in its own process and reports progress as JSON lines. Also answers questions that need VapourSynth (`runtime`, `measure`, `test`), so VapourSynth and its plugins are never loaded into the app itself: their native libraries (OpenCL, LLVM) can clash with the window's. |
 | `preview.py` | The preview worker (one process, started on first use, kept running; requests on its stdin, answers on its stdout, pictures as raw RGB files) and the cache of rendered frames. `Session.preview_frame` builds the script from the job's plan (`plan_job(preview=True)`: models without an engine are stood in for). |
 | `indexer.py` | Indexes the open project's files with BestSource in the background, one worker at a time, at the lowest priority, waiting while a job runs; finds an index already made (`index_file`). |
-| `queue.py` | The queue: one job at a time, engine builds ahead of the jobs that need them, re-planning each job just before it runs, verifying outputs and renaming them into place, cancelling. |
+| `queue.py` | The queue: one job at a time, engine builds ahead of the jobs that need them, re-planning each job just before it runs, verifying outputs and renaming them into place, cancelling. Runs jobs at low priority when Settings asks (benchmarks never), and tells the session when it has finished its work. |
 | `library.py` | A folder pair of TOML data files, the built-in ones and the user's: listing, reading, saving and deleting. Recipes, encoder profiles and VS filters use it. |
 | `filters.py` | VS filter files: the built-in filters and the user's own; turning a filter into a recipe layer (a copy), saving a layer as a filter with versions, and checking a script's syntax. |
 | `recipes.py` | Recipe files: the starter recipes and the user's own; filling in a recipe read from a file (`normalize`) and keeping only the choices when saving (`compact`). |
 | `profiles.py` | Encoder profiles: saved Encode parts. |
+| `power.py` | Sleeping or shutting down when the queue finishes (Settings > General): a one-minute countdown the window can cancel, then `systemctl` on Linux, `shutdown.exe` or `SetSuspendState` on Windows. |
 | `session.py` | One running Amberkit: the open project, models, engines, runtime status and queue, read from Settings. The server is a thin layer over it (rule 1). |
 | `encode.py` | The Encode part: turns Simple-mode choices into FFmpeg video arguments, and checks Advanced-mode arguments against an allowlist of video options, refusing anything that touches other streams, inputs, outputs or other files. The option list is in `ALLOWED_OPTIONS`; see [follow-ups](follow-ups.md). |
 | `audio.py` | Converting audio tracks in Tracks: the formats and bitrate presets in `data/audio.toml`, one track's FFmpeg arguments (written for its output stream, `-c:a:1`), FLAC in the source's bit depth, and the check of a track's Advanced arguments against an allowlist of audio options (`ALLOWED`). |
@@ -114,7 +115,8 @@ A FastAPI app (`app.py`), run by Uvicorn in a background thread (`runner.py`).
 | `POST /api/library/rename` | Rename the user's own recipe, VS filter, encoder profile or model (`kind`, `id`, `name`, `description`) |
 | `GET /api/queue/{job}` | A job's script, commands, output and log (rule 2) |
 | `POST /api/shell/pick-files`, `/show-file` | Native file picker; open the folder of a finished output (window only) |
-| `WS /ws` | Events from the core: `queue` (the whole queue when it changes), `progress` (a running job's percent, speed and time left), `log` (a new log line), `index` (background indexing of a file: percent, 100 when ready). |
+| `POST /api/queue/when-done/cancel` | Stop the countdown to sleep or shut down |
+| `WS /ws` | Events from the core: `queue` (the whole queue when it changes), `progress` (a running job's percent, speed and time left), `log` (a new log line), `index` (background indexing of a file: percent, 100 when ready). `when_done` (the countdown to sleep or shut down: its action and when, `at` 0 when none). |
 
 ### Window: `src/amberkit/shell`
 
@@ -122,6 +124,7 @@ A `QMainWindow` holding a `QWebEngineView`. It starts the server, then loads `ht
 
 - **Native pickers.** The page cannot open a native folder or file dialog, so it asks the server, and the server asks the window through `ShellHooks`. The dialog runs on the Qt thread; the server thread waits for the answer.
 - **Closing while a job runs** asks first, then stops the queue, which ends the worker and deletes its unfinished output.
+- **Notifications.** When the queue finishes and Amberkit is not the window in front, the taskbar entry asks for attention and a desktop notification is shown: through the freedesktop notification service on Linux (`shell/notify.py`, with `busctl` or `notify-send`, since a Qt tray icon shows nothing on desktops without a tray), and as a tray icon's message on Windows.
 - **Locked down.** A request interceptor blocks anything that is not the loopback server. Links elsewhere open in the system browser. The profile is off the record, and permissions such as camera and screen capture are denied.
 - **Qt is optional for the core.** PySide6 is the `desktop` extra and is imported only when the window opens. `amberkit serve` runs without it.
 

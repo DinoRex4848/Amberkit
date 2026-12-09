@@ -126,4 +126,4 @@ Cancelling a job ends its worker and FFmpeg, and deletes the unfinished `.partia
 
 ## Job files
 
-Each job writes a folder with its script (`job.vpy`), its plan (`job.json`) and the worker's log (`worker.log`), in Amberkit's data folder under `jobs`, or in Settings > Storage > Temporary folder. Job folders older than a week are removed when Amberkit starts.
+Each job writes a folder with its script (`job.vpy`), its plan (`job.json`) and the worker's log (`worker.log`), in Amberkit's data folder under `jobs`, or in Settings > Storage > Temporary folder. Job folders older than Settings > Storage > Keep job logs for (7 days unless changed) are removed when Amberkit starts.

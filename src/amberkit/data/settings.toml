@@ -54,6 +54,8 @@ icon = "sliders"
   label = "Notify me when the queue finishes"
   kind = "toggle"
   default = true
+  wired = true
+  help = "A desktop notification, shown only when Amberkit is not the window in front."
 
   [[category.setting]]
   key = "when_done"
@@ -65,6 +67,8 @@ icon = "sliders"
     { value = "sleep", label = "Put the computer to sleep" },
     { value = "shutdown", label = "Shut down the computer" },
   ]
+  wired = true
+  help = "After the last file job. A one-minute countdown comes first, with a Cancel button. Cancelling the last jobs yourself does not count as finishing."
 
   [[category.setting]]
   key = "check_updates"
@@ -372,34 +376,6 @@ label = "Queue & performance"
 icon = "gauge"
 
   [[category.setting]]
-  key = "jobs_at_once"
-  label = "Jobs at once"
-  kind = "number"
-  default = 1
-  min = 1
-  max = 8
-  step = 1
-
-  [[category.setting]]
-  key = "gpu"
-  label = "GPU"
-  kind = "choice"
-  default = "auto"
-  options = [{ value = "auto", label = "Pick automatically" }]
-  help = "The list of GPUs fills in once the runtime is installed."
-
-  [[category.setting]]
-  key = "vram_limit"
-  label = "GPU memory limit"
-  kind = "number"
-  default = 0
-  min = 0
-  max = 48
-  step = 1
-  unit = "GB"
-  help = "0 means no limit."
-
-  [[category.setting]]
   key = "memory_limit"
   label = "Memory limit"
   kind = "number"
@@ -412,19 +388,6 @@ icon = "gauge"
   help = "Caps VapourSynth's frame cache. 0 leaves VapourSynth's default (about half of system RAM). Too low a limit slows jobs with multi-frame filters; FFmpeg and the encoder are not counted."
 
   [[category.setting]]
-  key = "tile_size"
-  label = "Tile size"
-  kind = "choice"
-  default = "auto"
-  options = [
-    { value = "auto", label = "Automatic" },
-    { value = "512", label = "512" },
-    { value = "768", label = "768" },
-    { value = "1024", label = "1024" },
-    { value = "off", label = "No tiling" },
-  ]
-
-  [[category.setting]]
   key = "priority"
   label = "Process priority"
   kind = "choice"
@@ -433,6 +396,8 @@ icon = "gauge"
     { value = "low", label = "Low" },
     { value = "normal", label = "Normal" },
   ]
+  wired = true
+  help = "Low lets other programs go first, so the computer stays responsive while a job runs. The GPU is not affected, and benchmarks always run at Normal. Applies from the next job."
 
 [[category]]
 id = "models"
@@ -532,23 +497,10 @@ icon = "wrench"
   help = "Only used with Use my own: the folder holding mkvpropedit."
   wired = true
 
-  [[category.setting]]
-  key = "portable"
-  label = "Portable mode"
-  kind = "toggle"
-  default = false
-  help = "Keeps settings, models and caches in a folder beside the app."
-
 [[category]]
 id = "storage"
 label = "Storage"
 icon = "hard-drive"
-
-  [[category.setting]]
-  key = "data_folder"
-  label = "Data folder"
-  kind = "folder"
-  default = ""
 
   [[category.setting]]
   key = "project_files"
@@ -568,24 +520,20 @@ icon = "hard-drive"
   label = "Temporary folder"
   kind = "folder"
   default = ""
-  help = "Job scripts and logs are kept here for a week. Empty uses Amberkit's data folder."
+  help = "Where each job's script and log are kept. Empty uses Amberkit's data folder."
   wired = true
 
   [[category.setting]]
-  key = "log_folder"
-  label = "Log folder"
-  kind = "folder"
-  default = ""
-
-  [[category.setting]]
   key = "log_days"
-  label = "Keep logs for"
+  label = "Keep job logs for"
   kind = "number"
-  default = 30
+  default = 7
   min = 1
   max = 365
   step = 1
   unit = "days"
+  wired = true
+  help = "Job folders (script, plan and log) older than this are removed when Amberkit starts."
 
 [[category]]
 id = "prompts"
@@ -619,9 +567,3 @@ icon = "flask-conical"
   default = true
   wired = true
   help = "Shows which FFmpeg options are allowed the first time you switch Encode to Advanced. Turns itself off when you press I understand."
-
-  [[category.setting]]
-  key = "developer"
-  label = "Developer options"
-  kind = "toggle"
-  default = false

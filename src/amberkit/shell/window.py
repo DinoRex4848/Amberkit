@@ -19,7 +19,7 @@ try:
         QWebEngineUrlRequestInterceptor,
     )
     from PySide6.QtWebEngineWidgets import QWebEngineView
-    from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox
+    from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox, QSystemTrayIcon
 except ImportError as exc:  # pragma: no cover - depends on the environment
     raise RuntimeError(
         "The Amberkit window needs PySide6. Install it with `uv sync --extra desktop`, "
@@ -29,6 +29,7 @@ except ImportError as exc:  # pragma: no cover - depends on the environment
 import shiboken6
 
 from ..server.app import create_app
+from . import notify as desktop_notify
 from ..server.runner import LoopbackServer
 
 WINDOW_BG = "#161616"
@@ -50,6 +51,7 @@ class Bridge(QObject):
 
     _pick = Signal(object)
     _reveal = Signal(str)
+    _notify = Signal(str, str)
     _quit = Signal()
 
     def __init__(self, window: QMainWindow):
@@ -57,6 +59,8 @@ class Bridge(QObject):
         self.window = window
         self._pick.connect(self._do_pick, Qt.ConnectionType.QueuedConnection)
         self._reveal.connect(self._do_reveal, Qt.ConnectionType.QueuedConnection)
+        self._notify.connect(self._do_notify, Qt.ConnectionType.QueuedConnection)
+        self._tray: QSystemTrayIcon | None = None
         self._quit.connect(self._do_quit, Qt.ConnectionType.QueuedConnection)
 
     # Called from server worker threads.
@@ -75,6 +79,9 @@ class Bridge(QObject):
 
     def reveal(self, path: Path) -> None:
         self._reveal.emit(str(path))
+
+    def notify(self, title: str, text: str) -> None:
+        self._notify.emit(title, text)
 
     def quit(self) -> None:
         """The user confirmed closing in the page's own dialog."""
@@ -101,6 +108,31 @@ class Bridge(QObject):
     @Slot(str)
     def _do_reveal(self, path: str) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    @Slot(str, str)
+    def _do_notify(self, title: str, text: str) -> None:
+        """A desktop notification, only when Amberkit is not the window in front (Settings > General)."""
+        if self.window.isActiveWindow() and not self.window.isMinimized():
+            return
+        QApplication.alert(self.window)  # the taskbar entry asks for attention too
+        if sys.platform == "win32":
+            # Windows shows a tray icon's message as a notification. The icon is shown only for it.
+            if self._tray is None:
+                self._tray = QSystemTrayIcon(QApplication.windowIcon(), self)
+                self._tray.setToolTip("Amberkit")
+                self._tray.messageClicked.connect(self._bring_forward)
+            self._tray.show()
+            self._tray.showMessage(title, text, QSystemTrayIcon.MessageIcon.Information, 10000)
+            QTimer.singleShot(15000, self._tray.hide)
+        else:
+            icon = paths.builtin_data() / "icon.svg"
+            threading.Thread(target=desktop_notify.show, args=(title, text, icon), daemon=True).start()
+
+    @Slot()
+    def _bring_forward(self) -> None:
+        self.window.showNormal()
+        self.window.raise_()
+        self.window.activateWindow()
 
 
 class LocalOnly(QWebEngineUrlRequestInterceptor):
@@ -236,6 +268,9 @@ def run(port: int = 0) -> int:
 
         def reveal(self, path):
             holder["bridge"].reveal(path)
+
+        def notify(self, title, text):
+            holder["bridge"].notify(title, text)
 
         def quit(self):
             holder["bridge"].quit()

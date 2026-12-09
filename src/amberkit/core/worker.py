@@ -400,6 +400,23 @@ def run_test(job: dict) -> int:
     return 0
 
 
+def _low_priority() -> None:
+    """Settings > Queue & performance > Process priority: Low. The job, and the FFmpeg and VapourSynth it
+    starts (they inherit it), give way to other programs."""
+    import os
+
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            below_normal = 0x4000  # BELOW_NORMAL_PRIORITY_CLASS, inherited by child processes
+            ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), below_normal)
+        else:
+            os.nice(10)
+    except (OSError, AttributeError):
+        pass
+
+
 def _lowest_priority() -> None:
     """Run at the lowest priority, so background work never slows a job or the window."""
     import os
@@ -671,6 +688,8 @@ def main(argv: list[str]) -> int:
               "encode_benchmark": run_encode_benchmark, "vapoursynth": run_vapoursynth,
               "ffmpeg": run_ffmpeg, "measure": run_measure, "test": run_test,
               "runtime": run_runtime, "index": run_index}[job["kind"]]
+    if job.get("priority") == "low":
+        _low_priority()
     try:
         return runner(job)
     except Exception as exc:  # report every failure in plain words, the full trace in the log file

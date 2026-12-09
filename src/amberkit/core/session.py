@@ -21,6 +21,7 @@ from . import catalog, convert, encode_bench, engines, filters, models, outputs,
 from .models import Model
 from .indexer import Indexer
 from .preview import FrameCache, PreviewBusy, PreviewError, PreviewWorker, script_key
+from .power import ACTIONS, WhenDone
 from .queue import Context, Queue, cleanup_jobs_dir
 from .settings import SettingsStore
 
@@ -100,7 +101,12 @@ class Session:
         self._vs_info: dict | None = None
         self.project = project.Project(name="", folder=None, groups=[project.first_group(self.new_recipe())])
         self.queue = Queue(self.context, emit)
-        cleanup_jobs_dir(self.jobs_dir())
+        cleanup_jobs_dir(self.jobs_dir(), int(self.settings().get("storage.log_days") or 7))
+        #: Shows a desktop notification ``(title, text)``: set by the window (the server's shell hooks).
+        self.notify: Callable[[str, str], None] = lambda title, text: None
+        self.when_done = WhenDone(lambda e: self.queue._emit(e), self._queue_busy, self.queue.log)
+        self.queue.on_finished = self._queue_finished
+        self.queue.on_job_start = lambda: self.when_done.cancel("not done, because the queue has work again.")
         # Events go through the queue's sender, which the server may replace after this.
         self.indexer = Indexer(lambda e: self.queue._emit(e), self.queue.running_video)
         self.preview_worker = PreviewWorker()
@@ -114,9 +120,29 @@ class Session:
 
     def close(self) -> None:
         """The app is closing: stop the queue (and its running job), the indexing and the preview."""
+        self.when_done.cancel("Amberkit was closed.")
         self.queue.stop()
         self.indexer.stop()
         self.preview_worker.stop()
+
+    # ------------------------------------------------------------ when the queue finishes
+
+    def _queue_busy(self) -> bool:
+        return any(j["state"] in ("queued", "running") for j in self.queue.snapshot())
+
+    def _queue_finished(self, summary: dict) -> None:
+        """The queue ran out of work: say so, notify (Settings > General), then sleep or shut down if asked."""
+        done, failed, cancelled = summary.get("done", 0), summary.get("failed", 0), summary.get("cancelled", 0)
+        parts = [f"{done} done"] + ([f"{failed} failed"] if failed else []) + ([f"{cancelled} cancelled"] if cancelled else [])
+        said = ", ".join(parts) + "."
+        self.queue.log(f"Queue finished: {said}", "danger" if failed else "ok")
+        values = self.settings()
+        action = str(values.get("general.when_done") or "nothing")
+        if values.get("general.notify_when_done"):
+            text = said + (f" {ACTIONS[action]} in a minute unless you cancel it." if action in ACTIONS else "")
+            self.notify("Amberkit: the queue has finished", text)
+        if action in ACTIONS:
+            self.when_done.start(action)
 
     # ------------------------------------------------------------ settings and places
 

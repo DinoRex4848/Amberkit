@@ -241,7 +241,7 @@ def test_failed_engine_build_reports_the_jobs_behind_it():
     import threading
     from collections import deque
 
-    q._lock, q._log, q.paused = threading.RLock(), deque(), False
+    q._lock, q._log, q.paused, q._ended = threading.RLock(), deque(), False, []
     q._jobs = [Job(id="j1", kind="engine", name="E", state="failed"),
                Job(id="j2", kind="video", name="V", depends=["j1"])]
     assert q._next() is None
@@ -377,3 +377,14 @@ def test_show_file_opens_a_models_folder_and_nothing_else(tmp_path):
     r = c.post("/api/shell/show-file", json={"path": str(folder / "tiny.onnx")}, headers=HDR)
     assert r.json()["opened"] is True and shell.revealed[-1] == folder
     assert c.post("/api/shell/show-file", json={"path": str(tmp_path / "other.txt")}, headers=HDR).status_code == 400
+
+
+def test_the_countdown_to_sleep_can_be_cancelled_from_the_window(client):
+    session = client.app.state.session
+    session.when_done.start("sleep", seconds=30)
+    try:
+        r = client.post("/api/queue/when-done/cancel", headers=HDR)
+        assert r.status_code == 200 and r.json() == {"type": "when_done", "action": "", "at": 0}
+        assert session.when_done.cancel() is False  # it is stopped already
+    finally:
+        session.when_done.cancel()

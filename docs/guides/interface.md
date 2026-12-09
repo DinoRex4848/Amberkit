@@ -142,6 +142,8 @@ The queue panel below can be dragged taller or shorter by its top edge, or colla
   - **Pause the queue after this job**: the running job finishes and nothing else starts until you press **Paused · Resume**;
   - **Run again** on a finished, failed or cancelled file job: it is queued again with the recipe and names it had, replacing the output it wrote;
   - cancel, remove, the output folder, and the script and commands.
+- **When the queue finishes** its work (the last file job done or failed; cancelling the last jobs yourself does not count), the log says how many were done and failed. If Amberkit is not the window in front, a desktop notification says so too (Settings > General > Notify me when the queue finishes). Settings > General > When the queue finishes can then put the computer to sleep or shut it down, after a one-minute countdown with a **Cancel** button; starting more work also stops it.
+- **Process priority** (Settings > Queue & performance): Low lets other programs go first while a job runs, for the job and the FFmpeg and VapourSynth it starts. It does not slow the GPU, and benchmarks always run at Normal.
 - **Log** is the running record of what happened, newest at the bottom.
 - **Report** shows one job: its route, how long it took, where its output went, its last log lines, and the exact VapourSynth script and FFmpeg command (rule 2). Settings > Advanced > Show scripts and commands opens them by default.
 
