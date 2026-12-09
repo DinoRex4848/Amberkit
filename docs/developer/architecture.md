@@ -141,7 +141,7 @@ Themes reach the interface as data: `applyAppearance()` writes each token to a C
 
 **Keeping it fast.** Live progress arrives about once a second, so it is kept out of the project state. `ProgressProvider` owns the WebSocket and the percentages, and only the small components that show a percentage (`useProgress()`) re-render on a tick. The big panels (`SourcesPanel`, `PreviewStage`, `RecipePanel`) are memoised and receive stable callbacks, so an edit in one does not redraw the others. Recipe and encode edits are passed as functions of the latest value (`onChange(r => …)`), so a slow reply or two quick clicks never undo each other. Settings saves go to the core one at a time, in order. Every pointer drag goes through `trackPointer()`, which also cleans up when the system cancels the drag.
 
-**Unwired controls.** Many controls have no feature behind them yet. Using one shows a "Not wired yet" message naming the milestone that brings it, and unwired settings carry a NOT WIRED tag. This keeps a missing feature from looking like a bug.
+**Unwired controls.** A control with no feature behind it yet says so. Using one shows a "Not wired yet" message, and unwired settings and shortcuts carry a NOT WIRED tag. This keeps a missing feature from looking like a bug.
 
 ## Why it is built this way
 

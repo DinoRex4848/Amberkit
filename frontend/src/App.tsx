@@ -69,8 +69,6 @@ interface NameAsk {
   submit: (name: string, description: string) => Promise<boolean>;
 }
 
-/** Shortcuts that already do something in milestone 0. */
-const WIRED_SHORTCUTS = new Set(["section_work", "section_library", "settings", "open_folder", "start_queue", "toggle_sources", "zoom_in", "zoom_out", "zoom_reset", "rescan", "save_recipe", "remove_selected", "undo", "redo", "toggle_layer", "layer_up", "layer_down"]);
 
 /** Keys a focused button, switch or slider uses itself; other plain keys still reach shortcuts. */
 const CONTROL_KEYS = new Set([" ", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
@@ -80,6 +78,13 @@ const BUTTON_KEYS = new Set([" ", "Enter"]);
 const VIEW_SHORTCUTS = new Set([
   "zoom_in", "zoom_out", "zoom_reset", "toggle_layer", "layer_up", "layer_down",
   "frame_back", "frame_forward", "second_back", "second_forward", "trim_start", "trim_end", "trim_clear", "compare_mode",
+]);
+
+/** Shortcuts that do something, marked WORKS in Settings > Keyboard: the ones the app handles itself, and the
+ *  ones it passes to a view. */
+const WIRED_SHORTCUTS = new Set([
+  "section_work", "section_library", "settings", "open_folder", "start_queue", "toggle_sources", "rescan",
+  "save_recipe", "remove_selected", "undo", "redo", ...VIEW_SHORTCUTS,
 ]);
 
 /** Ask the Work view to open a part of the recipe (after it shows again, so on the next frame). */
@@ -109,8 +114,6 @@ function adoptArrangements(p: Project, isNew: (s: Source) => boolean): Project {
   };
 }
 
-/** When each unwired shortcut's feature arrives, for the "not wired" message. */
-const SHORTCUT_MILESTONE: Record<string, string> = {};
 
 export function App() {
   const notify = useNotify();
@@ -1155,7 +1158,7 @@ export function App() {
         const chosen = project.sources.filter((s) => selection.ids.includes(s.id));
         tick(selection.ids, !chosen.every((s) => s.ticked));
       }
-      else notify.notWired(`${sc.label} (${sc.keys})`, SHORTCUT_MILESTONE[sc.id]);
+      else notify.notWired(`${sc.label} (${sc.keys})`);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

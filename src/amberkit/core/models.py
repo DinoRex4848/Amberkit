@@ -2,8 +2,8 @@
 
 A model is either a bare ``.onnx`` file, or a folder holding one ``.onnx``
 and a ``model.toml`` manifest that says what the model needs. A bare file
-works too: Amberkit reads the graph for its scale and precision. Full model
-packages, the catalog and weight conversion arrive in milestone 5.
+works too: Amberkit reads the graph for its scale and precision. Packages from
+the catalog (``catalog.py``) and converted weights (``convert.py``) are folders.
 """
 from __future__ import annotations
 

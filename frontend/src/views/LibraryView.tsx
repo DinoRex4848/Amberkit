@@ -22,30 +22,26 @@ interface Entry {
   builtin: boolean;
 }
 
-const KIND: Record<Tab, { one: string; icon: ReactNode; milestone: string; banner: string }> = {
+const KIND: Record<Tab, { one: string; icon: ReactNode; banner: string }> = {
   recipes: {
     one: "recipe",
     icon: <ScrollText size={22} />,
-    milestone: "milestone 2",
     banner: "Built-in recipes and your own. Double-click one to use it for the selected file's group. Save a recipe from the save button beside the recipe list.",
   },
   filters: {
     one: "VS filter",
     icon: <FileCode size={22} />,
-    milestone: "milestone 2",
     banner:
       "VapourSynth filters. Double-click one to add it to the recipe as a layer; double-click the layer to edit its script. Built-in filters are read-only: duplicate one to make your own.",
   },
   profiles: {
     one: "encoder profile",
     icon: <Clapperboard size={22} />,
-    milestone: "milestone 2",
     banner: "Saved encode settings. Double-click one to load it into the recipe's Encode part. Save one from the Encode editor.",
   },
   models: {
     one: "model",
     icon: <Box size={22} />,
-    milestone: "milestone 5",
     banner:
       "AI models for upscaling. Download one from the Catalog, or add an .onnx model or .pth / .safetensors weights, which are converted to ONNX. Right-click a model to build its engine ahead of time.",
   },
@@ -106,7 +102,6 @@ export function LibraryView({
   sizes: string[];
 }) {
   const notify = useNotify();
-  const { notWired } = notify;
   const { openMenu } = useMenu();
   const [tab, setTabState] = useState<Tab>(lastTab);
   const [view, setViewState] = useState<View>(lastView);
@@ -197,7 +192,7 @@ export function LibraryView({
           ? onAddFilter(filterOf(e)!)
           : tab === "models" && e.id
             ? setDetails(e.id)
-            : notWired(`Open the ${e.name} ${kind.one}`, kind.milestone);
+            : undefined;
   const filterOf = (e: Entry) => filters.find((f) => f.id === e.id);
   const renameEntry = (e: Entry) => {
     if (!e.id || e.builtin) return;
@@ -285,7 +280,7 @@ export function LibraryView({
                         notify.push("ok", `Deleted ${r.deleted}`);
                       }),
                   })
-                : notWired(`Delete a ${kind.one}`, kind.milestone),
+                : undefined,
     },
   ];
 

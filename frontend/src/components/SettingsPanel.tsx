@@ -247,7 +247,7 @@ function CategoryPage(props: Props & { page: Category }) {
       </div>
       {special?.kind === "shortcuts" && (
         <>
-          <p className="help">Rebinding, clash warnings, export and import arrive in milestone 2. Shortcuts marked as working already do something.</p>
+          <p className="help">Changing shortcuts here is not possible yet: rebinding, clash warnings, export and import are still to come.</p>
           <ShortcutTable shortcuts={schema.shortcuts} wired={props.wiredShortcuts} />
         </>
       )}

@@ -19,6 +19,14 @@ The Library's lists are flat today. VS filters carry a fixed `category` (Denoise
 - **How it looks and works:** collapsible headings, whether groups remember being folded, how an item is moved (drag, or a right-click "Move to group"), and whether the built-ins start in a folded "Built-in" group.
 - **How it fits with today's filter categories:** keep them as the default groups, or replace them.
 
+### Loose ends: settings that do nothing yet
+
+Settings still has options marked NOT WIRED. A public release should not, so each is wired or removed. Agreed with DinoRex (2026-12-09):
+
+- **Wire:** Notify me when the queue finishes (a desktop notification, only when Amberkit is not the window in front; a toggle, on by default), When the queue finishes (sleep or shut down), Process priority (jobs), Keep logs for.
+- **Remove:** Portable mode, Data folder and Log folder (the portable release makes them pointless), Jobs at once, GPU memory limit (TensorRT can only cap memory while building an engine, not a running model, so the setting would promise too much), GPU (one NVIDIA GPU is the usual case; add a picker when someone with two asks), Tile size (models run on the whole frame; tiling very large inputs would be a feature of its own), Developer options (nothing was ever defined for it).
+- **Milestone 6:** Check for updates (it needs releases to check against).
+
 ### Small things DinoRex may add
 
 Room for the "little things here and there" found in use. Add them here as they come up.
@@ -62,14 +70,13 @@ Release checks:
 
 Smaller gaps in what exists. Details in [follow-ups.md](follow-ups.md) where linked.
 
-- **Keyboard shortcuts:** rebinding, clash warnings, export and import. Settings > Keyboard still says these "arrive in milestone 2" (`frontend/src/components/SettingsPanel.tsx`); they never did. Shortcuts are read from `data/shortcuts.toml`.
+- **Keyboard shortcuts:** rebinding, clash warnings, export and import. Settings > Keyboard says they are still to come; every shortcut in `data/shortcuts.toml` already works.
 - **The queue:** reordering jobs, and **Jobs at once** (fixed at one). See follow-ups, "Not wired in milestone 1".
 - **Cover pictures** are dropped with a warning; carry them as a Matroska attachment.
 - **Preview:** a tone-mapped view for HDR sources (preview only), and the frame after the layer being edited shown beside the script editor.
 - **Saving on close:** a change made in the last moment before closing a very large project can be lost (follow-ups, milestone 2 review).
 - **Startup:** the last folder is probed before the window shows; for very large folders, probe in the background.
 - **Which side holds a job back, during a job:** the encoder benchmark (right-click Encode) measures the encoder alone, beside each model's benchmark. A job could also show live whether VapourSynth or FFmpeg is waiting on the other.
-- **A stale comment:** `core/encode.py` says Keep HDR "is not wired yet (milestone 2)"; it is.
 
 ## Models
 

@@ -119,7 +119,6 @@ def summary(settings: dict[str, Any]) -> tuple[str, str]:
         detail = f"Quality {settings.get('quality')}"
     else:
         detail = "Lossless"
-    # Keep HDR is not wired yet (milestone 2), so the card does not claim it.
     return title, detail
 
 
