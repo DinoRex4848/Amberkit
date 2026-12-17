@@ -530,6 +530,12 @@ def create_app(
     def rerun(job: str = Body(..., embed=True), accept_timing: bool = Body(False, alias="acceptTiming")) -> dict:
         return plain(lambda: session.rerun(job, accept_timing=accept_timing))
 
+    @app.post("/api/queue/move")
+    def move_job(job: str = Body(..., embed=True), anchor: str = Body(..., embed=True),
+                 after: bool = Body(False, embed=True)) -> dict:
+        plain(session.queue.move, job, anchor, after)
+        return {"queue": session.queue.snapshot()}
+
     @app.post("/api/queue/cancel")
     def cancel(job: str = Body(..., embed=True)) -> dict:
         plain(session.queue.cancel, job)

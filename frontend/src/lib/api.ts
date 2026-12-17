@@ -204,6 +204,8 @@ export const api = {
   rerunJob: (job: string, acceptTiming = false) =>
     call<{ queued: number; skipped: Skipped[]; timingWarning?: string }>("POST", "/api/queue/rerun", { job, acceptTiming }),
   cancelJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/cancel", { job }),
+  moveJob: (job: string, anchor: string, after: boolean) =>
+    call<{ queue: QueueItem[] }>("POST", "/api/queue/move", { job, anchor, after }),
   removeJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/remove", { job }),
   clearFinished: () => call<{ queue: QueueItem[] }>("POST", "/api/queue/clear", {}),
   jobDetails: (job: string) => call<JobDetails>("GET", `/api/queue/${encodeURIComponent(job)}`),

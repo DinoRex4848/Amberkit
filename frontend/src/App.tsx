@@ -14,6 +14,7 @@ import { applyAppearance } from "./lib/appearance";
 import { useNotify } from "./lib/notify";
 import { ProjectSaves } from "./lib/projectSaves";
 import { ProgressProvider } from "./lib/progress";
+import { latestSourceJobs } from "./lib/queue";
 import { bindings, findShortcut, isControl, isTextEntry, isTyping, ShortcutContext, textEditingKey } from "./lib/shortcuts";
 import { isChanged, savedOf } from "./lib/recipes";
 import { namesOf, tracksChanged } from "./lib/names";
@@ -930,8 +931,7 @@ export function App() {
   // A source's status comes from its latest job in the queue.
   const shown = useMemo(() => {
     if (!project) return null;
-    const latest: Record<string, QueueItem> = {};
-    for (const q of queue) if (q.source) latest[q.source] = q;
+    const latest = latestSourceJobs(queue);
     return {
       ...project,
       queue,

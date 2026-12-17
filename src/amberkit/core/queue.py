@@ -81,6 +81,7 @@ class Job:
     def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id, "source": self.source, "name": self.name,
+            "depends": list(self.depends),
             # A download adds a model, as a conversion does: the window reads the model list again after either.
             "kind": "video", "engine": self.kind == "engine", "convert": self.kind in ("convert", "download"),
             "benchmark": self.kind == "benchmark",
@@ -389,7 +390,9 @@ class Queue:
     def changed(self) -> None:
         with self._lock:
             self._wake.notify_all()
-        self._emit({"type": "queue", "queue": self.snapshot(), "paused": self.paused})
+            # Publish in lock order, so an earlier snapshot cannot undo a move
+            # on screen when a worker and a window update the queue together.
+            self._emit({"type": "queue", "queue": self.snapshot(), "paused": self.paused})
 
     def pause(self, paused: bool) -> None:
         """Pause or resume the queue. Pausing lets the running job finish and starts nothing after it."""
@@ -401,6 +404,33 @@ class Queue:
     def job(self, job_id: str) -> Job:
         with self._lock:
             return self._get(job_id)
+
+    def move(self, job_id: str, anchor_id: str, after: bool = False) -> None:
+        """Move one waiting job before or after another. Only waiting slots change."""
+        with self._lock:
+            job, anchor = self._get(job_id), self._get(anchor_id)
+            if job.state != "queued" or anchor.state != "queued":
+                raise ValueError("The queue changed. Choose two jobs that are still waiting.")
+            if job is anchor:
+                return
+
+            # Resolve IDs under the same lock the worker uses to start a job.
+            # A canceled row can sit between two waiting ones and stays put.
+            slots = [i for i, j in enumerate(self._jobs) if j.state == "queued"]
+            waiting = [self._jobs[i] for i in slots]
+            old = waiting.index(job)
+            waiting.pop(old)
+            new = waiting.index(anchor) + int(after)
+            if old == new:
+                return
+            if any(j.id in job.depends for j in waiting[new:]):
+                raise ValueError("Move this job after the engine builds it needs.")
+            if any(job.id in j.depends for j in waiting[:new]):
+                raise ValueError("Keep this engine build ahead of the jobs that need it.")
+            waiting.insert(new, job)
+            for slot, item in zip(slots, waiting):
+                self._jobs[slot] = item
+            self.changed()
 
     def cancel(self, job_id: str) -> None:
         with self._lock:

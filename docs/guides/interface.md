@@ -62,7 +62,7 @@ Right-click (or press the Menu key, or Shift+F10) for actions on what is under t
 - **Sources, empty space below the files**: **Refresh files** reads the opened folder again (also F5), picking up files added, renamed or removed since it was opened. Amberkit keeps the recipe, checkbox states, output names, and titles for files still in the folder. Loose files added one by one are not refreshed. **Add files or a folder** and **Select all** are there too.
 - **Preview**: copy the current source or result frame (and the encoded frame when Preview Encode is on) to the clipboard as a lossless PNG, ready to paste into an app or straight into a folder.
 - **Recipe layers**: edit, turn on or off, move up or down, duplicate, save as a new VS filter, remove.
-- **Queue items**: open the output folder, show the job's script and commands, show in the log, cancel, or remove a finished job from the list.
+- **Queue items** let you move a waiting job, open the output folder, show the job's script and commands, show it in the log, cancel it, or remove a finished job from the list.
 - **Library items**: open or edit, duplicate, export, delete. Built-in items cannot be deleted; duplicate one to make your own.
 
 ### The recipe
@@ -159,10 +159,11 @@ The queue panel below can be dragged taller or shorter by its top edge, or colla
 
 ### The queue, log and report
 
-- **Queue** lists every job: model conversions and engine builds first, then each file, with its speed (averaged over the last 10 seconds, so it holds steady) and time left while it runs, and its total time (with average speed for encoded jobs) once done. **Clear finished** removes jobs that are done, failed or canceled. Double-click a job to open its report. Right-click a job for:
-  - **Pause the queue after this job**: the running job finishes and nothing else starts until you press **Paused · Resume**;
-  - **Run again** on a finished, failed or canceled file job: it is queued again with the recipe and names it had, replacing the output it wrote;
-  - cancel, remove, the output folder, and the script and commands.
+- **Queue** lists jobs in the order they will run. While a job runs, you can see its speed averaged over the last 10 seconds and its time left. When it finishes, you can see the total time and, for encodes, the average speed. **Clear finished** removes jobs that are done, failed or canceled. Double-click a job to open its report.
+- **Reorder waiting jobs** by dragging a row with a grip. Drop it where the line appears, or press **Esc** to cancel. You can also right-click a row or focus it and press **Shift+F10**. Choose **Move up**, **Move down**, **Move to top** or **Move to bottom**. The current job keeps running and finished rows stay in place. Reordering a paused queue leaves it paused.
+- **Engine builds** must run before the files and benchmarks that need them. The menu offers the earliest or latest allowed position when a build limits a move. To prioritize a file that needs a build further down the queue, move the build to the top first, then move the file just after it.
+- **Pause the queue after this job** lets the running job finish. Nothing else starts until you press **Paused · Resume**.
+- **Run again** queues a finished, failed or canceled file job with the recipe and names it had, replacing the output it wrote. The menu also lets you cancel a job, remove a finished row, open the output folder, or see the script and commands.
 - **When the queue finishes**, the log shows how many jobs finished and how many failed. If Amberkit is in the background, you also get a desktop notification unless you turn it off in **Settings > General**. Under **When the queue finishes**, you can choose sleep or shutdown. You have one minute to press **Cancel**. Starting another job also stops the countdown. Canceling the last job or removing the last waiting job from a paused queue skips both the notification and the power action, even if earlier files finished. A benchmark alone never triggers either one.
 - **Process priority** (Settings > Queue & performance): Low lets other programs go first while a job runs, for the job and the FFmpeg and VapourSynth it starts. It does not slow the GPU, and benchmarks always run at Normal.
 - **Log** is the running record of what happened, newest at the bottom.

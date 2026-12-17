@@ -37,10 +37,6 @@ Keep HDR carries HDR10 static metadata (mastering display, content light level).
 
 ## Left from milestone 1
 
-### Not wired in milestone 1
-
-- Reordering the queue. (Pause, as "pause after this job", and Run again are wired.)
-
 ### Weight conversion
 
 - **Transformers (DAT, HAT, SwinIR, DRCT, ATD…)** cannot be converted: both PyTorch exporters tie their window attention to one picture size. The way through is to export at the engine's exact size when the engine is built (keeping the weights, and needing PyTorch then), or an adapter that rewrites the window partitioning with size-free operators. Static engines fit the first; dynamic engines would need the second.

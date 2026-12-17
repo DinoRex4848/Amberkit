@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import { Box, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Cpu, FileCode, FolderOpen, Pause, Play, RotateCcw, ScrollText, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Box, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Cpu, FileCode, FolderOpen, GripVertical, Pause, Play, RotateCcw, ScrollText, X } from "lucide-react";
 import { api } from "../lib/api";
 import { clock } from "../lib/engines";
 import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
+import { useNotify } from "../lib/notify";
+import { dropIndex, queueOrder } from "../lib/queue";
 import { useProgress } from "../lib/progress";
 import type { JobDetails, Project, QueueItem } from "../lib/types";
 import { Dot, Eyebrow } from "./controls";
@@ -34,6 +36,48 @@ export function BottomPanel({
   const [reportOn, setReportOn] = useState<string | null>(null);
   const { openMenu } = useMenu();
   const logEnd = useRef<HTMLDivElement>(null);
+  const notify = useNotify();
+  const { waiting, positions } = useMemo(() => queueOrder(project.queue), [project.queue]);
+  const [drag, setDrag] = useState("");
+  const [over, setOver] = useState<number | null>(null);
+  const from = positions.get(drag);
+
+  // A worker can take the dragged job or its neighbor while the pointer is down.
+  useEffect(() => {
+    setOver(null);
+    if (drag && !positions.has(drag)) setDrag("");
+  }, [positions, drag]);
+
+  const move = (id: string, index: number) => {
+    const pos = positions.get(id);
+    if (!pos || index === pos.index || index < pos.first || index > pos.last) return;
+    // Send stable IDs. The event connection supplies the resulting queue, including any newer changes.
+    api.moveJob(id, waiting[index].id, index > pos.index)
+      .catch((err: Error) => notify.push("warn", "Could not move the job", err.message));
+  };
+
+  const moveItems = (id: string): MenuItem[] => {
+    const pos = positions.get(id);
+    if (!pos || waiting.length < 2) return [];
+    const { first, last, index } = pos;
+    return [
+      { separator: true },
+      { label: first ? "Move just after required builds" : "Move to top", icon: <ArrowUpToLine size={14} />,
+        disabled: index === first, onSelect: () => move(id, first) },
+      { label: "Move up", icon: <ArrowUp size={14} />, disabled: index === first, onSelect: () => move(id, index - 1) },
+      { label: "Move down", icon: <ArrowDown size={14} />, disabled: index === last, onSelect: () => move(id, index + 1) },
+      { label: last < waiting.length - 1 ? "Move just before first use" : "Move to bottom", icon: <ArrowDownToLine size={14} />,
+        disabled: index === last, onSelect: () => move(id, last) },
+    ];
+  };
+
+  const target = (e: DragEvent, id: string) => {
+    const pos = positions.get(id);
+    if (!from || !pos) return null;
+    const box = e.currentTarget.getBoundingClientRect();
+    return dropIndex(from, pos, e.clientY >= box.top + box.height / 2);
+  };
+  const clearDrag = () => { setDrag(""); setOver(null); };
 
   const report = (q: QueueItem) => {
     setReportOn(q.id);
@@ -47,6 +91,7 @@ export function BottomPanel({
       ...(q.state === "done" && q.output ? [{ label: "Open output folder", icon: <FolderOpen size={14} />, onSelect: () => onJob("show", q) }] : []),
       { label: "Script and commands", icon: <FileCode size={14} />, onSelect: () => report(q) },
       { label: "Show in log", icon: <ScrollText size={14} />, onSelect: () => pick("log") },
+      ...moveItems(q.id),
       ...(active
         ? [
             paused
@@ -75,7 +120,9 @@ export function BottomPanel({
   }, [tab, project.log.length]);
 
   const finished = project.queue.some((q) => !["queued", "running"].includes(q.state));
-  const shownReport = project.queue.find((q) => q.id === reportOn) ?? [...project.queue].reverse().find((q) => q.state !== "queued");
+  const shownReport = project.queue.find((q) => q.id === reportOn)
+    ?? project.queue.find((q) => q.state === "running")
+    ?? [...project.queue].reverse().find((q) => q.state !== "queued");
 
   return (
     <div className={collapsed ? "bottom collapsed" : "bottom"}>
@@ -113,25 +160,58 @@ export function BottomPanel({
         <div className="bottom-body">
           {tab === "queue" && project.queue.length === 0 && <p className="muted pad">The queue is empty. Check the boxes next to the files you want to process, then press Start.</p>}
           {tab === "queue" &&
-            project.queue.map((q) => (
-              <div
-                key={q.id}
-                className="q-row"
-                tabIndex={0}
-                onDoubleClick={() => report(q)}
-                onContextMenu={(e) => openMenu(e, queueMenu(q))}
-                onKeyDown={(e) => isMenuKey(e) && openMenu(e, queueMenu(q))}
-              >
-                <div className="q-name">
-                  <span className="q-title">
-                    {q.engine ? <Cpu size={12} className="accent-text" /> : q.convert ? <Box size={12} className="accent-text" /> : <Dot kind={`kind-${q.kind}`} />}
-                    {q.name}
-                  </span>
-                  <QueueDetail q={q} />
+            project.queue.map((q) => {
+              const pos = positions.get(q.id);
+              const movable = !!pos && pos.first < pos.last;
+              const mark = from && pos && over === pos.index ? (over < from.index ? " q-before" : " q-after") : "";
+              return (
+                <div
+                  key={q.id}
+                  className={`q-row${drag === q.id ? " q-dragging" : ""}${mark}`}
+                  tabIndex={0}
+                  draggable={movable}
+                  onDragStart={(e) => {
+                    if (!movable) return e.preventDefault();
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("application/x-amberkit-job", q.id);
+                    setDrag(q.id);
+                  }}
+                  onDragEnd={clearDrag}
+                  onDragOver={(e) => {
+                    if (!drag) return;
+                    const next = target(e, q.id);
+                    if (next !== null) {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "move";
+                    }
+                    setOver(next);
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null);
+                  }}
+                  onDrop={(e) => {
+                    if (!drag) return;
+                    e.preventDefault();
+                    const next = target(e, q.id);
+                    if (next !== null) move(drag, next);
+                    clearDrag();
+                  }}
+                  onDoubleClick={() => report(q)}
+                  onContextMenu={(e) => openMenu(e, queueMenu(q))}
+                  onKeyDown={(e) => isMenuKey(e) && openMenu(e, queueMenu(q))}
+                >
+                  {movable && <span className="q-grip" title="Drag to reorder or right-click for move options"><GripVertical size={14} /></span>}
+                  <div className="q-name">
+                    <span className="q-title" title={q.name}>
+                      {q.engine ? <Cpu size={12} className="accent-text" /> : q.convert ? <Box size={12} className="accent-text" /> : <Dot kind={`kind-${q.kind}`} />}
+                      {q.name}
+                    </span>
+                    <QueueDetail q={q} />
+                  </div>
+                  <QueueProgress q={q} />
                 </div>
-                <QueueProgress q={q} />
-              </div>
-            ))}
+              );
+            })}
           {tab === "log" && (
             <div className="log">
               {project.log.length === 0 && <p className="muted">Nothing has happened yet.</p>}

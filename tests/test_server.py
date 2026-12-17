@@ -478,3 +478,24 @@ def test_shortcut_export_uses_native_picker(tmp_path):
     c = TestClient(create_app(TOKEN, web_dir=tmp_path, shell=shell), base_url="http://127.0.0.1:1")
     assert c.post("/api/shortcuts/export", headers=HDR).json() == {"path": None}
     assert saved[0].startswith("[keyboard]") and "Ctrl+O" in saved[0]
+
+
+def test_move_waiting_job_by_id(client):
+    from amberkit.core.queue import Job
+
+    queue = client.app.state.session.queue
+    queue.pause(True)
+    with queue._lock:
+        queue._jobs = [Job("a", "engine", "Build"), Job("b", "video", "Video", depends=["a"]),
+                       Job("c", "encode_benchmark", "Benchmark")]
+
+    def move(job, anchor, after=False):
+        return client.post("/api/queue/move", json={"job": job, "anchor": anchor, "after": after}, headers=HDR)
+
+    assert move("b", "a").status_code == 400
+    assert move("gone", "a").status_code == 404
+    assert [j["id"] for j in move("c", "a").json()["queue"]] == ["c", "a", "b"]
+    assert [j["id"] for j in move("c", "b", True).json()["queue"]] == ["a", "b", "c"]
+    queue.cancel("b")
+    assert move("c", "b").status_code == 400
+    assert queue.paused

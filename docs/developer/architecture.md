@@ -115,6 +115,7 @@ A FastAPI app (`app.py`), run by Uvicorn in a background thread (`runner.py`).
 | `POST /api/queue/check` | What starting jobs involves: problems, warnings, frame timing warnings (`timingWarnings`), existing outputs, engines to build |
 | `POST /api/queue/start` | Queue jobs: `{"sources": […], "recipe": {…}, "existing": "skip"}`, or for several groups `{"batches": [{"sources", "recipe", "names"}, …], "existing": …}` |
 | `POST /api/queue/cancel`, `/remove`, `/clear` | Change the queue |
+| `POST /api/queue/move` | Move a waiting job before or after another by ID, e.g. `{"job": "j4", "anchor": "j2", "after": false}`. The worker and moves share the queue lock. Only waiting rows change places. The window uses each job's `depends` IDs to show legal destinations, and the core checks them again before publishing the new order. |
 | `POST /api/project/remove` | Take files out of the project (remembered in the project file) |
 | `POST /api/project/save` | Keep the window's choices (groups, recipes, checkbox states, names, unchecked tracks) in the project file |
 | `GET /api/recipes`, `POST /api/recipes/load`, `/save`, `/delete`, `/import` | Recipes |

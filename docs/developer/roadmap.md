@@ -54,7 +54,6 @@ Release checks:
 
 Smaller gaps in what exists. Details in [follow-ups.md](follow-ups.md) where linked.
 
-- **The queue:** reordering jobs. Running more than one job at once was dropped from Settings before the release; it could come back for an engine build beside an encode.
 - **Cover pictures** are dropped with a warning; carry them as a Matroska attachment.
 - **Preview:** a tone-mapped view for HDR sources (preview only), and the frame after the layer being edited shown beside the script editor.
 - **Startup:** the last folder is probed before the window shows; for very large folders, probe in the background.
@@ -71,6 +70,7 @@ Smaller gaps in what exists. Details in [follow-ups.md](follow-ups.md) where lin
 From the design notes' "Later" list, not planned for the first release:
 
 - More VS filters.
+- Consider running an engine build alongside an encode. The queue currently runs one job at a time.
 - AMD and Intel GPUs (other vs-mlrt backends).
 - HDR10+ and Dolby Vision carried through an encode (follow-ups, "HDR10+ and Dolby Vision").
 - Recover Detail's second mode: a band-limited source residual added only where a reliability mask says it is safe (design notes; today's mode is in [recover-detail.md](../how-it-works/recover-detail.md)).

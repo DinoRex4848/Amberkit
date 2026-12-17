@@ -26,6 +26,7 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 
 ### Jobs
 
+- [ ] Drag waiting jobs in both directions in a long queue at 125% and 150% scaling. Check the drop line, scrolling near the edge, Esc to cancel, and the right-click menu with Shift+F10. Try moving a file before its engine build. Reorder while running and paused, then resume and check the actual run order.
 - [ ] Start an upscale of a variable-frame-rate phone video and check that the warning names the file before work starts. Check **Run again** and a trim with video layers off. A full-length remux and an ordinary constant-rate file should give no timing warning. Remember the answer, then reset it under **Settings > Prompts**.
 
 - [ ] Open a **12-bit XYZ JPEG 2000** movie. Compare a frame before and after indexing, then run a short Crop → Model → Recover Detail upscale. Check that the preview colors agree and the output has BT.709 primaries, transfer and matrix.

@@ -61,7 +61,8 @@ export function MenuProvider({ children }: { children: ReactNode }) {
     const z = uiZoom();
     const r = ref.current.getBoundingClientRect();
     const dx = Math.min(0, window.innerWidth - 8 - r.right) / z;
-    const dy = r.bottom > window.innerHeight - 8 ? -(r.height / z) : 0;
+    // A long queue menu can have too little space on either side of the pointer.
+    const dy = r.bottom > window.innerHeight - 8 ? Math.max(8 - r.top, -r.height) / z : 0;
     setShift({ x: dx, y: dy });
     ref.current.focus();
   }, [menu]);

@@ -376,6 +376,8 @@ export interface TrackLayout {
 
 export interface QueueItem {
   id: string;
+  /** IDs of engine builds this job must follow. */
+  depends: string[];
   source: string;
   name: string;
   kind: Kind;
