@@ -4,6 +4,7 @@ import { SettingsPanel } from "./components/SettingsPanel";
 import { StartDialog, type ExistingAnswer } from "./components/StartDialog";
 import { Dialog } from "./components/Dialog";
 import { NameDialog } from "./components/NameDialog";
+import { WhenDoneDialog } from "./components/WhenDoneDialog";
 import { Checkbox } from "./components/controls";
 import type { SourceSelection } from "./components/SourcesPanel";
 import { TopBar, type Section } from "./components/TopBar";
@@ -209,6 +210,9 @@ export function App() {
     setConnected(open);
   }, []);
   const onLog = useCallback((line: LogLine) => setLog((l) => [...l.slice(-999), line]), []);
+  // The countdown to sleep or shut down when the queue finishes, if one is running.
+  const [whenDone, setWhenDone] = useState<{ action: string; at: number } | null>(null);
+  const onWhenDone = useCallback((action: string, at: number) => setWhenDone(action && at ? { action, at } : null), []);
 
   const modelsRef = useRef(models);
   modelsRef.current = models;
@@ -1178,7 +1182,7 @@ export function App() {
   if (!boot || !shown) return null;
 
   return (
-    <ProgressProvider enabled onConnection={onConnection} onQueue={onQueue} onLog={onLog}>
+    <ProgressProvider enabled onConnection={onConnection} onQueue={onQueue} onLog={onLog} onWhenDone={onWhenDone}>
     <div className="app">
       <TopBar section={section} onSection={setSection} onOpenFolder={openFolder} onSettings={() => setSettingsOpen(true)} onStart={start} jobs={jobs} />
       {!connected && everConnected.current && (
@@ -1310,6 +1314,17 @@ export function App() {
             output is deleted. Jobs still waiting in the queue are not kept either.
           </p>
         </Dialog>
+      )}
+      {whenDone && (
+        <WhenDoneDialog
+          action={whenDone.action}
+          at={whenDone.at}
+          onCancel={() => {
+            api.cancelWhenDone()
+              .then(({ action, at }) => onWhenDone(action, at))
+              .catch((e: ApiError) => notify.push("danger", "Could not cancel", e.message));
+          }}
+        />
       )}
       {confirm && (
         <Dialog

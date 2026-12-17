@@ -195,6 +195,7 @@ export const api = {
   rename: (kind: "recipe" | "filter" | "profile" | "model", id: string, name: string, description: string) =>
     call<Record<string, unknown>>("POST", "/api/library/rename", { kind, id, name, description }),
   pauseQueue: (paused: boolean) => call<{ paused: boolean }>("POST", "/api/queue/pause", { paused }),
+  cancelWhenDone: () => call<{ action: string; at: number }>("POST", "/api/queue/when-done/cancel"),
   rerunJob: (job: string) => call<{ queued: number; skipped: Skipped[] }>("POST", "/api/queue/rerun", { job }),
   cancelJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/cancel", { job }),
   removeJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/remove", { job }),
@@ -207,7 +208,9 @@ export type CoreEvent =
   | { type: "progress"; job: string; source: string; progress: number; detail: string }
   | { type: "index"; source: string; percent: number }
   | { type: "queue"; queue: QueueItem[]; paused?: boolean }
-  | { type: "log"; line: LogLine };
+  | { type: "log"; line: LogLine }
+  /** The countdown to sleep or shut down when the queue finishes: `at` in seconds since 1970, 0 when none. */
+  | { type: "when_done"; action: string; at: number };
 
 /** Keeps a WebSocket to the core open, reconnecting with backoff. Returns a closer. */
 export function connectEvents(onEvent: (e: CoreEvent) => void, onState: (open: boolean) => void): () => void {

@@ -505,5 +505,3 @@ def test_custom_filter_needs_model_before_and_original():
         filters.save({**filters.custom_layer(), "settings": [{"id": "original", "value": 1}]}, "Bad original")
     with pytest.raises(LibraryError, match="plain name"):
         filters.save({**filters.custom_layer(), "settings": [{"id": "source_xyz", "value": 1}]}, "Bad source")
-
-

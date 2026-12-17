@@ -11,6 +11,7 @@ class FakeShell:
     def __init__(self):
         self.revealed = []
         self.copied_images = []
+        self.notifications = []
 
     def pick_folder(self, title, start):
         return "/picked/folder"
@@ -20,6 +21,9 @@ class FakeShell:
 
     def copy_image(self, data, path):
         self.copied_images.append((data, path))
+
+    def notify(self, title, text):
+        self.notifications.append((title, text))
 
 
 @pytest.fixture
@@ -65,6 +69,8 @@ def test_shell_hooks(tmp_path):
     assert c.post("/api/shell/pick-folder", json={}, headers=HDR).json() == {"path": "/picked/folder"}
     assert c.post("/api/shell/reveal", json={"target": "themes"}, headers=HDR).json()["opened"] is True
     assert shell.revealed and shell.revealed[0].is_dir()
+    c.app.state.session._queue_finished({"done": 1})
+    assert shell.notifications == [("Amberkit: the queue has finished", "1 done.")]
 
 
 def test_websocket(client):
@@ -245,7 +251,7 @@ def test_failed_engine_build_reports_the_jobs_behind_it():
     import threading
     from collections import deque
 
-    q._lock, q._log, q.paused = threading.RLock(), deque(), False
+    q._lock, q._log, q.paused, q._ended = threading.RLock(), deque(), False, []
     q._jobs = [Job(id="j1", kind="engine", name="E", state="failed"),
                Job(id="j2", kind="video", name="V", depends=["j1"])]
     assert q._next() is None
@@ -408,3 +414,15 @@ def test_copy_image_endpoint(tmp_path):
     saved = Path(ok.json()["path"])
     assert saved.is_file() and saved.read_bytes() == png and "日本語" in saved.name
     assert shell.copied_images == [(png, saved)]
+
+
+def test_the_countdown_to_sleep_can_be_canceled_from_the_window(client, monkeypatch):
+    session = client.app.state.session
+    monkeypatch.setattr(session.when_done, "_perform", lambda action: pytest.fail("Unexpected power action"))
+    session.when_done.start("sleep", seconds=30)
+    try:
+        r = client.post("/api/queue/when-done/cancel", headers=HDR)
+        assert r.status_code == 200 and r.json() == {"type": "when_done", "action": "", "at": 0}
+        assert session.when_done.cancel() is False  # it is stopped already
+    finally:
+        session.when_done.cancel()

@@ -104,3 +104,11 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] Library > Models > Open… on a model: Show in folder opens the folder holding its file in Explorer, and the license and page links open in the browser. Right-click > Build a dynamic engine builds one with Engine shapes on Static.
 - [ ] A catalog whose address ends in `..\..\x.onnx`-style backslashes downloads under the model's id inside Amberkit's cache folder, nowhere else; an id such as `con` is refused.
 - [ ] Settings > Queue & performance > **Memory limit**: a job script carries `core.max_cache_size` (and omits it at `0`), and converting audio on an episode whose sparse subtitle track ends early keeps FFmpeg memory flat and passes the audio-lead check.
+
+### When the queue finishes (before milestone 6)
+
+- [ ] Queue a short job, then click another program so Amberkit is not in front: when it finishes, a Windows notification says the queue has finished, and the taskbar button flashes. Clicking the notification brings Amberkit forward. The tray icon goes away by itself after about 15 seconds. With Amberkit in front, no notification.
+- [ ] Settings > General > When the queue finishes > Put the computer to sleep: after the job, the countdown dialog shows; **Cancel** stops it. Left alone, the computer sleeps after a minute. (With hibernation switched on in Windows, Windows may hibernate instead; note which.)
+- [ ] The same with **Shut down the computer** (save your work first): Windows shuts down after the countdown.
+- [ ] With sleep selected, let one file finish and cancel the last running file. Repeat with the queue paused and remove the last waiting file, then run a benchmark. Neither case should start a countdown.
+- [ ] Settings > Queue & performance > Process priority > Low: during a job, Task Manager > Details shows the worker's python.exe, FFmpeg and VSPipe (if any) at **Below normal**. A benchmark runs at Normal.

@@ -27,18 +27,20 @@ export function ProgressProvider({
   onConnection,
   onQueue,
   onLog,
+  onWhenDone,
   children,
 }: {
   enabled: boolean;
   onConnection: (open: boolean) => void;
   onQueue: (queue: QueueItem[], paused: boolean) => void;
   onLog: (line: LogLine) => void;
+  onWhenDone: (action: string, at: number) => void;
   children: ReactNode;
 }) {
   const [progress, setProgress] = useState<Progress>(EMPTY);
   // Latest callbacks, so the connection is not reopened when they change.
-  const handlers = useRef({ onConnection, onQueue, onLog });
-  handlers.current = { onConnection, onQueue, onLog };
+  const handlers = useRef({ onConnection, onQueue, onLog, onWhenDone });
+  handlers.current = { onConnection, onQueue, onLog, onWhenDone };
 
   useEffect(() => {
     if (!enabled) return;
@@ -56,6 +58,8 @@ export function ProgressProvider({
           handlers.current.onQueue(e.queue, Boolean(e.paused));
         } else if (e.type === "log") {
           handlers.current.onLog(e.line);
+        } else if (e.type === "when_done") {
+          handlers.current.onWhenDone(e.action, e.at);
         }
       },
       (open) => handlers.current.onConnection(open),

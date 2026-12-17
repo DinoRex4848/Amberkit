@@ -39,6 +39,8 @@ class ShellHooks(Protocol):
 
     def copy_image(self, data: bytes, path: Path) -> None: ...
 
+    def notify(self, title: str, text: str) -> None: ...
+
     def quit(self) -> None: ...
 
 
@@ -82,6 +84,8 @@ def create_app(
     events = Broadcaster()
     session = session or Session(store, events.emit)
     session.queue._emit = events.emit
+    if shell is not None:
+        session.notify = lambda title, text: shell.notify(title, text)
     session.open_last()
 
     def plain(fn, *args):
@@ -493,6 +497,12 @@ def create_app(
         session.queue.pause(paused)
         return {"paused": session.queue.paused}
 
+    @app.post("/api/queue/when-done/cancel")
+    def cancel_when_done() -> dict:
+        """Stop the countdown to sleep or shut down (Settings > General > When the queue finishes)."""
+        session.when_done.cancel()
+        return session.when_done.state()
+
     @app.post("/api/queue/rerun")
     def rerun(job: str = Body(..., embed=True)) -> dict:
         return plain(session.rerun, job)
@@ -532,6 +542,8 @@ def create_app(
         # The queue as it is now: events sent while the window was connecting, or while a dropped
         # connection was coming back, would otherwise be missed.
         await ws.send_json({"type": "queue", "queue": session.queue.snapshot(), "paused": session.queue.paused})
+        # A countdown to sleep or shut down that is running, so a reloaded window still shows its Cancel.
+        await ws.send_json(session.when_done.state())
 
         async def sender() -> None:
             while True:

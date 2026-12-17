@@ -376,4 +376,3 @@ def test_memory_limit_sets_vapoursynth_cache_size():
                                   ffmpeg=Path("/bin/ffmpeg"), find_model=lambda i: MODEL,
                                   engine_path=lambda *a: Path("/e"))
     assert "max_cache_size" not in unlimited.script
-

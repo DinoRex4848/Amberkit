@@ -19,14 +19,6 @@ The Library's lists are flat today. VS filters carry a fixed `category` (Denoise
 - **How it looks and works:** collapsible headings, whether groups remember being folded, how an item is moved (drag, or a right-click "Move to group"), and whether the built-ins start in a folded "Built-in" group.
 - **How it fits with today's filter categories:** keep them as the default groups, or replace them.
 
-### Loose ends: settings that do nothing yet
-
-Settings still has options marked NOT WIRED. A public release should not, so each is wired or removed. Agreed with DinoRex (2026-12-09):
-
-- **Wire:** Notify me when the queue finishes (a desktop notification, only when Amberkit is not the window in front; a toggle, on by default), When the queue finishes (sleep or shut down), Process priority (jobs), Keep logs for.
-- **Remove:** Portable mode, Data folder and Log folder (the portable release makes them pointless), Jobs at once, GPU memory limit (TensorRT can only cap memory while building an engine, not a running model, so the setting would promise too much), GPU (one NVIDIA GPU is the usual case; add a picker when someone with two asks), Tile size (models run on the whole frame; tiling very large inputs would be a feature of its own), Developer options (nothing was ever defined for it).
-- **Milestone 6:** Check for updates (it needs releases to check against).
-
 ### Small things DinoRex may add
 
 Room for the "little things here and there" found in use. Add them here as they come up.
@@ -42,6 +34,7 @@ Distribution: a release anyone can download and run on Linux and Windows. Decide
 - **A dependency manager** on first run fetches what is not shipped, asking first ("You need these, download them?"): **TensorRT and the CUDA libraries**, FFmpeg, MKVToolNix, VapourSynth and its plugins as needed. The convert extra (PyTorch, about 1 GB) is fetched only when someone first adds `.pth` / `.safetensors` weights.
 - **Plugins your own VS filters need**: installed from inside the app, see below.
 - **A pinned runtime** (rule 11): each release names exact versions of VapourSynth, vs-mlrt, TensorRT and FFmpeg. Settings > Tools & runtime then gets its "Managed FFmpeg" choice (`core/tools.py`, `settings.toml` say it arrives with the installer).
+- **Check for updates** (Settings > General, still marked not wired): wired once there are releases to check against.
 - **Starter recipes** checked, and **docs** for users (installing, first run, troubleshooting).
 
 ### Plugins for your own VS filters (decided, decision 38)
@@ -71,7 +64,7 @@ Release checks:
 Smaller gaps in what exists. Details in [follow-ups.md](follow-ups.md) where linked.
 
 - **Keyboard shortcuts:** rebinding, clash warnings, export and import. Settings > Keyboard says they are still to come; every shortcut in `data/shortcuts.toml` already works.
-- **The queue:** reordering jobs, and **Jobs at once** (fixed at one). See follow-ups, "Not wired in milestone 1".
+- **The queue:** reordering jobs. Running more than one job at once was dropped from Settings before the release; it could come back for an engine build beside an encode.
 - **Cover pictures** are dropped with a warning; carry them as a Matroska attachment.
 - **Preview:** a tone-mapped view for HDR sources (preview only), and the frame after the layer being edited shown beside the script editor.
 - **Saving on close:** a change made in the last moment before closing a very large project can be lost (follow-ups, milestone 2 review).

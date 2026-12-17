@@ -60,6 +60,3 @@ def test_signal_reason_explains_oom_kills(monkeypatch):
     monkeypatch.setattr(worker.sys, "platform", "win32")
     assert "out of memory" in worker._signal_reason("FFmpeg", -1073741801)
     assert worker._signal_reason("FFmpeg", 1) == ""
-
-
-
