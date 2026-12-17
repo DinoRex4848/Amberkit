@@ -1,6 +1,6 @@
 # Existing outputs and the fingerprint
 
-An upscale can take hours. Changing an episode's name, title or tracks afterwards should take seconds, and never make the picture again. To make that possible, every output Amberkit writes carries a small **fingerprint**, and Start looks at outputs made before to decide the lightest way to the new one (rule 4).
+An upscale can take hours. Changing an episode's name, title or tracks afterward should take seconds, and never make the picture again. To make that possible, every output Amberkit writes carries a small **fingerprint**, and Start looks at outputs made before to decide the lightest way to the new one (rule 4).
 
 ## The fingerprint
 
@@ -29,7 +29,7 @@ When the check before Start opens (for another question, such as a warning), it 
 
 **Run again** (in the queue) always runs the whole job and replaces the output: the way to remake an output that is up to date, for example after a VS filter's file was edited outside Amberkit.
 
-**In place** is the one time Amberkit changes a file without writing a new one (rule 9): only the output's own header is rewritten, and only when you asked for new names. Only what differs is set, so a track whose language is already right keeps its own tags (a region or script, such as `zh-Hans`). Afterwards the output is checked again: its names and flags must be the ones asked for. Without MKVToolNix, or for MP4 outputs, Amberkit remuxes instead, which still keeps the picture. Settings > Tools & runtime > **MKVToolNix** chooses which copy is used.
+**In place** is the one time Amberkit changes a file without writing a new one (rule 9): only the output's own header is rewritten, and only when you asked for new names. Only what differs is set, so a track whose language is already right keeps its own tags (a region or script, such as `zh-Hans`). Afterward the output is checked again: its names and flags must be the ones asked for. Without MKVToolNix, or for MP4 outputs, Amberkit remuxes instead, which still keeps the picture. Settings > Tools & runtime > **MKVToolNix** chooses which copy is used.
 
 **Keeping the picture** needs the source too, when tracks change: the audio, subtitles, fonts and chapters always come from the source, so they can be added back as well as left out. A trimmed output keeps its trim: the source's tracks are cut to match it.
 

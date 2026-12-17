@@ -73,7 +73,10 @@ export interface LayerSetting {
   max: number;
   step: number;
   value: number | boolean | string;
-  options?: Option[];
+  options?: (Option & { help?: string; needs_model?: boolean })[];
+  show_if?: Record<string, string>;
+  /** Only controls which picture the preview shows as Source. */
+  preview_source?: boolean;
   help?: string;
 }
 
@@ -153,7 +156,7 @@ export interface Model {
   arch?: string;
   /** Engines already built for this model on this computer. */
   engines?: { width: number; height: number; precision: string; gpu: string; usable?: boolean; fps?: number | null; dynamic?: boolean; benchmarks?: Record<string, number>; built_as?: string }[];
-  /** Who made it and its licence, when its model.toml says (catalog downloads). */
+  /** Who made it and its license, when its model.toml says (catalog downloads). */
   author?: string;
   licence?: string;
   /** Links from its model.toml (https only), and where its .onnx file is. */
@@ -282,6 +285,11 @@ export interface PreviewPicture {
 export interface PreviewFrame {
   frame: number;
   total: number;
+  sourceCorrected?: boolean;
+  /** Left, top, width and height of the retained area as fractions of the full source. */
+  sourceRect?: [number, number, number, number] | null;
+  /** Full result dimensions before rounding down to half or quarter resolution. */
+  resultSize?: [number, number] | null;
   /** Cut out with FFmpeg because the file is not indexed yet: can be a frame or two off. */
   approx: boolean;
   /** Why the result could not be shown (a layer's problem); the source is shown alone. */

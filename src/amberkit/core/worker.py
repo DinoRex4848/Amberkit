@@ -436,6 +436,17 @@ def run_index(job: dict) -> int:
     return 0
 
 
+def _source_rect(crops: list[tuple[int, int, int, int, int, int]]) -> tuple[float, ...] | None:
+    """Compose each crop in its input's coordinates. Resizes preserve the normalized rectangle."""
+    x, y, width, height = 0.0, 0.0, 1.0, 1.0
+    for iw, ih, left, top, w, h in crops:
+        x += width * left / iw
+        y += height * top / ih
+        width *= w / iw
+        height *= h / ih
+    return (x, y, width, height) if width < 1 or height < 1 else None
+
+
 def run_preview(folder: Path) -> int:
     """Render preview frames on request until stdin closes (see core/preview.py).
 
@@ -479,6 +490,7 @@ def run_preview(folder: Path) -> int:
                 exec(compile(script, "<preview>", "exec"), namespace)
                 outs = {k: v for k, v in namespace.items()
                         if k in ("source", "result", "encoder_input") and isinstance(v, vs.VideoNode)}
+                outs["source_rect"] = _source_rect(namespace.get("_preview_crops", []))
                 opened[script] = outs
             else:
                 opened.move_to_end(script)
@@ -499,8 +511,9 @@ def run_preview(folder: Path) -> int:
             stats = None
             if req.get("encode") and outs.get("encoder_input") is not None:
                 frames["encoded"], stats = _preview_encode(outs["encoder_input"], req["encode"], folder, rid)
-            emit("frame", id=rid, frames=frames, num_frames=total, encode=stats)
-        except _Cancelled:
+            emit("frame", id=rid, frames=frames, num_frames=total, encode=stats,
+                 source_rect=outs["source_rect"] if "source" in frames else None)
+        except _Canceled:
             emit("cancelled", id=rid)
         except Exception as exc:  # the script's own mistake, or a plugin's: say which line
             opened.pop(script, None)
@@ -512,7 +525,7 @@ def run_preview(folder: Path) -> int:
     os._exit(0)  # stdin closed: the app is gone
 
 
-class _Cancelled(Exception):
+class _Canceled(Exception):
     """A Preview Encode given up because a newer frame was asked for."""
 
 
@@ -545,12 +558,12 @@ def _preview_encode(clip, enc: dict, folder: Path, rid: int) -> tuple[dict, dict
                             creationflags=CREATE_FLAGS)
     reader = threading.Thread(target=_drain, args=(proc.stderr, errors), daemon=True)
     reader.start()
-    cancelled = False
+    canceled = False
 
     def check(*_: int) -> None:
-        nonlocal cancelled
-        if not cancelled and flag.exists():
-            cancelled = True
+        nonlocal canceled
+        if not canceled and flag.exists():
+            canceled = True
             proc.kill()  # FFmpeg alone, started by this worker
 
     try:
@@ -563,9 +576,9 @@ def _preview_encode(clip, enc: dict, folder: Path, rid: int) -> tuple[dict, dict
         time.sleep(0.05)
     code = proc.wait()
     reader.join(timeout=5)
-    if cancelled or flag.exists():
+    if canceled or flag.exists():
         flag.unlink(missing_ok=True)
-        raise _Cancelled()
+        raise _Canceled()
     if code != 0 or not out.is_file():
         raise RuntimeError("The encoder failed: " + (errors[-1] if errors else f"FFmpeg ended with code {code}"))
     decoded = core.bs.VideoSource(str(out), cachepath=str(folder / "encoded-index"))  # removed above, next time

@@ -22,7 +22,7 @@ def plksr_mini_weights():
     return net.state_dict()
 
 
-def test_adapter_recognises_plksr_mini_only():
+def test_adapter_recognizes_plksr_mini_only():
     sd = plksr_mini_weights()
     assert plksr_mini.matches(sd)
     assert not plksr_mini.matches({**sd, "feats.1.norm.weight": sd["feats.0.weight"]})

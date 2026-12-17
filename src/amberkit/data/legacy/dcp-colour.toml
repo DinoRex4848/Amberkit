@@ -1,0 +1,61 @@
+# Archived version 1. Keep the script intact to recognize old recipes and output fingerprints.
+# Format: docs/how-it-works/vs-filters.md
+
+order = 10
+name = "DCP Color"
+category = "Color"
+description = "Corrects a green or cyan cast on 12-bit cinema XYZ video mastered for DCI white. Put it first, above Crop and Model. Leave it off if whites already look neutral."
+version = 1
+format = "any"
+keeps_size = true
+bypass = "strength"
+
+[[settings]]
+id = "strength"
+label = "Strength"
+kind = "number"
+min = 0
+max = 100
+step = 1
+default = 100
+help = "100 adapts cinema white to display white (D65). Reduce it if whites look pink. 0 switches the layer off."
+
+[[settings]]
+id = "color_only"
+label = "Color only"
+kind = "toggle"
+default = false
+help = "Keep the brightness of Amberkit's standard conversion and change only the color. Leave off to adjust the midtones for a 2.2 gamma display too."
+
+[script]
+code = """
+if source_xyz is None:
+    raise vs.Error("DCP Color needs a 12-bit XYZ source. Switch it off for this file.")
+if clip is not original:
+    raise vs.Error("Move DCP Color to the top of the video layers, above Crop and Model.")
+
+# Decode ST 428 into linear XYZ. Start from the source so saturated colors are still available.
+xyz = core.resize.Point(source_xyz, format=vs.RGBS, range_in_s="full", range_s="full",
+                        primaries_in_s="st428", transfer_in_s="st428", transfer_s="linear")
+planes = [core.std.ShufflePlanes(xyz, i, vs.GRAY) for i in range(3)]
+# Bradford adaptation from DCI white (0.314, 0.351) to D65 (0.3127, 0.329),
+# followed by the XYZ to BT.709 RGB matrix. Apply the display curve after adaptation.
+rows = [
+    ( 3.27780410, -1.43997625, -0.51581739),
+    (-0.94467400,  1.80933333,  0.03746757),
+    ( 0.05851649, -0.21050866,  1.21347571),
+]
+gamma = 2.4 if color_only else 2.2
+channels = [core.std.Expr(planes, f"x {r} * y {g} * + z {b} * + 0 max 1 min {1 / gamma} pow")
+            for r, g, b in rows]
+rgb = core.std.ShufflePlanes(channels, [0, 0, 0], vs.RGB)
+rgb = core.std.SetFrameProps(rgb, _Matrix=0, _Primaries=1, _Transfer=1)
+if color_only:
+    base = core.resize.Point(clip, format=vs.YUV444PS, matrix_s="709")
+    color = core.resize.Point(rgb, format=vs.YUV444PS, matrix_s="709")
+    yuv = core.std.ShufflePlanes([base, color, color], [0, 1, 2], vs.YUV)
+    rgb = core.resize.Point(yuv, format=vs.RGBS, matrix_in_s="709")
+corrected = core.resize.Point(rgb, format=clip.format.id, range_s="full")
+amount = min(1.0, max(0.0, float(strength) / 100.0))
+clip = corrected if amount == 1.0 else core.std.Merge(clip, corrected, weight=amount)
+"""

@@ -7,7 +7,7 @@ import { Eyebrow, Segmented, Select, Slider, Switch } from "./controls";
 import { Dialog } from "./Dialog";
 
 /**
- * Centre editor for the Encode part. Simple mode is a short form, like a
+ * Center editor for the Encode part. Simple mode is a short form, like a
  * HandBrake video tab. Advanced mode takes FFmpeg video arguments as text.
  * The arguments and every check come from the core, so the window and a
  * command line always agree on what a job will run.
@@ -264,7 +264,7 @@ export function EncodeEditor({
                 <label>
                   Keep HDR
                   <span className="help">
-                    Carries an HDR source's mastering display and light-level metadata into the encode, so players show it as it was graded. Colour
+                    Carries an HDR source's mastering display and light-level metadata into the encode, so players show it as it was graded. Color
                     tags are kept either way.
                   </span>
                 </label>

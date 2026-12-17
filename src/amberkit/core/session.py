@@ -333,7 +333,7 @@ class Session:
         """Add an .onnx model, or queue converting .pth / .safetensors weights into one."""
         if convert.is_weights(path):
             if not path.is_file():
-                raise SessionError(f"{path.name} is not there any more.")
+                raise SessionError(f"{path.name} is not there anymore.")
             if not convert.available():
                 raise SessionError("Converting weights needs PyTorch, which is not installed. Run the setup script "
                                    "again (it installs the convert extra).")
@@ -476,15 +476,15 @@ class Session:
         return {"models": found, "problems": problems, "convert": convert.available()}
 
     def download_model(self, model_id: str, sha256: str = "", licence: str = "") -> dict[str, Any]:
-        """Queue downloading a catalog model (its licence was shown and accepted in the window). With
-        ``sha256`` and ``licence``, the file and licence must still be the ones the window showed."""
+        """Queue downloading a catalog model (its license was shown and accepted in the window). With
+        ``sha256`` and ``licence``, the file and license must still be the ones the window showed."""
         found = {e["id"]: e for e in self.catalog()["models"]}
         entry = found.get(model_id)
         if entry is None:
-            raise SessionError("That model is not in the catalog any more. Open the catalog again.")
+            raise SessionError("That model is not in the catalog anymore. Open the catalog again.")
         if (sha256 and sha256 != entry["sha256"]) or (licence and licence != entry["licence"]):
             raise SessionError(f"The catalog's entry for {entry['name']} has changed since it was shown. Open the "
-                               "catalog again to see its licence.")
+                               "catalog again to see its license.")
         if entry["installed"]:
             raise SessionError(f"{entry['name']} is already in your models.")
         if entry["kind"] == "weights" and not convert.available():
@@ -615,6 +615,7 @@ class Session:
     def _filter_hashes() -> set[str]:
         """The scripts of the built-in and the user's own filters, and the new Custom script placeholder."""
         codes = [str((i.data.get("script") or {}).get("code") or "").strip("\n") for i in filters.store.items()[0]]
+        codes.extend(filters.legacy_scripts())
         return {_code_hash(c) for c in codes if c} | {_code_hash(filters.custom_layer()["code"])}
 
     def _untrusted_layers(self, recipe: dict[str, Any]) -> list[str]:
@@ -768,21 +769,21 @@ class Session:
         snippet = self._snippet(src)
         mem_gb = max(0, int(self.settings().get("queue.memory_limit") or 0))
         cache_lines = [f"core.max_cache_size = min(core.max_cache_size, {mem_gb * 1024})"] if mem_gb else []
+        matrix = pipeline.matrix_of(src.info) if src.info else "709"
         lines = ["import vapoursynth as vs", "from amberkit.core.vs_layers import to_16bit", "core = vs.core",
-                 *cache_lines, "before = None", pipeline.source_line(snippet, str(snippet.parent)), "original = clip"]
+                 *cache_lines, "before = None", pipeline.source_line(snippet, str(snippet.parent)),
+                 *pipeline.source_color_lines(src.info), "original = clip"]
         for n, layer in enumerate(layers, start=1):
             if layer is not target and not (layer.get("enabled") and layer in pipeline.active_layers(recipe)):
                 continue
             if layer.get("type") == "filter":
-                lines += ["", *pipeline.filter_lines(layer, n, pipeline.matrix_of(src.info) if src.info else "709")]
+                lines += ["", *pipeline.filter_lines(layer, n, matrix)]
             elif layer.get("type") == "model":
                 try:
                     scale = models.find(self.models_folder(), str(layer.get("model") or "")).scale
                 except Exception:  # no model chosen: the test is about the filter, so skip it
                     continue
-                lines.append("before = core.resize.Point(clip, format=vs.YUV444PS)")
-                lines.append(f"clip = core.resize.Point(clip, width=clip.width * {scale}, "
-                             f"height=clip.height * {scale}, format=vs.YUV444PS)")
+                lines += pipeline.model_stand_in(scale, matrix)
             if layer is target:
                 break
         frames = src.info.frames if src.info else 1
@@ -792,11 +793,13 @@ class Session:
 
     def _snippet(self, src: project.SourceFile) -> Path:
         """``SNIPPET_FRAMES`` frames from the middle of a file, losslessly, for testing VS filters. Filters that
-        look at neighbouring frames still have them. Only the latest one is kept."""
+        look at neighboring frames still have them. Only the latest one is kept."""
         folder = self.jobs_dir() / "checks"
         folder.mkdir(parents=True, exist_ok=True)
         stat = src.path.stat()
-        digest = hashlib.sha256(f"{src.path}|{stat.st_size}|{stat.st_mtime}".encode()).hexdigest()[:16]
+        # FFV1 cannot store XYZ. Keep the original cinema frames for the same conversion as a job.
+        codec = "copy" if src.info and src.info.pix_fmt in pipeline.XYZ12 else "ffv1"
+        digest = hashlib.sha256(f"{src.path}|{stat.st_size}|{stat.st_mtime}|{codec}".encode()).hexdigest()[:16]
         target = folder / f"snippet-{digest}.mkv"
         if target.is_file():
             return target
@@ -806,7 +809,7 @@ class Session:
         partial = target.with_name(target.stem + ".partial.mkv")
         result = tools.run([self.tool("ffmpeg"), "-v", "error", "-nostdin", "-y", "-ss", f"{middle:.3f}", "-i", src.path,
                             "-map", f"0:{src.info.video_index if src.info else 0}", "-frames:v", str(SNIPPET_FRAMES),
-                            "-c:v", "ffv1", "-an", "-sn", "-f", "matroska", partial], timeout=60)
+                            "-c:v", codec, "-an", "-sn", "-f", "matroska", partial], timeout=60)
         if result.returncode != 0 or not partial.is_file():
             raise SessionError(f"Could not read frames from {src.path.name} to test on: "
                                f"{result.stderr.strip().splitlines()[-1] if result.stderr.strip() else 'FFmpeg failed'}")
@@ -816,7 +819,7 @@ class Session:
     # ------------------------------------------------------------ preview
 
     #: Frames decoded at a time for the preview of a file not indexed yet: a block of this many, with a few
-    #: more on each side for filters that look at neighbouring frames.
+    #: more on each side for filters that look at neighboring frames.
     PREVIEW_BLOCK = 12
     PREVIEW_MARGIN = 4
 
@@ -862,14 +865,18 @@ class Session:
             else:
                 start = max(0, (frame // self.PREVIEW_BLOCK) * self.PREVIEW_BLOCK - self.PREVIEW_MARGIN)
                 count = self.PREVIEW_BLOCK + 2 * self.PREVIEW_MARGIN
+            fmt = "XYZ12" if info.pix_fmt in pipeline.XYZ12 else pipeline.vs_format(info.pix_fmt)
             opening = [f"clip = ffmpeg_frames({str(self.tool('ffmpeg'))!r}, {str(src.path)!r}, "
                        f"{float(info.video_start + start / fps):.6f}, {count}, "
-                       f"{info.video_index}, {info.width}, {info.height}, {pipeline.vs_format(info.pix_fmt)!r}, "
+                       f"{info.video_index}, {info.width}, {info.height}, {fmt!r}, "
                        f"{fps.numerator}, {fps.denominator})"]
             at = frame - start
             stretch = (0, count)
+        opening += pipeline.source_color_lines(info)
 
         message, stand_ins, layers, display, enc = "", [], [], [], None
+        result_size = None
+        source_corrected = False
         gpu_busy = self.queue.running_gpu()
         try:
             self._refuse_untrusted(recipe)
@@ -883,6 +890,8 @@ class Session:
                 message = problems[0]
             elif plan.route == pipeline.ROUTE_VS:
                 layers, display, stand_ins = plan.script_layers, plan.display_lines, plan.stand_ins
+                result_size = plan.size
+                source_corrected = plan.source_corrected
             if encode and not problems:
                 enc = plan.encode_preview
         except SessionError as exc:
@@ -901,6 +910,8 @@ class Session:
                     lines += [*display[1:], "result = clip"]
             elif with_layers:
                 lines += [*layers, *display, "result = clip"]
+            if with_layers and source_corrected and not enc:
+                lines.append("source = _preview_source")
             lines.append(pipeline.display_source_line(info))
             if not with_layers or not layers:
                 lines.append("result = source")  # no video layers: the picture is the source's
@@ -941,7 +952,9 @@ class Session:
             kbps = rendered["encode"]["bytes"] * 8 / 1000 / max(seconds, 1e-6)
             stats = {"kbps": round(kbps), "estimate": round(kbps * 1000 / 8 * total / float(fps))}
         return {"frames": rendered["frames"], "frame": frame, "total": total, "approx": not exact,
-                "encodeStats": stats,
+                "encodeStats": stats, "sourceRect": rendered.get("source_rect"),
+                "sourceCorrected": source_corrected and not message and not enc,
+                "resultSize": result_size if layers and not message else (info.width, info.height),
                 "message": message, "standIns": stand_ins, "index": self.indexer.state.get(source_id, -1),
                 "scale": scale, "gpuBusy": gpu_busy and bool(stand_ins)}
 
@@ -1094,7 +1107,7 @@ class Session:
         return project.project_file(self.project.folder, str(self.settings().get("storage.project_files") or "beside"))
 
     def save_project(self, groups: list[dict], files: dict[str, dict]) -> dict[str, Any]:
-        """Take the window's choices (groups with their recipes; per file: group, tick, names, unticked tracks)
+        """Take the window's choices (groups with their recipes; per file: group, checkbox state, names, unchecked tracks)
         and keep them in the project file. Returns where it went, or why it could not be saved."""
         if groups:
             self._keep_scripts([g.get("recipe") or {} for g in groups if isinstance(g, dict)])
@@ -1222,7 +1235,7 @@ class Session:
         return ""
 
     def preview(self, source_id: str, recipe: dict, names: dict | None = None) -> dict[str, Any]:
-        """The exact script and commands a job would run for one file, without queueing it (rule 2)."""
+        """The exact script and commands a job would run for one file, without queuing it (rule 2)."""
         plans = self._plans([{"sources": [source_id], "recipe": recipe, "names": names or {}}])
         if not plans:
             raise SessionError("That file could not be read, so there is no command to show.")
@@ -1279,7 +1292,7 @@ class Session:
         raise SessionError(f"Amberkit cannot rename a {kind}.")
 
     def rerun(self, job_id: str) -> dict[str, Any]:
-        """Queue a finished, failed or cancelled job again, with the recipe and names it had."""
+        """Queue a finished, failed or canceled job again, with the recipe and names it had."""
         job = self.queue.job(job_id)
         if job.kind == "encode_benchmark" and job.bench:
             if job.state in ("queued", "running"):
@@ -1293,7 +1306,7 @@ class Session:
             raise SessionError("That job is already in the queue.")
         src = next((s for s in self.project.sources if s.path == job.path and not s.removed), None)
         if src is None:
-            raise SessionError(f"{job.path.name} is not in the open project any more. Open its folder again.")
+            raise SessionError(f"{job.path.name} is not in the open project anymore. Open its folder again.")
         names = {src.id: {"name": job.out_name, "title": job.out_title, "drop": job.drop, "trim": job.trim,
                           "tracks": job.tracks}}
         # It was asked for by name, so it runs again in full, and an output it wrote last time is replaced:

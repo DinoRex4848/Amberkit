@@ -2,6 +2,14 @@
 
 The preview shows the selected file's frames: the **source**, and the **result** of its group's recipe as the encoder would get it, after every video layer and the conversion to the encode's bit depth. It follows the recipe as you change it: move a slider, and the frame is rendered again a moment after you let go.
 
+## Comparing a cropped picture
+
+With the built-in **Crop** layer on, **SOURCE · CROPPED** shows the part of the original frame kept in **RESULT**. Split, Side by side, Source, Result and press-and-hold all use the same framing, zoom and pan. For example, taking 40 pixels off each side of a 1998×1080 picture shows the center 1918×1080 on the source side. Turn Crop off to see the full frame again.
+
+Amberkit follows each Crop layer's actual edges, including rounding for the video format and crops after a Resize or Model. Amberkit cannot infer the framing of arbitrary custom scripts. **Preview Encode** already compares two versions of the result, so the crop applies once.
+
+For cinema XYZ video, turn on **Preserve Colors → DCP correction → Correct source preview** to compare the same colors before and after upscaling. The **CORRECTED SOURCE** label means the source uses the first layer's color correction. Crop alignment still applies. Turn the switch off to see the standard XYZ conversion again. The result and export are the same in either position.
+
 ## Where frames come from
 
 Frames are rendered by a **preview worker**, a process of its own that Amberkit starts the first time a frame is wanted and keeps running. It runs the same VapourSynth script a job would (rule 2), with two differences:
@@ -19,7 +27,7 @@ HDR sources are shown as their numbers say, without tone mapping, so they look f
 
 ## Preview Encode
 
-The **Preview Encode** switch, right under the Encode card, shows what the encoder will make of the picture: compression artefacts, banding, smeared grain, and how many bits it takes. Turning it on asks first, because it makes the preview slower to respond (Settings > Prompts can remember the answer). It stays on until you turn it off or close Amberkit.
+The **Preview Encode** switch, right under the Encode card, shows what the encoder will make of the picture: compression artifacts, banding, smeared grain, and how many bits it takes. Turning it on asks first, because it makes the preview slower to respond (Settings > Prompts can remember the answer). It stays on until you turn it off or close Amberkit.
 
 With it on, each frame is shown as usual first, then, once you have stopped on it for a moment, Amberkit encodes about a second around it with the recipe's own encoder settings (the same arguments a job uses, Keep HDR included), decodes it back, and shows that frame. A second is enough for the encoder to work as it does in a whole file: the frame in the middle gets the quality a frame there would really get, not the extra quality of the first frame after a cut.
 
@@ -48,11 +56,24 @@ When a folder opens, Amberkit indexes its files **in the background**, one at a 
 
 The preview remembers where you were in each file while Amberkit is open. The bar above the picture shows the frame number; the times beside the scrub bar are the position and the length.
 
+## Copying a frame
+
+Right-click the preview picture to copy the current frame as a lossless PNG at the preview's full pixels:
+
+- **Copy source frame** (with its resolution, e.g. `1920×1080`)
+- **Copy result frame** (with its resolution, e.g. `3840×2160`)
+- **Copy encoded frame**, when **Preview Encode** is on and the encoded frame is ready
+
+**Copy source frame** includes the edges hidden in the comparison, at the chosen preview resolution. With **Correct source preview** on, the command reads **Copy corrected source frame** and includes the DCP correction. **Copy result frame** includes the recipe's crop.
+
+In the Amberkit window, the clipboard receives both the PNG image (for pasting straight into chat apps, image editors or viewers) and a cached `.png` file (named after the file, frame number, kind and time, kept under Amberkit's cache folder) so **Ctrl+V** in a folder pastes the PNG file directly for side-by-side A/B comparisons. In browser mode (`amberkit serve`), it copies the PNG image through the browser clipboard.
+
 ## Trim
 
 A trim keeps part of a file: from the **In** frame to the **Out** frame, both kept.
 
 - **I** (or **In**) starts the output at the frame shown; **O** (or **Out**) ends it there. The kept part is shaded on the scrub bar, and the buttons show its times.
+- The **zoom** button to the left of **In** stretches the scrub bar across the trimmed range and limits the playhead (dragging, arrows and step keys) to it, making fine adjustments easier without changing the trim or export. Click it again to show the whole timeline.
 - **Shift+X**, or the × beside them, clears it. Ctrl+Z undoes a trim like other edits.
 - Each file has its own trim. It is kept in the project file.
 

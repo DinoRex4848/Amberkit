@@ -32,6 +32,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from . import filters
 from .probe import MediaInfo, language_code
 
 TAG_VIDEO = "AMBERKIT_VIDEO"
@@ -48,6 +49,8 @@ def _hash(payload: Any) -> str:
 
 def _layer_key(layer: dict[str, Any]) -> dict[str, Any]:
     """What of a layer changes the picture: not its title, help or summary."""
+    if layer.get("type") == "filter":
+        layer = filters.fingerprint_layer(layer)
     return {
         "type": layer.get("type"), "model": layer.get("model", ""), "filter": layer.get("filter", ""),
         "code": layer.get("code", ""), "format": layer.get("format", ""),

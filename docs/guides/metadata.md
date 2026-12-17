@@ -2,7 +2,7 @@
 
 The **Metadata** part of a recipe decides what the finished files are called and the title stored inside each one. It comes after Encode, just before Output. The tracks inside a file (which ones, their names, languages and flags) are set in [Tracks](tracks.md).
 
-Each file has an **output name** (the finished file's name, without `.mkv`) and a **title** (stored inside the file, shown by players). An empty box keeps the source's. Open the editor by clicking the Metadata card; it lists the ticked files of the selected file's group, one row each. See [The window: Metadata](interface.md#metadata) for typing into several boxes at once and linking names and titles.
+Each file has an **output name** (the finished file's name, without `.mkv`) and a **title** (stored inside the file, shown by players). An empty box keeps the source's. Open the editor by clicking the Metadata card; it lists the checked files of the selected file's group, one row each. See [The window: Metadata](interface.md#metadata) for typing into several boxes at once and linking names and titles.
 
 Its switch turns it off: then every output keeps the source's name (or Settings > Defaults > Output naming pattern) and title, whatever is typed in the editor. The editor says so at the top, and the check before Start warns when typed names or titles would be ignored.
 
@@ -10,9 +10,9 @@ The recipe's **Metadata** card says how many files are renamed, or *Unchanged*.
 
 ## Batch rename
 
-**Batch rename** above the list (or Shift+F2 in the list) adds a row under the column names, with a pattern box for the output names and one for the titles, and a tick box on every episode. **Apply** and **Cancel** sit in that row, above the tick boxes. Type a pattern with a counter, and the boxes below show in amber what each ticked episode would get. **Apply** (or Enter) sets them, just as if you had typed them; **Cancel** (or Esc) closes the row and changes nothing. Ctrl+Z undoes it like any other edit.
+**Batch rename** above the list (or Shift+F2 in the list) adds a row under the column names, with a pattern box for the output names and one for the titles, and a checkbox on every episode. **Apply** and **Cancel** sit in that row, above the checkboxes. Type a pattern with a counter, and the boxes below show in amber what each checked episode would get. **Apply** (or Enter) sets them, just as if you had typed them; **Cancel** (or Esc) closes the row and changes nothing. Ctrl+Z undoes it like any other edit.
 
-A counter is two numbers in brackets, `(start,end)`. It counts up by one for each ticked episode, in list order, starting from the first ticked one:
+A counter has two numbers in parentheses, written as `(start,end)`. It counts up by one for each checked episode, in list order, starting from the first checked one:
 
 | Pattern | Gives |
 | --- | --- |
@@ -21,14 +21,14 @@ A counter is two numbers in brackets, `(start,end)`. It counts up by one for eac
 | `Show E(1,120)` | Show E001, E002 … (padded to as many digits as the end has, at least two) |
 
 - **Fewer episodes than the range:** the counting just stops early.
-- **More ticked episodes than the range:** the ones after the end are left as they are.
-- **Brackets without a comma** are kept as typed, so `Show (2019) S01E(1,12)` gives `Show (2019) S01E01`.
+- **More checked episodes than the range:** the ones after the end are left as they are.
+- **Parentheses without a comma** are kept as typed, so `Show (2019) S01E(1,12)` gives `Show (2019) S01E01`.
 
-Untick episodes to leave them out, such as creditless openings and endings: the counting skips them. When several episodes are selected as you open Batch rename, only those start ticked.
+Uncheck episodes to leave them out, such as creditless openings and endings: the counting skips them. When several episodes are selected as you open Batch rename, only those start checked.
 
 **Replace / Before / After** (under the help in the batch row) decides where the new text goes:
 - **Replace:** in place of what each box holds.
-- **Before** or **After:** in front of it or behind it, joined by ` - `. For an empty box, this is what it shows greyed out (the source's name or title).
+- **Before** or **After:** in front of it or behind it, joined by ` - `. For an empty box, this is what it shows grayed out (the source's name or title).
 
 It applies to both pattern boxes, so leave the name box empty if you only want to add to the titles.
 
@@ -45,9 +45,9 @@ An empty pattern box leaves that column alone. With names and titles linked, a p
    - A group's parts count as seasons: "Season 3: Part 1" is season 3, and "Specials" is season 0.
 3. Choose how files are matched to episodes:
    - **By episode numbers in the names:** uses the output name typed for a file, else its source name (`S02E05`, `2x05`, ` - 05`). **Season** is used for names without one.
-   - **In list order:** the first ticked file is episode **From episode** of **Season**.
+   - **In list order:** the first checked file is episode **From episode** of **Season**.
 
-**Put each title found** has the same Replace / Before / After choice: in place of the file's title, or before or after it, joined by ` - `. The popup lists the files with the title each would get. Untick files to leave them out. **Set titles** fills the titles of the files that got one, and the names too when names and titles are linked. Files with no match keep theirs. The popup remembers the show you searched for while Amberkit is open.
+**Put each title found** has the same Replace / Before / After choice: in place of the file's title, or before or after it, joined by ` - `. The popup lists the files with the title each would get. Uncheck files to leave them out. **Set titles** fills the titles of the files that got one, and the names too when names and titles are linked. Files with no match keep theirs. The popup remembers the show you searched for while Amberkit is open.
 
 ## Numbers and titles together
 

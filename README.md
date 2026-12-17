@@ -10,7 +10,7 @@
 - **VapourSynth filters** such as denoise, deband, sharpen, resize and deinterlace. You can also write your own scripts in the app and save them as reusable filters.
 - **Re-encoding** with FFmpeg, including HDR10 support.
 - **Remuxing and metadata.** Choose which audio, subtitle, font and chapter tracks to keep, and set track names, titles and filenames across a whole season at once.
-- **Batch everything.** Open a folder, tick the files, pick a recipe and queue it.
+- **Batch everything.** Open a folder, check the files, pick a recipe and queue it.
 
 ## How it works: recipes
 

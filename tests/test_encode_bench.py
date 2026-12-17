@@ -74,7 +74,7 @@ def test_encode_benchmark_for_real(tmp_path):
     got = c.post("/api/encode/benchmark/info", json=body, headers=hdr).json()["result"]
     assert got["fps"] > 0 and got["frames"] == 120 and (got["width"], got["height"]) == (320, 240)
     assert got["kbps"] > 0 and got["source"] == "A.mkv"
-    # The test frames are deleted afterwards.
+    # The test frames are deleted afterward.
     assert not list((tmp_path / "home").rglob("frames.y4m"))
     # Its details show what made the frames and the encode that was timed (rule 2).
     details = c.get(f"/api/queue/{job['id']}", headers=hdr).json()

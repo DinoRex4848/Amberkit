@@ -10,12 +10,16 @@ HDR = {"x-amberkit-token": TOKEN}
 class FakeShell:
     def __init__(self):
         self.revealed = []
+        self.copied_images = []
 
     def pick_folder(self, title, start):
         return "/picked/folder"
 
     def reveal(self, path):
         self.revealed.append(path)
+
+    def copy_image(self, data, path):
+        self.copied_images.append((data, path))
 
 
 @pytest.fixture
@@ -208,7 +212,7 @@ def test_queued_outputs_and_sources_are_not_queued_twice(tmp_path):
     check = session.check([b], recipe, names={b: {"name": "Same"}})
     assert any("already writes Same.mkv" in e["message"] for e in check["errors"])
     assert session.start([b], recipe, names={b: {"name": "Same"}})["queued"] == 0
-    # Rescanning gives the files new ids; A is still recognised as queued.
+    # Rescanning gives the files new ids; A is still recognized as queued.
     again = session.open_folder(tmp_path / "v")
     new_a = next(s["id"] for s in again["sources"] if s["name"] == "A.mkv")
     assert new_a != a
@@ -260,7 +264,7 @@ def test_websocket_sends_the_queue_on_connect(client):
 
 
 @pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="needs FFmpeg")
-def test_unticked_subtitles_are_left_out_end_to_end(tmp_path):
+def test_unchecked_subtitles_are_left_out_end_to_end(tmp_path):
     import subprocess
     import time
 
@@ -377,3 +381,30 @@ def test_show_file_opens_a_models_folder_and_nothing_else(tmp_path):
     r = c.post("/api/shell/show-file", json={"path": str(folder / "tiny.onnx")}, headers=HDR)
     assert r.json()["opened"] is True and shell.revealed[-1] == folder
     assert c.post("/api/shell/show-file", json={"path": str(tmp_path / "other.txt")}, headers=HDR).status_code == 400
+
+
+def test_copy_image_endpoint(tmp_path):
+    from pathlib import Path
+    from amberkit.core.preview import PNG_MAGIC
+
+    png = PNG_MAGIC + b"fake-png-payload"
+    # Browser mode (no shell) returns 501.
+    browser = TestClient(create_app(TOKEN, web_dir=tmp_path / "noweb"), base_url="http://127.0.0.1:1")
+    r = browser.post("/api/shell/copy-image?name=test", content=png,
+                     headers={**HDR, "content-type": "image/png"})
+    assert r.status_code == 501
+
+    shell = FakeShell()
+    c = TestClient(create_app(TOKEN, web_dir=tmp_path, shell=shell), base_url="http://127.0.0.1:1")
+    # Non-PNG body is refused with 400.
+    bad = c.post("/api/shell/copy-image?name=test", content=b"jpeg?",
+                 headers={**HDR, "content-type": "image/png"})
+    assert bad.status_code == 400
+
+    # Valid PNG with non-ASCII name saves to cache and calls the shell hook.
+    ok = c.post("/api/shell/copy-image", params={"name": "日本語 - frame 42 - result"}, content=png,
+                headers={**HDR, "content-type": "image/png"})
+    assert ok.status_code == 200 and ok.json()["copied"] is True
+    saved = Path(ok.json()["path"])
+    assert saved.is_file() and saved.read_bytes() == png and "日本語" in saved.name
+    assert shell.copied_images == [(png, saved)]

@@ -49,7 +49,7 @@ function Banner({ text }: { text: string }) {
 }
 
 /**
- * Centre editor for Tracks. Files in the selected group whose tracks match
+ * Center editor for Tracks. Files in the selected group whose tracks match
  * share a layout; each layout gets its own list, one below the other, and the
  * panel scrolls when there are many. Files in other groups are not shown:
  * they have their own recipe.
@@ -73,7 +73,7 @@ export function TracksEditor({
   languages?: { code: string; name: string }[];
   /** Tracks is switched off in the recipe, so nothing set here is used. */
   off?: boolean;
-  /** Settings > Tracks: fold away unticked audio or subtitles in languages not preferred. */
+  /** Settings > Tracks: fold away unchecked audio or subtitles in languages not preferred. */
   fold?: { audio: boolean; subtitles: boolean };
 }) {
   // The preferred languages that fold the others away, for each kind whose switch is on.
@@ -87,7 +87,7 @@ export function TracksEditor({
     .filter((l) => l.files.length > 0)
     // Numbered before hiding, so a layout keeps its number when others are hidden.
     .map((l, i) => ({ ...l, number: i + 1 }));
-  // A layout whose files are all unticked is hidden until one is ticked again.
+  // A layout whose files are all unchecked is hidden until one is checked again.
   const shown = layouts
     .map((l) => ({ ...l, total: l.files.length, files: l.files.filter((f) => f.ticked) }))
     .filter((l) => l.files.length > 0);
@@ -109,7 +109,7 @@ export function TracksEditor({
           </h2>
           {hidden > 0 && (
             <span className="muted">
-              {hidden} layout{hidden === 1 ? "" : "s"} hidden: {hidden === 1 ? "its files are" : "their files are"} all unticked
+              {hidden} layout{hidden === 1 ? "" : "s"} hidden: {hidden === 1 ? "its files are" : "their files are"} all unchecked
             </span>
           )}
         </div>
@@ -121,8 +121,8 @@ export function TracksEditor({
             <span>Tracks is switched off in the recipe, so nothing set here is used: every track is copied from the source as it is. Turn the part on in the recipe to use it.</span>
           </div>
         )}
-        <Banner text="These are the tracks in your files, in the order the outputs get them. Untick a track, the fonts or the chapters to leave them out; drag a track (or use its arrows) to move it; change its name or language; and choose which audio and subtitle track players pick first (Default) and which subtitles always show (Forced). Audio is copied as it is unless you choose a format and bitrate for it, or type its FFmpeg arguments with Advanced. Changes apply to every file in that layout in this group." />
-        {shown.length === 0 && layouts.length > 0 && <p className="muted">Every file is unticked. Tick a file in Sources to see its tracks.</p>}
+        <Banner text="Tracks appear in output order. Uncheck tracks, fonts, or chapters to leave them out. Drag a track or use the arrows to move it. You can edit its name and language, set the default audio and subtitle tracks, and mark subtitles as Forced to always show them. Amberkit copies audio unless you choose a format and bitrate or enter FFmpeg arguments under Advanced. Changes apply to every file with this layout in the group." />
+        {shown.length === 0 && layouts.length > 0 && <p className="muted">Check the box next to a file in Sources to see its tracks.</p>}
         {shown.map((layout) => (
           <section key={layout.id} className="layout-block">
             <div className="layout-head">
@@ -130,7 +130,7 @@ export function TracksEditor({
               <span className="muted">
                 {layout.files.length === layout.total
                   ? `${layout.files.length} file${layout.files.length === 1 ? "" : "s"}`
-                  : `${layout.files.length} of ${layout.total} files ticked`}{" "}
+                  : `${layout.files.length} of ${layout.total} files checked`}{" "}
                 · {describe(layout.tracks)}
               </span>
             </div>
@@ -151,7 +151,7 @@ export function TracksEditor({
 }
 
 /**
- * Centre editor for Metadata: each file's output name and title, in one list
+ * Center editor for Metadata: each file's output name and title, in one list
  * for the selected group. Files in other groups are not shown: they have their
  * own recipe.
  */
@@ -181,7 +181,7 @@ export function MetadataEditor({
   useEffect(() => setLinked(new Set(linkedGroups.get(linkKey))), [linkKey]);
   const [selected, setSelected] = useState<{ ids: string[]; anchor: string }>({ ids: [], anchor: "" });
   // Batch rename: a pattern for names and one for titles, and the episodes it leaves out (their boxes are
-  // unticked). The boxes show what each episode would get until it is applied.
+  // unchecked). The boxes show what each episode would get until it is applied.
   // ``place`` puts the new text in place of what the boxes hold, or before or after it.
   const [batch, setBatch] = useState<{ name: string; title: string; place: Place; off: Set<string> } | null>(null);
   const lastBatch = useRef<{ name: string; title: string; place: Place }>({ name: "", title: "", place: "replace" });
@@ -198,7 +198,7 @@ export function MetadataEditor({
   // and what was selected in it when it began. The word goes into every box once it is finished.
   const composing = useRef<{ before: string; start: number; end: number } | null>(null);
   // The text a finished composition left in the box with focus: some browsers report it once more as a
-  // change afterwards, which must not be typed into the other boxes a second time.
+  // change afterward, which must not be typed into the other boxes a second time.
   const composed = useRef<string | null>(null);
   const boxes = useRef<Record<string, HTMLInputElement | null>>({});
   // Click and drag down the file names to select a run of episodes, as in Sources.
@@ -315,7 +315,7 @@ export function MetadataEditor({
   };
 
   /** What a box shows: while several are being typed in, the name each would get; otherwise what was typed
-   *  (an empty box shows the source's name greyed out). */
+   *  (an empty box shows the source's name grayed out). */
   const shownText = (f: Source, field: "name" | "title") => {
     const planned = (field === "name" ? plannedName : plannedTitle).get(f.id);
     if (planned !== undefined) return planned;
@@ -434,17 +434,17 @@ export function MetadataEditor({
   };
 
   const files = project.sources.filter((src) => src.group === group);
-  // Unticked files are left out of the list until they are ticked again. The name buttons work on the
+  // Unchecked files are left out of the list until they are checked again. The name buttons work on the
   // files shown. The list is keyed by the group, which the rename bar and Link remember it by.
-  const ticked = files.filter((f) => f.ticked);
-  const hidden = files.length - ticked.length;
-  const shown = ticked.length ? [{ id: group, files: ticked }] : [];
+  const checked = files.filter((f) => f.ticked);
+  const hidden = files.length - checked.length;
+  const shown = checked.length ? [{ id: group, files: checked }] : [];
 
-  // What batch rename would give each ticked episode, counting from the first ticked one. With names and
+  // What batch rename would give each checked episode, counting from the first checked one. With names and
   // titles linked, a pattern typed in only one of the two fills both, as typing would.
   const plannedName = new Map<string, string>();
   const plannedTitle = new Map<string, string>();
-  const batchFiles = batch ? ticked.filter((f) => !batch.off.has(f.id)) : [];
+  const batchFiles = batch ? checked.filter((f) => !batch.off.has(f.id)) : [];
   if (batch) {
     const isLinked = linked.has(group);
     batchFiles.forEach((f, i) => {
@@ -462,9 +462,9 @@ export function MetadataEditor({
   }
   const sameNames = plannedName.size > 1 && new Set([...plannedName.values()].map((t) => t.toLowerCase())).size < plannedName.size;
   const openBatch = () => {
-    // Several episodes selected: only those start ticked.
+    // Several episodes selected: only those start checked.
     const chosen = selected.ids.length > 1 ? new Set(selected.ids) : null;
-    setBatch({ ...lastBatch.current, off: new Set(chosen ? ticked.filter((f) => !chosen.has(f.id)).map((f) => f.id) : []) });
+    setBatch({ ...lastBatch.current, off: new Set(chosen ? checked.filter((f) => !chosen.has(f.id)).map((f) => f.id) : []) });
   };
   const applyBatch = () => {
     if (!batch) return;
@@ -514,7 +514,7 @@ export function MetadataEditor({
           </h2>
           {hidden > 0 && (
             <span className="muted">
-              {hidden} unticked file{hidden === 1 ? "" : "s"} not shown
+              {hidden} unchecked file{hidden === 1 ? "" : "s"} not shown
             </span>
           )}
         </div>
@@ -527,7 +527,7 @@ export function MetadataEditor({
           </div>
         )}
         <Banner text="Each file's output name (the finished file's name) and title (stored inside the file, shown by players). An empty box keeps the source's." />
-        {shown.length === 0 && files.length > 0 && <p className="muted">Every file is unticked. Tick a file in Sources to see its name and title.</p>}
+        {shown.length === 0 && files.length > 0 && <p className="muted">Check the box next to a file in Sources to see its name and title.</p>}
         {shown.map((layout) => (
               <section
                 key={layout.id}
@@ -604,18 +604,18 @@ export function MetadataEditor({
                 </div>
                 <div className="table-scroll">
                 <table className="table episodes-table">
-                  {/* Fixed columns, so opening Batch rename moves nothing: its tick boxes take the end of the
+                  {/* Fixed columns, so opening Batch rename moves nothing: its checkboxes take the end of the
                       File column, which otherwise spans both. */}
                   <colgroup>
                     <col className="col-file" />
-                    <col className="col-tick" />
+                    <col className="col-checkbox" />
                     <col />
                     <col />
                   </colgroup>
                   <thead>
                     <tr>
                       <th colSpan={batch ? 1 : 2}>File</th>
-                      {batch && <th className="col-tick" />}
+                      {batch && <th className="col-checkbox" />}
                       <th>Output name</th>
                       <th>Title</th>
                     </tr>
@@ -625,12 +625,12 @@ export function MetadataEditor({
                           <span className="batch-help">
                             <span>Batch rename</span>
                             <span className="muted small">
-                              <code>(1,25)</code> counts 01 to 25 down the ticked episodes
+                              <code>(1,25)</code> counts 01 to 25 down the checked episodes
                             </span>
                             <PlaceChoice value={batch.place} onChange={(place) => setBatch({ ...batch, place })} />
                           </span>
                         </th>
-                        <th className="col-tick">
+                        <th className="col-checkbox">
                           <span className="row batch-actions">
                             <button className="btn small primary" disabled={!plannedName.size && !plannedTitle.size} onClick={applyBatch} title="Set the names and titles shown (Enter)">
                               Apply
@@ -647,7 +647,7 @@ export function MetadataEditor({
                               autoFocus
                               value={batch.name}
                               placeholder="Show Name S01E(1,25)"
-                              aria-label="Output names to give the ticked episodes"
+                              aria-label="Output names to give the checked episodes"
                               spellCheck={false}
                               onChange={(e) => setBatch({ ...batch, name: e.target.value })}
                             />
@@ -659,7 +659,7 @@ export function MetadataEditor({
                             className="input cell-input wide"
                             value={batch.title}
                             placeholder="Show Name S01E(1,25)"
-                            aria-label="Titles to give the ticked episodes"
+                            aria-label="Titles to give the checked episodes"
                             spellCheck={false}
                             onChange={(e) => setBatch({ ...batch, title: e.target.value })}
                           />
@@ -706,7 +706,7 @@ export function MetadataEditor({
                           {src.name}
                         </td>
                         {batch && (
-                          <td className="col-tick">
+                          <td className="col-checkbox">
                             <Checkbox
                               on={!batch.off.has(src.id)}
                               label={`Rename ${src.name}`}
@@ -783,7 +783,7 @@ export function MetadataEditor({
       </div>
       {fetching && (
         <FetchTitles
-          files={ticked}
+          files={checked}
           service={titleService === "tmdb" ? "TMDB" : "TVMaze"}
           linked={linked.has(group)}
           start={lastLookup.current}
@@ -828,7 +828,7 @@ interface Lookup {
   season: number;
   /** "names": by the episode numbers in the file names (or typed output names); "order": in list order. */
   match: "names" | "order";
-  /** In list order: the episode the first ticked file is. */
+  /** In list order: the episode the first checked file is. */
   from: number;
   /** Where a title found goes: in place of the file's title, or before or after it. */
   place: Place;
@@ -854,7 +854,7 @@ function groupFor(orders: { seasons: number[]; groups: TitleGroup[] }, needed: n
   return fits[0]?.id ?? "";
 }
 
-/** The title looked up for the file at ``index`` of those ticked, if one was found. */
+/** The title looked up for the file at ``index`` of those checked, if one was found. */
 function lookedUp(l: Lookup, f: Source, index: number): string | undefined {
   let season = l.season;
   let number: number;
@@ -1038,7 +1038,7 @@ function FetchTitles({
               ]}
             />
             {l.match === "order" && (
-              <label className="row rename-start" title="The episode the first ticked file is">
+              <label className="row rename-start" title="Episode number for the first checked file">
                 From episode
                 <input
                   className="input"
@@ -1071,8 +1071,8 @@ function FetchTitles({
           <table className="table">
             <thead>
               <tr>
-                <th className="col-tick">
-                  <Checkbox on={off.size === 0} label="Tick every file" onChange={(on) => setOff(new Set(on ? [] : files.map((f) => f.id)))} />
+                <th className="col-checkbox">
+                  <Checkbox on={off.size === 0} label="Check all files" onChange={(on) => setOff(new Set(on ? [] : files.map((f) => f.id)))} />
                 </th>
                 <th>File</th>
                 <th>New title</th>
@@ -1081,7 +1081,7 @@ function FetchTitles({
             <tbody>
               {files.map((f) => (
                 <tr key={f.id}>
-                  <td className="col-tick">
+                  <td className="col-checkbox">
                     <Checkbox
                       on={!off.has(f.id)}
                       label={`Fetch a title for ${f.name}`}
@@ -1101,8 +1101,8 @@ function FetchTitles({
           </table>
         </div>
         <p className="muted small rename-help">
-          Titles come from {service} (only the show&apos;s name typed here is sent). Each ticked file gets the title of its episode: by the season and episode numbers in its
-          name (the output name typed for it, else the source&apos;s), or counting in list order from the first ticked file.
+          Titles come from {service} (only the show&apos;s name typed here is sent). Each checked file gets the title of its episode: by the season and episode numbers in its
+          name (the output name typed for it, else the source&apos;s), or counting in list order from the first checked file.
           {linked ? " Names and titles are linked, so the names follow." : ""}
         </p>
       </div>
@@ -1124,7 +1124,7 @@ function TrackTable({
   onChange,
 }: {
   audio?: AudioFormats;
-  /** Preferred languages by kind: other languages, while unticked, are folded under Show more. Empty folds nothing. */
+  /** Preferred languages by kind: other languages, while unchecked, are folded under Show more. Empty folds nothing. */
   folding: { Audio: string[]; Subtitles: string[] };
   /** The tracks as the source has them. */
   found: Track[];
@@ -1179,7 +1179,7 @@ function TrackTable({
     if (last?.title === title) last.rows.push(c);
     else sections.push({ title, kind: kindOf(c.id), rows: [c] });
   }
-  /** Untick every track of a section at once. */
+  /** Uncheck every track of a section at once. */
   const keepAll = (ids: string[], keep: boolean) => onChange(rows.map((c) => (ids.includes(c.id) ? { ...c, keep } : c)));
   const columns = (
     <colgroup>
@@ -1325,8 +1325,8 @@ function TrackTable({
           {sections.map((sec) => {
             const ids = sec.rows.map((c) => c.id);
             const kept = sec.rows.filter((c) => c.keep).length;
-            // Folded: unticked tracks in a language not preferred (an unknown language is never folded, and a
-            // ticked track always stays in view, so nothing going into the output is out of sight).
+            // Folded: unchecked tracks in a language not preferred (an unknown language is never folded, and a
+            // checked track always stays in view, so nothing going into the output is out of sight).
             const preferred = sec.kind === "Audio" || sec.kind === "Subtitles" ? folding[sec.kind] : [];
             const folds = (c: TrackChoice) => {
               const lang = langOf(c);
@@ -1353,11 +1353,11 @@ function TrackTable({
                   {media && sec.rows.length > 1 && (
                     <button
                       className="btn small"
-                      title={`Untick every ${what.slice(0, -1)} in this layout`}
+                      title={`Uncheck every ${what.slice(0, -1)} in this layout`}
                       disabled={kept === 0}
                       onClick={() => keepAll(ids, false)}
                     >
-                      Untick all
+                      Uncheck all
                     </button>
                   )}
                 </div>

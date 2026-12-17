@@ -4,7 +4,7 @@ import type { Theme } from "../lib/types";
 
 const SWATCH: string[] = ["bg", "panel", "raised", "text", "accent", "ok", "warn", "kind-video", "kind-encode", "kind-tracks"];
 
-/** A theme drawn in its own colours, so it can be judged before it is picked. */
+/** A theme drawn in its own colors, so it can be judged before it is picked. */
 export function ThemeCard({ theme, active, onPick }: { theme: Theme; active: boolean; onPick: () => void }) {
   const t = theme.tokens;
   const own = {

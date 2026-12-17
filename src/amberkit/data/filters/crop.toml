@@ -4,7 +4,7 @@
 order = 2
 name = "Crop"
 category = "Size"
-description = "Trims black borders or unwanted edges. Values are rounded down to what the picture's colour layout allows (even numbers for most video)."
+description = "Trims black borders or unwanted edges. Values are rounded down to what the picture's color layout allows (even numbers for most video)."
 version = 1
 format = "any"
 keeps_size = false
@@ -46,6 +46,8 @@ step = 2
 default = 0
 
 [script]
+# The preview uses the offsets after rounding to the current chroma layout.
+crop_origin = ["l", "t"]
 code = """
 # Chroma is stored at lower resolution in 4:2:0 video, so crops must be multiples of it.
 mw, mh = 1 << clip.format.subsampling_w, 1 << clip.format.subsampling_h

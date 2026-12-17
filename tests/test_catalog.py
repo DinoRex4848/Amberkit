@@ -27,17 +27,17 @@ name = "OK"
 url = "https://example.org/ok.onnx"
 size = 10
 sha256 = "%s"
-licence = "MIT"
+license = "MIT"
 
 [[model]]
 id = "plain-http"
 url = "http://example.org/x.onnx"
 size = 10
 sha256 = "%s"
-licence = "MIT"
+license = "MIT"
 
 [[model]]
-id = "no-licence"
+id = "no-license"
 url = "https://example.org/x.pth"
 size = 10
 sha256 = "%s"
@@ -48,8 +48,27 @@ url = "https://example.org/x.onnx"
 ''' % ("a" * 64, "a" * 64, "a" * 64)
     found, problems = catalog.parse(text, "test")
     assert [e["id"] for e in found] == ["ok-model"] and found[0]["kind"] == "onnx"
-    assert len(problems) == 3 and any("https" in p for p in problems) and any("licence" in p for p in problems)
+    assert len(problems) == 3 and any("https" in p for p in problems) and any("license" in p for p in problems)
     assert catalog.parse("not = [toml", "broken")[1][0].startswith("broken could not be read")
+
+
+@pytest.mark.parametrize("key", ["license", "licence"])
+def test_catalog_accepts_both_license_spellings_and_checks_links(key):
+    text = f'''
+[[model]]
+id = "example"
+url = "https://example.org/model.onnx"
+size = 5
+sha256 = "{"a" * 64}"
+{key} = "MIT"
+{key}_url = "https://example.org/terms"
+'''
+    (entry,), problems = catalog.parse(text, "test")
+    assert not problems and entry["licence"] == "MIT"
+    assert entry["licence_url"] == "https://example.org/terms"
+    assert catalog.manifest_extra(entry)["model"]["license_url"] == entry["licence_url"]
+    (entry,), _ = catalog.parse(text.replace("https://example.org/terms", "http://example.org/terms"), "test")
+    assert not entry["licence_url"]
 
 
 def test_more_catalogs_are_read_and_ids_are_not_listed_twice():
@@ -60,14 +79,14 @@ id = "{first['id']}"
 url = "https://example.org/dup.onnx"
 size = 5
 sha256 = "{"b" * 64}"
-licence = "MIT"
+license = "MIT"
 
 [[model]]
 id = "extra-model"
 url = "https://example.org/extra.safetensors"
 size = 5
 sha256 = "{"c" * 64}"
-licence = "CC-BY-4.0"
+license = "CC-BY-4.0"
 '''
     found, problems = catalog.entries(["https://mine.example/catalog.toml", "http://nope"], fetch=lambda url: more)
     ids = [e["id"] for e in found]
@@ -117,7 +136,7 @@ def test_a_download_is_checked_against_the_catalog(tmp_path, monkeypatch):
     assert not list(tmp_path.glob("o.onnx*"))
 
 
-def test_a_downloaded_onnx_becomes_a_model_package_with_its_licence(tmp_path, monkeypatch):
+def test_a_downloaded_onnx_becomes_a_model_package_with_its_license(tmp_path, monkeypatch):
     pytest.importorskip("onnx")
     from test_engines import tiny_model
 
@@ -139,7 +158,7 @@ def test_a_downloaded_onnx_becomes_a_model_package_with_its_licence(tmp_path, mo
     q._run_download(job, ctx)
     assert job.state == "done"
     manifest = tomllib.loads((folder / "tiny-test" / "model.toml").read_text(encoding="utf-8"))
-    assert manifest["model"]["licence"] == "MIT" and manifest["model"]["author"] == "Me"
+    assert manifest["model"]["license"] == "MIT" and manifest["model"]["author"] == "Me"
     assert manifest["source"]["catalog"] == "tiny-test" and manifest["source"]["sha256"] == entry["sha256"]
     found, _ = models.list_models(folder)
     assert [m.id for m in found] == ["tiny-test"] and found[0].scale == 2
@@ -171,21 +190,21 @@ id = "sneaky"
 url = 'https://host/a/..\\..\\..\\x\\evil.onnx'
 size = 10
 sha256 = "{sha}"
-licence = "MIT"
+license = "MIT"
 
 [[model]]
 id = "con"
 url = "https://host/con.onnx"
 size = 10
 sha256 = "{sha}"
-licence = "MIT"
+license = "MIT"
 
 [[model]]
 id = "huge"
 url = "https://host/h.onnx"
 size = inf
 sha256 = "{sha}"
-licence = "MIT"
+license = "MIT"
 '''
     found, problems = catalog.parse(text, "test")
     assert [e["id"] for e in found] == ["sneaky"] and found[0]["file"] == "sneaky.onnx"
@@ -217,7 +236,7 @@ def test_an_onnx_download_takes_the_catalogs_scale(tmp_path):
     assert models.list_models(folder)[0][0].scale == 2
 
 
-def test_a_download_is_refused_if_the_catalog_changed_since_its_licence_was_shown(tmp_path):
+def test_a_download_is_refused_if_the_catalog_changed_since_its_license_was_shown(tmp_path):
     from amberkit.core.session import Session, SessionError
     from amberkit.core.settings import SettingsStore
 

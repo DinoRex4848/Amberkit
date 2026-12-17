@@ -1,7 +1,7 @@
 """Architecture adapters: how to rebuild a network from its weights, for export to ONNX.
 
 Most architectures load through spandrel. An adapter is for one it cannot
-load, or loads wrongly: a small module that recognises the architecture
+load, or loads wrongly: a small module that recognizes the architecture
 from a state dict, builds the network, and smooths over its export quirks.
 
 Each adapter module has:

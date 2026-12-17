@@ -4,11 +4,11 @@ How Amberkit looks, as tokens and rules. The code that applies it lives in `fron
 
 ## Character
 
-Dark and low-contrast, with neutral greys. One bright accent, used sparingly: the primary action, the active tab, selection, sliders and focus rings. Small, spaced-out capital labels sit above sections. Dense but calm, with thin 1px borders, small radii, and most text between 9 and 13px.
+Dark and low-contrast, with neutral grays. One bright accent, used sparingly: the primary action, the active tab, selection, sliders and focus rings. Small, spaced-out capital labels sit above sections. Dense but calm, with thin 1px borders, small radii, and most text between 9 and 13px.
 
-## Colour
+## Color
 
-Every colour in the app is a named token, and a theme is one file giving a value for each ([how to make one](guides/themes.md)). Components never use a raw colour; they use `var(--token)`. The only exception is the placeholder video frame, which is content rather than interface.
+Every color in the app is a named token, and a theme is one file giving a value for each ([how to make one](guides/themes.md)). Components never use a raw color; they use `var(--token)`. The only exception is the placeholder video frame, which is content rather than interface.
 
 | Token | Role | Amber | Dino |
 | --- | --- | --- | --- |
@@ -35,11 +35,11 @@ Every colour in the app is a named token, and a theme is one file giving a value
 
 **Derived shades** are mixed in CSS from the tokens, so themes do not have to supply them: `--accent-soft` (selected rows and cards), `--accent-line` (selected borders), and the tinted message backgrounds `--ok-soft`, `--warn-soft`, `--danger-soft`, `--info-soft`. Selected text is solid `accent` with `on-accent` text, so it stands out in a box.
 
-**Amber surfaces are neutral grey.** In the Amber theme only the accent and, slightly, the text carry warmth. Warm-tinted backgrounds read as maroon.
+**Amber surfaces are neutral gray.** In the Amber theme only the accent and, slightly, the text carry warmth. Warm-tinted backgrounds read as maroon.
 
 **Warnings vs the accent.** Warnings are usually amber, which is Amber's accent. So warnings use a distinct orange and always carry an icon and a left border, and are never confused with a selected or primary element.
 
-**Message boxes** have a tinted background with a 2px left border in the status colour (`.msg .msg-info|ok|warn|danger`).
+**Message boxes** have a tinted background with a 2px left border in the status color (`.msg .msg-info|ok|warn|danger`).
 
 ## Type
 
@@ -50,7 +50,7 @@ Every colour in the app is a named token, and a theme is one file giving a value
 - Tags (such as `HDR`): 9px, letter-spacing 1px, 1px border, radius 3 (`.tag`).
 - Numbers use tabular figures (`.num`).
 
-Font sizes are tokens (`--fs-9` … `--fs-21`) multiplied by `--text-scale`, which is how Settings > Appearance > Text size works. Interface size uses CSS `zoom` on the root, so layout code that does pointer or position maths divides by `uiZoom()`.
+Font sizes are tokens (`--fs-9` … `--fs-21`) multiplied by `--text-scale`, which is how Settings > Appearance > Text size works. Interface size uses CSS `zoom` on the root, so layout code that does pointer or position math divides by `uiZoom()`.
 
 ## Shape and spacing
 
@@ -68,7 +68,7 @@ Font sizes are tokens (`--fs-9` … `--fs-21`) multiplied by `--text-scale`, whi
 | Input | `input` background, 1px border, radius 4. | `.input` |
 | Drop-down | Drawn by Amberkit, not the system, so it matches on Windows and Linux. Keyboard: arrows, Enter, Esc. | `<Select>` |
 | Switch | Small pill, accent when on. Turns recipe parts and layers on and off. | `<Switch>` |
-| Checkbox | 14px square, accent when ticked. Includes sources in a run. | `<Checkbox>` |
+| Checkbox | 14px square, accent when checked. Includes sources in a run. | `<Checkbox>` |
 | Slider | Thin track with an accent fill and handle. The value shows at the right of the label. | `<Slider>` |
 | Segmented | Joined buttons; the chosen one has an accent border and tint. | `<Segmented>` |
 | Focus | 2px accent outline, 3px offset (drawn inside tall tabs). Shown only while moving around with the keyboard: a navigation key (Tab, arrows, Home/End, Page Up/Down) turns rings on, any click turns them off. Other keys never do, so a clicked button does not light up when you type. | `:focus-visible`, `lib/modality.ts` |
@@ -77,19 +77,20 @@ Font sizes are tokens (`--fs-9` … `--fs-21`) multiplied by `--text-scale`, whi
 | Dialog | Radius 10, deep shadow, dimmed and blurred backdrop. | `.overlay .dialog` |
 | Right-click menu | `raised` panel, radius 6, a small capital heading naming what was clicked, icons, shortcut hints on the right, separators. Danger items in `danger`. Opens with right-click, the Menu key or Shift+F10. | `useMenu().openMenu()` |
 | Library item | A tile (icon, name, description, tag) in grid view, or one row with the same parts in list view. A dashed "New" item comes first. | `.lib-item` |
-| Not wired | Dashed grey tag with a plug icon. Marks controls whose feature has not arrived yet. | `.unwired` |
+| Not wired | Dashed gray tag with a plug icon. Marks controls whose feature has not arrived yet. | `.unwired` |
 
 Icons come from [Lucide](https://lucide.dev) (`lucide-react`), not Unicode symbols, which render differently on each system.
 
 ## Logo
 
-A rounded square in the accent colour holding a heavy dark lowercase "a." It is followed by the name AMBER at weight 800 with 2px letter-spacing, and a small muted KIT beneath. The mark follows the theme's accent colour.
+A rounded square in the accent color holding a heavy dark lowercase "a." It is followed by the name AMBER at weight 800 with 2px letter-spacing, and a small muted KIT beneath. The mark follows the theme's accent color.
 
 ## Layout
 
 - A top bar across the full width: logo, sections (Work, Library), Open folder, Settings, and the one primary Start button.
-- Below it, three columns: Sources (about 210–290px), a flexible centre, and Recipe (about 292–390px). The side columns grow a little on large screens.
-- Centre column: a bar, the editor for whatever is selected in the recipe (preview for video layers, the encode form, tracks, output), then the bottom panel. The bottom panel has Queue, Log and Report tabs. It can be dragged taller or shorter, and can collapse to its tab strip.
+- Below it, Sources, a flexible center, and Recipe share the width. Automatic widths range from 210–290px for Sources and 292–390px for Recipe. Dragging the dividers can widen Sources to 560px and Recipe to 520px. The layout reserves 480px for the editor and queue whenever the window can fit all three minimum widths.
+- A magnifying glass in the warning color appears between the checkbox and filename for a trimmed source. It stays visible when the filename is shortened.
+- Center column: a bar, the editor for whatever is selected in the recipe (preview for video layers, the encode form, tracks, output), then the bottom panel. The bottom panel has Queue, Log and Report tabs. It can be dragged taller or shorter, and can collapse to its tab strip.
 - Right column: heading with the recipe selector, a scrolling body with the four recipe parts in their fixed order, and a fixed footer for engine status.
-- Settings is a large panel over the main window: categories on the left, a search box on top, and each category resettable on its own. It opens on General, then remembers the last category until Amberkit is closed. Lists that can grow, such as colour themes, go at the bottom of their page so they never push other settings out of view.
+- Settings is a large panel over the main window: categories on the left, a search box on top, and each category resettable on its own. It opens on General, then remembers the last category until Amberkit is closed. Lists that can grow, such as color themes, go at the bottom of their page so they never push other settings out of view.
 - Library: Recipes, VS Filters, Encoder profiles and Models as tabs (models live here rather than in their own section, since many people never upscale), each shown as tiles or as a list (a toggle, like a file manager). Themes live only in Settings.

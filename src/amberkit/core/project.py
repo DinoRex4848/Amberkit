@@ -1,7 +1,7 @@
 """A project: a folder of videos (or loose files), one recipe per group.
 
 An opened folder's choices (its groups and their recipes, which files are
-ticked, typed output names and titles, unticked tracks) are kept in a small
+checked, typed output names and titles, unchecked tracks) are kept in a small
 project file, ``amberkit-project.json``, beside the videos, or in Amberkit's
 data folder (Settings > Storage > Project files). Paths in it are relative to
 the folder (rule 10). Loose files make a project that is not saved.
@@ -57,11 +57,11 @@ class SourceFile:
     info: MediaInfo | None
     problem: str = ""
     group: str = "A"
-    #: None until the user ticks or unticks it: readable files start ticked.
+    #: None until the user checks or unchecks it: readable files start checked.
     ticked: bool | None = None
     out_name: str = ""
     out_title: str | None = None
-    #: Track ids unticked in Tracks (see pipeline.track_id): how project files before milestone 4
+    #: Track ids unchecked in Tracks (see pipeline.track_id): how project files before milestone 4
     #: kept them. ``tracks`` says it, and more, now.
     drop: list[str] = field(default_factory=list)
     #: The track arrangement set in Tracks (see core/tracks.py); None until one is set.

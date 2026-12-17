@@ -21,7 +21,7 @@ export function eventKeys(e: KeyboardEvent): string {
   return parts.join("+");
 }
 
-export function normalise(keys: string): string {
+export function normalize(keys: string): string {
   const parts = keys.split("+").map((p) => (p.length === 1 ? p.toUpperCase() : p));
   const mods = ["Ctrl", "Alt", "Shift"].filter((m) => parts.includes(m));
   const rest = parts.filter((p) => !mods.includes(p));
@@ -30,7 +30,7 @@ export function normalise(keys: string): string {
 
 export function findShortcut(e: KeyboardEvent, shortcuts: Shortcut[]): Shortcut | undefined {
   const pressed = eventKeys(e);
-  return shortcuts.find((s) => normalise(s.keys) === pressed);
+  return shortcuts.find((s) => normalize(s.keys) === pressed);
 }
 
 export function isTyping(target: EventTarget | null): boolean {

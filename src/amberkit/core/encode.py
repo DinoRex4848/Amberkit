@@ -192,7 +192,7 @@ ALLOWED_OPTIONS = {
     "-threads", "-row-mt", "-tiles", "-tile-columns", "-tile-rows", "-cpu-used", "-deadline", "-usage", "-gpu",
     # FFV1 and other lossless encoders
     "-slicecrc", "-slices", "-context", "-coder",
-    # colour tags for the video stream
+    # color tags for the video stream
     "-color_primaries", "-color_trc", "-colorspace", "-color_range", "-chroma_sample_location",
 }
 

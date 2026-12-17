@@ -9,11 +9,11 @@ Written as development goes: each milestone adds the pages for what it built.
 - [Tracks](guides/tracks.md): choosing, ordering, naming and flagging audio and subtitle tracks
 - [Metadata](guides/metadata.md): output names and titles, renaming many episodes at once, title lookup
 - [Bringing your own model](guides/your-own-model.md): the catalog, weights from training, ONNX files, engines
-- [Adding a colour theme](guides/themes.md)
+- [Adding a color theme](guides/themes.md)
 
 ## How it works
 
-- [The video pipeline](how-it-works/video-pipeline.md): routes, colour, outputs, what is carried across
+- [The video pipeline](how-it-works/video-pipeline.md): routes, color, outputs, what is carried across
 - [Models and engines](how-it-works/models-and-engines.md): adding models, engine builds, precision
 - [Recover Detail](how-it-works/recover-detail.md)
 - [VS filters](how-it-works/vs-filters.md): the built-in filters, the script editor, saving your own
@@ -27,7 +27,7 @@ More arrives with each feature: getting started, use cases, reference and troubl
 
 - [Development setup](developer/setup.md): Linux and Windows
 - [Architecture overview](developer/architecture.md): how the pieces fit together
-- [Design language](design-language.md): colour tokens, type, controls, layout
+- [Design language](design-language.md): color tokens, type, controls, layout
 - [What's left](developer/roadmap.md): the work remaining before and for the release
 - [Follow-ups](developer/follow-ups.md): known gaps to settle in later milestones
 

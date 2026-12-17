@@ -1,6 +1,6 @@
-"""Colour themes.
+"""Color themes.
 
-A theme is one TOML file giving a value for every colour token (rule 6).
+A theme is one TOML file giving a value for every color token (rule 6).
 Built-in themes ship in ``amberkit/data/themes``; user themes are dropped
 into the user themes folder and override a built-in theme with the same id.
 """
@@ -80,14 +80,14 @@ def load_theme(path: Path, *, builtin: bool = False) -> Theme:
 
     missing = [t for t in TOKENS if t not in tokens]
     if missing:
-        raise ThemeError(f"{path.name}: missing colour tokens: {', '.join(missing)}.")
+        raise ThemeError(f"{path.name}: missing color tokens: {', '.join(missing)}.")
     tokens = {**OPTIONAL_TOKENS, **tokens}
     unknown = [t for t in tokens if t not in ALL_TOKENS]
     if unknown:
-        raise ThemeError(f"{path.name}: unknown colour tokens: {', '.join(unknown)}.")
+        raise ThemeError(f"{path.name}: unknown color tokens: {', '.join(unknown)}.")
     bad = [t for t in ALL_TOKENS if not isinstance(tokens[t], str) or not _HEX.match(tokens[t])]
     if bad:
-        raise ThemeError(f"{path.name}: these tokens are not #rgb, #rrggbb or #rrggbbaa colours: {', '.join(bad)}.")
+        raise ThemeError(f"{path.name}: these tokens are not #rgb, #rrggbb or #rrggbbaa colors: {', '.join(bad)}.")
 
     return Theme(
         id=theme_id,
@@ -141,7 +141,7 @@ def create_copy(base_id: str) -> Theme:
     name = f"{base.name} copy" if n == 1 else f"{base.name} copy {n}"
     header = (
         f"# Amberkit theme, copied from {base.name}.\n"
-        "# Change the colours below, then reopen Settings to see them.\n"
+        "# Change the colors below, then reopen Settings to see them.\n"
         "# What each token is used for: docs/guides/themes.md\n\n"
     )
     body = tomli_w.dumps({

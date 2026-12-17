@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, CircleAlert, Copy, Download, FileCode, FolderOpen, Gauge, GripVertical, Plus, Power, Save, SaveAll, Settings2, Trash2 } from "lucide-react";
 import { isChanged, savedOf } from "../lib/recipes";
+import { layerControls } from "../lib/layerControls";
 import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
 import { uiZoom } from "../lib/appearance";
 import { trackPointer } from "../lib/pointer";
@@ -145,7 +146,7 @@ function Card({
   );
 }
 
-/** Memoised: it only re-renders when the recipe, selection, models or runtime change. */
+/** Memoized: it only re-renders when the recipe, selection, models or runtime change. */
 export const RecipePanel = memo(function RecipePanel({
   group,
   groupCount,
@@ -195,7 +196,7 @@ export const RecipePanel = memo(function RecipePanel({
   onBuildEngine: (model: string, width: number, height: number) => void;
   queue: QueueItem[];
   filters: FilterEntry[];
-  /** Open a VS filter layer's script in the centre. */
+  /** Open a VS filter layer's script in the center. */
   onEditScript: (layerId: string) => void;
   /** Save a VS filter layer as a new filter of the user's own. */
   onSaveFilter: (layerId: string) => void;
@@ -250,15 +251,15 @@ export const RecipePanel = memo(function RecipePanel({
       if (!state.moved && Math.abs(raw) < 4) return; // a click, not a drag
       // Keep the card inside the list.
       const dy = Math.max(-me.top, Math.min(listHeight - me.bottom, raw));
-      // The landing spot follows the pointer, not the card's centre: a tall, open
-      // card's centre could never pass its neighbours' while kept in the list.
+      // The landing spot follows the pointer, not the card's center: a tall, open
+      // card's center could never pass its neighbors' while kept in the list.
       const pointer = Math.max(0, Math.min(listHeight, grabY + raw));
       const target = others.filter((b) => (b.top + b.bottom) / 2 < pointer).length;
       const lineY = target < others.length ? others[target].top - 3 : others[others.length - 1].bottom + 3;
       state = { id, dy, target, lineY, moved: true };
       setDrag(state);
     };
-    // Released: drop the card where the line is. Cancelled or Escape: put it back.
+    // Released: drop the card where the line is. Canceled or Escape: put it back.
     const finish = (commit: boolean) => {
       window.removeEventListener("keydown", key, true);
       if (state.moved) {
@@ -462,6 +463,7 @@ export const RecipePanel = memo(function RecipePanel({
             const open = openId === layer.id;
             const isDragged = drag?.moved && drag.id === layer.id;
             const value = layer.settings[0]?.value;
+            const controls = layerControls(layer);
             const chosen = layer.type === "model" ? models.models.find((m) => m.id === layer.model) : undefined;
             const summary =
               layer.type === "recover"
@@ -504,7 +506,7 @@ export const RecipePanel = memo(function RecipePanel({
                   />
                 }
               >
-                {layer.settings.map((s) => (
+                {controls.settings.map((s) => (
                   <LayerControl
                     key={s.id}
                     setting={s}
@@ -560,7 +562,7 @@ export const RecipePanel = memo(function RecipePanel({
                 {layer.type === "model" && chosen && size && (
                   <EngineStatus model={chosen} size={size} queue={queue} onBuild={() => onBuildEngine(chosen.id, size[0], size[1])} />
                 )}
-                <p className="help">{layer.help}</p>
+                <p className="help">{controls.help}</p>
               </Card>
             );
           })}

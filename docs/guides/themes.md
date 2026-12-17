@@ -1,15 +1,15 @@
-# Adding a colour theme
+# Adding a color theme
 
-Every colour in Amberkit comes from a theme. A theme is one small text file, so making your own needs no code.
+Every color in Amberkit comes from a theme. A theme is one small text file, so making your own needs no code.
 
 ## Pick a theme
 
-Settings > Appearance > Colour scheme, at the bottom of the page. The change applies at once and is remembered.
+Settings > Appearance > Color scheme, at the bottom of the page. The change applies at once and is remembered.
 
 Amberkit ships two themes:
 
-- **Amber**, the default: amber gold on neutral dark greys.
-- **Dino**: green on green-tinted greys.
+- **Amber**, the default: amber gold on neutral dark grays.
+- **Dino**: green on green-tinted grays.
 
 ## Make your own
 
@@ -20,7 +20,7 @@ Amberkit ships two themes:
    | Linux | `~/.local/share/Amberkit/themes` |
    | Windows | `%APPDATA%\Amberkit\themes` |
 
-2. Open the new file in any text editor. Change the `name`, the `description` and the colours. [`amber.toml`](../../src/amberkit/data/themes/amber.toml) explains what each colour is for.
+2. Open the new file in any text editor. Change the `name`, the `description` and the colors. [`amber.toml`](../../src/amberkit/data/themes/amber.toml) explains what each color is for.
 3. Close and reopen Settings. Amberkit reads the themes folder again each time Settings opens, so your changes show without a restart. Your themes are marked "yours".
 
 You can also make a theme file by hand: copy any theme into the folder and give it a new `id` (lowercase letters, digits and dashes).
@@ -60,7 +60,7 @@ Every token must be given except `shade`, as `#rgb` or `#rrggbb` (`#rrggbbaa` al
 | `dim` | Help text, placeholders |
 | `accent` | Primary button, selection, active tab, sliders, focus ring |
 | `accent-hover` | Primary button on hover |
-| `on-accent` | Text and icons on the accent colour |
+| `on-accent` | Text and icons on the accent color |
 | `ok` | Success |
 | `danger` | Errors |
 | `warn` | Warnings. Keep it distinct from `accent`: warnings also carry an icon and a left border |

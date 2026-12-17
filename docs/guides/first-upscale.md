@@ -10,7 +10,7 @@ From a folder of videos to finished, upscaled files.
 
 ## 1. Open the folder
 
-Press **Open folder** (Ctrl+O) and choose the folder. Every video in it is listed on the left, in episode order, ticked. Amberkit reads each one with ffprobe: hover a file for its size, frame rate and length, and HDR files carry an HDR badge. A file that cannot be read is listed unticked with the reason.
+Press **Open folder** (Ctrl+O) and choose the folder. Amberkit lists the videos on the left in episode order and checks the box next to each readable file. Hover over a file to see its size, frame rate, and length. HDR files have an HDR badge. If ffprobe can’t read a file, Amberkit leaves it unchecked and explains why.
 
 To add single files instead, use **Add files or a folder** at the bottom of the list. Amberkit reopens the last folder the next time it starts (Settings > General > When Amberkit opens).
 
@@ -28,14 +28,14 @@ Under the model picker, a line shows whether the model's engine is ready for the
 
 ## 4. Start
 
-Tick the files to process and press **Start**. If anything needs your say first, a short dialog lists it:
+Check the boxes next to the files you want to process and press **Start**. Amberkit asks for your input when needed.
 
-- files that cannot run, and why;
-- anything that would be lost, such as HDR metadata;
-- outputs that already exist: skip, replace or keep both;
-- an engine that has to be built first.
+- If a file can’t run, Amberkit explains why.
+- If a job would drop something like HDR metadata, Amberkit warns you.
+- If an output already exists, you can skip it, replace it, or keep both files.
+- If a model needs an engine, Amberkit tells you before building it.
 
-Each can be remembered with **Remember my answers**, and changed later in Settings > Prompts.
+Check **Remember my answers** to save your choices. You can change them later in Settings > Prompts.
 
 ## 5. Watch the queue
 

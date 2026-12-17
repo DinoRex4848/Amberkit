@@ -92,6 +92,6 @@ From the design notes' "Later" list, not planned for the first release:
 - AMD and Intel GPUs (other vs-mlrt backends).
 - HDR10+ and Dolby Vision carried through an encode (follow-ups, "HDR10+ and Dolby Vision").
 - Recover Detail's second mode: a band-limited source residual added only where a reliability mask says it is safe (design notes; today's mode is in [recover-detail.md](../how-it-works/recover-detail.md)).
-- A theme editor in the app (themes are files today, see [guides/themes.md](../guides/themes.md)), and tuning the Amber theme's colours on real screens.
+- A theme editor in the app (themes are files today, see [guides/themes.md](../guides/themes.md)), and tuning the Amber theme's colors on real screens.
 - Groups sharing some recipe parts (say, tracks and metadata) while differing in others.
 - Not in scope at all: frame interpolation, video editing, macOS.

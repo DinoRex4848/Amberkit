@@ -108,7 +108,7 @@ def test_arrangements_are_kept_in_the_project_file(tmp_path):
     project.apply_state(fresh, json.loads(json.dumps(state)), recipes.normalize)
     shown = fresh.to_dict()["sources"][0]["tracks"]
     assert [c["id"] for c in shown] == ["a2", "a1", "s1", "s2", "f", "c"] and shown[1]["keep"] is False
-    # A project file from before milestone 4 kept unticked tracks as "drop".
+    # A project file from before milestone 4 kept unchecked tracks as "drop".
     old = {"amberkit_project": 1, "files": {"E01.mkv": {"drop": ["s1"]}}}
     fresh = project.Project(name="x", folder=tmp_path, sources=[project.SourceFile("s1", tmp_path / "E01.mkv", media())])
     project.apply_state(fresh, old, recipes.normalize)

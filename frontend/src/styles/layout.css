@@ -80,7 +80,7 @@
   min-height: 0;
 }
 .pane.left {
-  width: clamp(210px, 15vw, 290px);
+  width: var(--sources-width);
   flex: none;
   gap: 10px;
   padding: 16px 12px 12px;
@@ -88,7 +88,7 @@
   border-right: 1px solid var(--line);
 }
 .pane.right {
-  width: clamp(292px, 21vw, 390px);
+  width: var(--recipe-width);
   flex: none;
   background: var(--panel-2);
   border-left: 1px solid var(--line);
@@ -106,7 +106,7 @@
   border-top: 1px solid var(--line);
 }
 
-/* Bars at the top of the centre column */
+/* Bars at the top of the center column */
 .bar {
   display: flex;
   align-items: center;
@@ -579,7 +579,7 @@
   color: var(--muted);
 }
 
-/* ---------- Forms in the centre editors (Encode) ---------- */
+/* ---------- Forms in the center editors (Encode) ---------- */
 
 .form {
   display: flex;
@@ -896,7 +896,7 @@
   min-width: 0;
 }
 
-/* A labelled box in a small dialog. */
+/* A labeled box in a small dialog. */
 .field {
   display: flex;
   flex-direction: column;
@@ -938,7 +938,6 @@
 .layer-choice .select {
   min-width: 0;
   flex: 1;
-  max-width: 60%;
 }
 
 /* ---------------------------------------------------------------- code editor (VS filter scripts) */
@@ -1130,7 +1129,7 @@
 }
 .fake-selection {
   position: absolute;
-  /* Stronger than the page's selection colour: these rows are already shaded as selected. */
+  /* Stronger than the page's selection color: these rows are already shaded as selected. */
   background: color-mix(in srgb, var(--accent) 55%, transparent);
   pointer-events: none;
 }
@@ -1174,14 +1173,14 @@
   box-shadow: inset 0 2px 0 var(--accent);
 }
 
-/* Batch rename: a row of patterns under the column names, and a tick box on each episode. */
+/* Batch rename: a row of patterns under the column names, and a checkbox on each episode. */
 .episodes-table {
   table-layout: fixed;
   min-width: 900px;
 }
 .episodes-table col.col-file { width: 20%; }
-.episodes-table col.col-tick { width: 150px; }
-.episodes-table .col-tick {
+.episodes-table col.col-checkbox { width: 150px; }
+.episodes-table .col-checkbox {
   text-align: center;
 }
 .episodes-table td.file-cell {
@@ -1192,7 +1191,7 @@
 .episodes-table .batch-row th {
   white-space: normal;
 }
-.episodes-table td.col-tick .checkbox {
+.episodes-table td.col-checkbox .checkbox {
   margin: 0 auto;
 }
 .episodes-table .batch-row th {
@@ -1216,7 +1215,7 @@
   font-size: var(--fs-11);
   color: var(--text);
 }
-/* Apply and Cancel sit above the episodes' tick boxes. */
+/* Apply and Cancel sit above the episodes' checkboxes. */
 .batch-actions {
   gap: 6px;
   flex-wrap: nowrap;
@@ -1240,7 +1239,7 @@
 .fetch-list {
   max-height: 46vh;
 }
-.fetch-list .col-tick {
+.fetch-list .col-checkbox {
   width: 36px;
   text-align: center;
 }

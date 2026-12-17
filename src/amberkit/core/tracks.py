@@ -278,7 +278,7 @@ def arrangement_of(info: MediaInfo, saved: Any = None, drop: Any = (), rules: Ru
     """A complete arrangement for ``info`` from a saved or given one, which may be partial or come from a
     file (anything malformed is ignored): tracks it names come in its order with its choices, tracks it
     leaves out start as ``default_arrangement`` has them, and tracks the file does not have are dropped from it. ``drop`` (track ids,
-    the older way of saving unticked tracks) unticks those tracks."""
+    the older way of saving unchecked tracks) unchecks those tracks."""
     start = default_arrangement(info, rules)
     base = {c["id"]: c for c in start}
     out: list[dict[str, Any]] = []

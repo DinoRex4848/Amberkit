@@ -118,7 +118,7 @@ def build(state_dict: dict[str, Any]) -> Any:
         raise ModelError("Amberkit does not know this model's architecture. Converting it needs an architecture "
                          "adapter (see docs/how-it-works/models-and-engines.md).")
     if descriptor.input_channels != 3 or descriptor.output_channels != 3:
-        raise ModelError("Only models that take and give a colour (RGB) picture can be used.")
+        raise ModelError("Only models that take and give a color (RGB) picture can be used.")
     model = descriptor.model.eval()
     islands = "softplus" if any(isinstance(m, nn.Mish) for m in model.modules()) else ""
     return Built(model, descriptor.architecture.name, int(descriptor.scale), fp32_islands=islands)
@@ -204,13 +204,13 @@ def check(model: Any, onnx_path: Path, scale: int, log: Callable[[str], None]) -
 def convert(weights: Path, models_folder: Path, log: Callable[[str], None] = print,
             extra: dict[str, Any] | None = None, model_id: str = "") -> Path:
     """Convert ``weights`` into a model package in ``models_folder``. Returns the package folder. ``extra``
-    adds to the manifest's tables (a catalog download's name, author, licence and source), and ``model_id``
+    adds to the manifest's tables (a catalog download's name, author, license and source), and ``model_id``
     names the package instead of the file."""
     log(f"Reading {weights.name}.")
     state_dict = load_state_dict(weights)
     built = build(state_dict)
     params = sum(p.numel() for p in built.model.parameters())
-    log(f"Recognised {built.arch}, {built.scale}×, {params:,} parameters.")
+    log(f"Recognized {built.arch}, {built.scale}×, {params:,} parameters.")
 
     model_id = model_id or slug(weights.stem)
     target = models_folder / model_id

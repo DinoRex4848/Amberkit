@@ -2,10 +2,10 @@
 
 Amberkit carries a catalog (``data/catalog.toml``); more catalogs, in the same format, can be added in
 Settings > Models & engines > Catalog addresses. Nothing in a catalog ships with Amberkit: a model downloads
-from its author's own release when asked for, with its licence shown first, and is checked against the size
+from its author's own release when asked for, with its license shown first, and is checked against the size
 and SHA-256 the catalog gives before anything is done with it. Weights are then converted to ONNX; an
 .onnx file becomes a model package as it is. Either way the package's model.toml records where it came from,
-its author and its licence.
+its author and its license.
 """
 from __future__ import annotations
 
@@ -64,16 +64,18 @@ def _entry(raw: Any, where: str) -> dict[str, Any] | str:
         return f"{where}: {mid} has no size"
     if scale not in (0, 1, 2, 3, 4, 8):
         return f"{where}: {mid} has a scale Amberkit cannot use ({scale})"
-    licence = str(raw.get("licence") or raw.get("license") or "").strip()
-    if not licence:
-        return f"{where}: {mid} does not say its licence"
+    license_name = str(raw.get("license") or raw.get("licence") or "").strip()
+    if not license_name:
+        return f"{where}: {mid} is missing a license"
 
     def text(key: str, limit: int = 500) -> str:
         return " ".join(str(raw.get(key) or "").split())[:limit]
 
-    links = {k: str(raw.get(k) or "") for k in ("licence_url", "page")}
+    # Keep the existing API keys for clients that read catalog entries.
+    links = {"licence_url": str(raw.get("license_url") or raw.get("licence_url") or ""),
+             "page": str(raw.get("page") or "")}
     return {"id": mid, "name": text("name", 120) or mid, "author": text("author", 120), "scale": scale,
-            "description": text("description"), "licence": licence[:120],
+            "description": text("description"), "licence": license_name[:120],
             **{k: v if v.startswith("https://") else "" for k, v in links.items()},
             "url": url, "file": name, "kind": kind, "size": size, "sha256": sha, "catalog": where}
 
@@ -220,11 +222,11 @@ def download(entry: dict[str, Any], folder: Path, progress: Callable[[int, int],
 
 
 def manifest_extra(entry: dict[str, Any]) -> dict[str, Any]:
-    """What a downloaded model's model.toml records about it: who made it, its licence, and where it came
+    """What a downloaded model's model.toml records about it: who made it, its license, and where it came
     from."""
     return {
         "model": {k: v for k, v in (("name", entry["name"]), ("author", entry["author"]),
-                                    ("description", entry["description"]), ("licence", entry["licence"]),
-                                    ("licence_url", entry["licence_url"]), ("page", entry["page"])) if v},
+                                    ("description", entry["description"]), ("license", entry["licence"]),
+                                    ("license_url", entry["licence_url"]), ("page", entry["page"])) if v},
         "source": {"catalog": entry["id"], "url": entry["url"], "sha256": entry["sha256"]},
     }

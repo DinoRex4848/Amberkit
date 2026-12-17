@@ -5,7 +5,7 @@ import { Eyebrow, Tag } from "./controls";
 import { Dialog } from "./Dialog";
 
 /**
- * A model's details (Library > Models > Open): what it is, who made it and under what licence, where its file
+ * A model's details (Library > Models > Open): what it is, who made it and under what license, where its file
  * is, and the engines built for it on this computer, with their speeds. The actions are the ones in its
  * right-click menu.
  */
@@ -71,7 +71,7 @@ export function ModelDialog({
               {model.licence && (
                 <>
                   {" · "}
-                  <Tag kind={nonCommercial(model.licence) ? "warn" : undefined} title="Licence">
+                  <Tag kind={nonCommercial(model.licence) ? "warn" : undefined} title="License">
                     {model.licence}
                   </Tag>
                 </>
@@ -81,7 +81,7 @@ export function ModelDialog({
               {[
                 model.licence_url && (
                   <a key="l" href={model.licence_url} target="_blank" rel="noreferrer">
-                    Read the licence
+                    Read the license
                   </a>
                 ),
                 model.page && (

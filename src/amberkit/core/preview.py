@@ -18,11 +18,15 @@ import json
 import subprocess
 import sys
 import threading
+import time
 from collections import OrderedDict
 from pathlib import Path
 from typing import Callable
 
-from . import paths, tools
+from . import paths, pipeline, tools
+
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+MAX_CLIPBOARD_PNG = 128 * 1024 * 1024  # 128 MiB: plenty for an 8K lossless PNG frame
 
 
 class PreviewError(RuntimeError):
@@ -119,7 +123,7 @@ class PreviewWorker:
     def render(self, script: str, frame: int, outputs: list[str], scale: int, ticket: int | None = None,
                timeout: float = 120, encode: dict | None = None, memory_limit: int = 0) -> dict | None:
         """Render ``frame`` of the script's ``outputs`` ("source", "result"). Returns {"frames": {name:
-        {"width", "height", "data"}}, "num_frames", "encode"}, or None if a newer request came first.
+        {"width", "height", "data"}}, "num_frames", "encode", "source_rect"}, or None if a newer request came first.
 
         ``encode`` (Preview Encode) also encodes frames ``start`` to ``end`` of the script's
         ``encoder_input`` with the FFmpeg command ``cmd`` and adds the decoded ``target`` frame as "encoded";
@@ -160,7 +164,8 @@ class PreviewWorker:
             for name, info in (answer.get("frames") or {}).items():
                 path = Path(info["path"])
                 frames[name] = {"width": int(info["width"]), "height": int(info["height"]), "data": path.read_bytes()}
-            return {"frames": frames, "num_frames": int(answer.get("num_frames") or 0), "encode": answer.get("encode")}
+            return {"frames": frames, "num_frames": int(answer.get("num_frames") or 0), "encode": answer.get("encode"),
+                    "source_rect": answer.get("source_rect")}
 
     @staticmethod
     def _read(proc: subprocess.Popen, request_id: int, timeout: float) -> dict:
@@ -214,3 +219,38 @@ class PreviewWorker:
 
 def script_key(script: str) -> str:
     return hashlib.sha256(script.encode("utf-8")).hexdigest()[:20]
+
+
+def save_clipboard_png(data: bytes, name: str, folder: Path | None = None, keep: int = 20) -> Path:
+    """Write a lossless PNG frame into the clipboard cache folder and prune older copies.
+
+    Keeping the file on disk lets the native clipboard carry both the image (for pasting into apps) and the
+    file itself (for pasting straight into a folder in Explorer or a Linux file manager).
+    """
+    if not data.startswith(PNG_MAGIC):
+        raise ValueError("Expected a PNG image.")
+    if len(data) > MAX_CLIPBOARD_PNG:
+        raise ValueError("The frame image is too large to copy.")
+    dest = folder or (paths.cache_dir() / "clipboard")
+    dest.mkdir(parents=True, exist_ok=True)
+    raw = name[:-4] if name.lower().endswith(".png") else name
+    stem = pipeline.clean_name(pipeline.clean_name(raw).lstrip(".")[:120]).lstrip(".") or "frame"
+    stamp = time.strftime("%H-%M-%S")
+    base = f"{stem} - {stamp}"
+    target = dest / f"{base}.png"
+    n = 2
+    while target.exists():
+        target = dest / f"{base}-{n}.png"
+        n += 1
+    target.write_bytes(data)
+    # Keep the newest copies so recent clipboard pastes stay valid, without letting the cache grow forever.
+    try:
+        files = sorted((p for p in dest.glob("*.png") if p.is_file()), key=lambda p: p.stat().st_mtime_ns)
+        for old in files[:-max(1, keep)]:
+            try:
+                old.unlink(missing_ok=True)
+            except OSError:
+                pass
+    except OSError:
+        pass
+    return target

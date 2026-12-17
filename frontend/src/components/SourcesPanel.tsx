@@ -1,9 +1,10 @@
 import { memo, useEffect, useRef, type CSSProperties } from "react";
-import { CheckSquare, Folder, FolderOpen, Link2, ListChecks, Plus, RefreshCw, Square, Trash2, Unlink, Users } from "lucide-react";
+import { CheckSquare, Folder, FolderOpen, Link2, ListChecks, Plus, RefreshCw, Square, Trash2, Unlink, Users, ZoomIn } from "lucide-react";
 import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
 import { api } from "../lib/api";
 import { useNotify } from "../lib/notify";
 import { useProgress } from "../lib/progress";
+import { trimNotice } from "../lib/timeline";
 import type { Group, Project, Source } from "../lib/types";
 import { Checkbox, Eyebrow, Tag } from "./controls";
 
@@ -48,12 +49,12 @@ export interface SourceSelection {
   anchor: string;
 }
 
-/** Memoised: it re-renders for its own data, not for edits elsewhere. Live percentages update on their own. */
+/** Memoized: it re-renders for its own data, not for edits elsewhere. Live percentages update on their own. */
 export const SourcesPanel = memo(function SourcesPanel({
   project,
   selection,
   onSelection,
-  onTick,
+  onCheck,
   onAdd,
   onRescan,
   onUnlink,
@@ -63,7 +64,7 @@ export const SourcesPanel = memo(function SourcesPanel({
   project: Project;
   selection: SourceSelection;
   onSelection: (s: SourceSelection) => void;
-  onTick: (ids: string[], on: boolean) => void;
+  onCheck: (ids: string[], on: boolean) => void;
   onAdd: () => void;
   /** Read the opened folder again (F5). */
   onRescan: () => void;
@@ -80,7 +81,7 @@ export const SourcesPanel = memo(function SourcesPanel({
   const sources = project.sources;
   const ids = sources.map((s) => s.id);
   const selected = new Set(selection.ids);
-  const ticked = sources.filter((s) => s.ticked).length;
+  const checked = sources.filter((s) => s.ticked).length;
   // Group markers only appear once a second group exists (decision 18).
   const showGroups = project.groups.length > 1;
   const groupOf = (id: string): Group | undefined => project.groups.find((g) => g.id === id);
@@ -123,15 +124,15 @@ export const SourcesPanel = memo(function SourcesPanel({
 
   const n = selection.ids.length;
   const what = n === 1 ? sources.find((s) => s.id === selection.ids[0])?.name ?? "1 file" : `${n} files`;
-  const allTicked = sources.every((s) => !selected.has(s.id) || s.ticked);
+  const allChecked = sources.every((s) => !selected.has(s.id) || s.ticked);
 
   const menuItems = (): MenuItem[] => [
     { heading: what },
     {
-      label: allTicked ? "Untick" : "Tick",
-      icon: allTicked ? <Square size={14} /> : <CheckSquare size={14} />,
+      label: allChecked ? "Uncheck" : "Check",
+      icon: allChecked ? <Square size={14} /> : <CheckSquare size={14} />,
       keys: "Space",
-      onSelect: () => onTick(selection.ids, !allTicked),
+      onSelect: () => onCheck(selection.ids, !allChecked),
     },
     { label: "Select all", icon: <ListChecks size={14} />, keys: "Ctrl+A", onSelect: () => onSelection({ ids, focus: selection.focus, anchor: ids[0] }) },
     { separator: true },
@@ -145,8 +146,8 @@ export const SourcesPanel = memo(function SourcesPanel({
     <aside className="pane left" aria-label="Sources">
       <div className="pane-head">
         <Eyebrow>SOURCES</Eyebrow>
-        <span className="eyebrow num" title="Ticked / total">
-          {ticked} / {sources.length}
+        <span className="eyebrow num" title="Checked / total">
+          {checked} / {sources.length}
         </span>
       </div>
       <div className="folder" title={project.folder}>
@@ -168,6 +169,7 @@ export const SourcesPanel = memo(function SourcesPanel({
       >
         {sources.map((s, index) => {
           const group = groupOf(s.group);
+          const trim = trimNotice(s.trim, s.frames, s.fps);
           const style = showGroups && group ? ({ "--group": `var(--kind-${group.kind})` } as CSSProperties) : undefined;
           const isSel = selected.has(s.id);
           return (
@@ -179,7 +181,7 @@ export const SourcesPanel = memo(function SourcesPanel({
               tabIndex={s.id === selection.focus ? 0 : -1}
               className={`src-row${isSel ? " sel" : ""}${s.id === selection.focus && n > 1 ? " focus" : ""}${s.ticked ? "" : " off"}${style ? " grouped" : ""}`}
               style={style}
-              title={s.info}
+              title={trim ? `${trim}\n${s.info}` : s.info}
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
                 if (!e.shiftKey && !e.ctrlKey && !e.metaKey) drag.current = { start: index, moved: false };
@@ -206,9 +208,14 @@ export const SourcesPanel = memo(function SourcesPanel({
             >
               <Checkbox
                 on={s.ticked}
-                onChange={(on) => onTick(isSel && n > 1 ? selection.ids : [s.id], on)}
+                onChange={(on) => onCheck(isSel && n > 1 ? selection.ids : [s.id], on)}
                 label={`Include ${s.name}`}
               />
+              {trim && (
+                <span className="src-trim" role="img" aria-label={trim} title={trim}>
+                  <ZoomIn size={14} strokeWidth={2.5} />
+                </span>
+              )}
               <span className="src-name">{s.name}</span>
               {s.badges.map((b) => (
                 <Tag key={b}>{b}</Tag>
@@ -285,7 +292,7 @@ export const SourcesPanel = memo(function SourcesPanel({
   function menuFor(s: Source): MenuItem[] {
     return [
       { heading: s.name },
-      { label: s.ticked ? "Untick" : "Tick", icon: s.ticked ? <Square size={14} /> : <CheckSquare size={14} />, keys: "Space", onSelect: () => onTick([s.id], !s.ticked) },
+      { label: s.ticked ? "Uncheck" : "Check", icon: s.ticked ? <Square size={14} /> : <CheckSquare size={14} />, keys: "Space", onSelect: () => onCheck([s.id], !s.ticked) },
       { label: "Select all", icon: <ListChecks size={14} />, keys: "Ctrl+A", onSelect: () => onSelection({ ids, focus: s.id, anchor: ids[0] }) },
       { separator: true },
       ...groupItems([s.id]),

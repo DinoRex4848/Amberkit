@@ -52,7 +52,7 @@ class Job:
     #: Output name (no extension) and title for this file, when the user set them.
     out_name: str = ""
     out_title: str | None = None
-    #: Track ids unticked in Tracks, left out of the output (the older way of saying it).
+    #: Track ids unchecked in Tracks, left out of the output (the older way of saying it).
     drop: list[str] = field(default_factory=list)
     #: The track arrangement from Tracks (see core/tracks.py); None keeps the source's.
     tracks: list[dict] | None = None
@@ -194,7 +194,7 @@ class Queue:
         self._lock = threading.RLock()
         self._wake = threading.Condition(self._lock)
         self._proc: subprocess.Popen | None = None
-        self._cancelled: set[str] = set()
+        self._canceled: set[str] = set()
         self._ids = itertools.count(1)
         self._stopping = False
         #: Paused: the running job finishes, the next one waits until resumed.
@@ -397,9 +397,9 @@ class Queue:
         with self._lock:
             job = self._get(job_id)
             if job.state == "queued":
-                job.state, job.detail = "cancelled", "Cancelled"
+                job.state, job.detail = "cancelled", "Canceled"
             elif job.state == "running":
-                self._cancelled.add(job.id)
+                self._canceled.add(job.id)
                 if self._proc:
                     tools.kill_tree(self._proc)
         self.changed()
@@ -438,7 +438,7 @@ class Queue:
         with self._lock:
             self._stopping = True
             running = [j for j in self._jobs if j.state == "running"]
-            self._cancelled.update(j.id for j in running)
+            self._canceled.update(j.id for j in running)
             proc = self._proc
             self._wake.notify_all()
         if proc and proc.poll() is None:
@@ -570,7 +570,7 @@ class Queue:
                 job.state, job.progress = "done", 100
                 job.detail = job.detail if "fps" in job.detail else "Measured"
         finally:
-            # A cancelled worker cannot tidy up: its test frames can be gigabytes.
+            # A canceled worker cannot tidy up: its test frames can be gigabytes.
             for name in ("frames.y4m", "encoded.mkv"):
                 remove_file(job.folder / name, tries=8)
 
@@ -604,9 +604,9 @@ class Queue:
                 last[0] = time.time()
                 self.changed()
 
-        got = catalog.download(entry, folder, progress, lambda: job.id in self._cancelled)
+        got = catalog.download(entry, folder, progress, lambda: job.id in self._canceled)
         if got is None:
-            self._was_cancelled(job)
+            self._was_canceled(job)
             return
         self.log(f"{job.name}: downloaded and checked ({entry['size'] / 1e6:.0f} MB, SHA-256 matches).")
         extra = catalog.manifest_extra(entry)
@@ -674,8 +674,8 @@ class Queue:
         job.detail = "Checking the output"
         self.changed()
         problem = self._verify(plan.partial, info, ctx.ffprobe, plan.size, plan.keeps, plan.duration)
-        if job.id in self._cancelled:  # cancelled while checking
-            self._was_cancelled(job)
+        if job.id in self._canceled:  # canceled while checking
+            self._was_canceled(job)
             return
         if problem:
             raise RuntimeError(f"The output did not pass its check: {problem}. It was kept as {plan.partial.name}.")
@@ -812,8 +812,8 @@ class Queue:
         job.detail = "Checking the output"
         self.changed()
         problem = self._verify(kept.partial, info, ctx.ffprobe, None, kept.keeps, kept.duration)
-        if job.id in self._cancelled:
-            self._was_cancelled(job)
+        if job.id in self._canceled:
+            self._was_canceled(job)
             return True
         if problem:
             raise RuntimeError(f"The output did not pass its check: {problem}. It was kept as {kept.partial.name}.")
@@ -845,7 +845,7 @@ class Queue:
             return f"its video is {out.duration_text} long, the source's is {source.duration_text}"
         if size and (out.width, out.height) != size:
             return f"its picture is {out.width}×{out.height}, not the planned {size[0]}×{size[1]}"
-        # What the plan meant to keep: the source's tracks less any unticked in Tracks.
+        # What the plan meant to keep: the source's tracks less any unchecked in Tracks.
         keeps = keeps or pipeline._keeps(source, frozenset())
         for kind in ("Audio", "Subtitles"):
             got = sum(t.kind == kind for t in out.tracks)
@@ -872,8 +872,8 @@ class Queue:
         spec_path.write_text(json.dumps(spec, indent=2), encoding="utf-8")
         errors: deque[str] = deque(maxlen=30)
         with self._lock:
-            if job.id in self._cancelled:
-                return self._was_cancelled(job)
+            if job.id in self._canceled:
+                return self._was_canceled(job)
             # stdin stays open for the worker's life: if this app dies, the worker sees it close and stops.
             self._proc = subprocess.Popen(
                 [sys.executable, "-m", "amberkit.core.worker", str(spec_path), "--watch-parent"],
@@ -934,8 +934,8 @@ class Queue:
         reader.join(timeout=5)
         if proc.stdin:
             proc.stdin.close()
-        if job.id in self._cancelled:
-            return self._was_cancelled(job)
+        if job.id in self._canceled:
+            return self._was_canceled(job)
         if code != 0:
             if sys.platform != "win32" and code == -9:
                 reason = ("The worker was killed by the system (usually out of memory). "
@@ -951,12 +951,12 @@ class Queue:
             return False
         return True
 
-    def _was_cancelled(self, job: Job) -> bool:
-        self._cancelled.discard(job.id)
-        job.state, job.detail = "cancelled", "Cancelled"
+    def _was_canceled(self, job: Job) -> bool:
+        self._canceled.discard(job.id)
+        job.state, job.detail = "cancelled", "Canceled"
         if job.plan and not remove_file(job.plan.partial):
             self.log(f"{job.name}: {job.plan.partial.name} could not be deleted; delete it by hand.", "warn")
-        self.log(f"{job.name}: cancelled.", "warn")
+        self.log(f"{job.name}: canceled.", "warn")
         return False
 
 

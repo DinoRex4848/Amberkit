@@ -318,7 +318,7 @@ def build(model: Model, width: int, height: int, precision: str, folder: Path,
     else:
         log(f"Building an engine for {model.name} at {width}×{height} ({precision}) on {key.gpu}. "
             "This takes a few minutes and happens once for this size.")
-    # A model whose 16-bit engine did not match at another size is built in 32-bit straight away.
+    # A model whose 16-bit engine did not match at another size is built in 32-bit right away.
     first = "fp32" if precision == "fp16" and model.graph_precision == "fp32" and _fell_back(folder, key) else precision
     if first != precision:
         log(f"{model.name} did not work in 16-bit float before, so this engine is built in 32-bit.")

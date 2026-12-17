@@ -176,6 +176,55 @@ def test_rgb_source_becomes_bt709_yuv():
     assert p.ffmpeg[p.ffmpeg.index("-color_range") + 1] == "tv"
 
 
+@pytest.mark.parametrize("fmt", ["xyz12le", "xyz12be"])
+def test_cinema_xyz_is_converted_before_layers_and_tagged_as_bt709(fmt):
+    media = info(pix_fmt=fmt, color_space="unknown", color_primaries="smpte428", color_transfer="smpte428")
+    p = plan(project.new_recipe(model="m"), media)
+    assert not p.errors and p.encode_preview["rgb"]
+    assert "transfer_in_s='st428'" in p.script.split("original = clip")[0]
+    assert "before = core.resize.Bicubic(clip, format=vs.YUV444PS, matrix_s='709')" in p.script
+    assert "matrix_in_s" not in pipeline.display_source_line(media)
+    for args in (p.ffmpeg[:p.ffmpeg.index("-i")], p.ffmpeg[p.ffmpeg.index("-map"):]):
+        for flag in ("-color_primaries", "-color_trc", "-colorspace"):
+            assert args[args.index(flag) + 1] == "bt709"
+        assert args[args.index("-color_range") + 1] == "tv"
+
+
+def test_cinema_xyz_crop_model_and_recover_render_a_neutral_frame(monkeypatch):
+    vs = pytest.importorskip("vapoursynth")
+    import struct
+    import subprocess
+
+    from amberkit.core import filters, vs_layers
+
+    # D65 gray in ST 428. FFmpeg packs the three values in the high bits of 16-bit words.
+    xyz = (2000, 2040, 2108)
+    packed = struct.pack("<3H", *(v << 4 for v in xyz)) * (64 * 48)
+    media = info(width=64, height=48, pix_fmt="xyz12le", color_space="unknown")
+    recipe = project.new_recipe(model="m")
+    recipe["video"]["layers"].insert(0, filters.layer_from(filters.store.find("crop"), {"left": 2}))
+
+    def measure(script):
+        ns = {}
+        exec(script, ns)
+        clip = ns["clip"]
+        return dict(width=clip.width, height=clip.height, frames=clip.num_frames,
+                    fps=[clip.fps.numerator, clip.fps.denominator])
+
+    p = plan(recipe, media, engine=None, preview=True, measure=measure)
+    assert not p.errors and p.size == (124, 96)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess([], 0, stdout=packed))
+    quick = vs_layers.ffmpeg_frames("ffmpeg", "movie.mkv", 0, 1, 0, 64, 48, "XYZ12", 24, 1)
+    indexed = vs.core.std.BlankClip(format=vs.RGB36, width=64, height=48, length=1, color=list(xyz))
+    for raw in (quick, indexed):
+        ns = {"raw": raw}
+        script = p.script.replace(pipeline.source_line(media.path), "clip = raw")
+        exec(script.split("clip.set_output()")[0], ns)
+        rgb = ns["original"].get_frame(0)
+        assert [rgb[i][0, 0] for i in range(3)] == pytest.approx([31950] * 3, abs=100)
+        assert ns["clip"].get_frame(0).format.id == vs.YUV420P10
+
+
 def test_audio_and_subtitles_come_from_their_own_inputs():
     """Seeking keeps working only if audio is muxed close to its video (see pipeline._source_inputs)."""
     from amberkit.core.probe import Track
@@ -255,7 +304,7 @@ def test_planned_size_is_recorded_for_the_check():
     assert plan(project.new_recipe(model="m")).size == (3840, 2160)
 
 
-def test_unticked_tracks_are_left_out():
+def test_unchecked_tracks_are_left_out():
     from amberkit.core.probe import Track
 
     tracks = [Track(1, "Audio", 1, "Japanese", "FLAC 2.0", "", True), Track(2, "Audio", 2, "English", "AAC 2.0", "", False),

@@ -39,10 +39,10 @@ class Model:
     description: str = ""
     #: The architecture, when known (converted models record it).
     arch: str = ""
-    #: Who made it and under what licence, when its model.toml says (catalog downloads record both).
+    #: Who made it and under what license, when its model.toml says (catalog downloads record both).
     author: str = ""
     licence: str = ""
-    #: Links from its model.toml: the licence text, the model's page, and where it was downloaded from.
+    #: Links from its model.toml: the license text, the model's page, and where it was downloaded from.
     licence_url: str = ""
     page: str = ""
     source_url: str = ""
@@ -131,8 +131,8 @@ def inspect(onnx_path: Path, manifest: dict | None = None) -> Model:
         description=str(meta.get("description") or ""),
         arch=str(meta.get("arch") or ""),
         author=str(meta.get("author") or ""),
-        licence=str(meta.get("licence") or meta.get("license") or ""),
-        licence_url=_link(meta.get("licence_url")),
+        licence=str(meta.get("license") or meta.get("licence") or ""),
+        licence_url=_link(meta.get("license_url") or meta.get("licence_url")),
         page=_link(meta.get("page")),
         source_url=_link(((manifest or {}).get("source") or {}).get("url")),
     )
@@ -180,7 +180,7 @@ def find(folder: Path, model_id: str) -> Model:
     for m in list_models(folder)[0]:
         if m.id == model_id:
             return m
-    raise ModelError(f"The model {model_id!r} is not in the models folder any more.")
+    raise ModelError(f"The model {model_id!r} is not in the models folder anymore.")
 
 
 def rename(folder: Path, model_id: str, name: str, description: str | None = None) -> Model:
@@ -228,7 +228,7 @@ def rename(folder: Path, model_id: str, name: str, description: str | None = Non
 
 def add_package(folder: Path, onnx: Path, model_id: str, extra: dict[str, Any], scale: int = 0) -> Path:
     """Make a model package (``<id>/model.onnx`` and its model.toml) from a downloaded ONNX file, which is
-    moved into it. ``extra`` is what the manifest records (name, author, licence, source); ``scale``, when the
+    moved into it. ``extra`` is what the manifest records (name, author, license, source); ``scale``, when the
     catalog gives one, is used rather than read from the graph."""
     import tomli_w
 

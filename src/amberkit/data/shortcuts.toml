@@ -57,7 +57,7 @@ group = "App"
 
 [[shortcut]]
 id = "toggle_sources"
-label = "Tick or untick selected sources"
+label = "Check or uncheck selected sources"
 keys = "Space"
 group = "Sources"
 

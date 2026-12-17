@@ -9,7 +9,7 @@ With the slider at *amount* (0 to 100):
 ```
 a = 0.5 × (amount / 100) ^ 1.5
 brightness = (1 − a) × model result + a × source, resized to the result's size
-colour comes from the model result
+color comes from the model result
 ```
 
 | Amount | Share of the source |
@@ -20,7 +20,7 @@ colour comes from the model result
 | 75 | 32% |
 | 100 | 50% |
 
-The curve is gentle at low settings, so small amounts make fine adjustments. "Source" is the picture that went into the Model layer above it, resized with bilinear filtering. Only brightness is mixed, so colour edges stay as sharp as the model made them.
+The curve is gentle at low settings, so small amounts make fine adjustments. "Source" is the picture that went into the Model layer above it, resized with bilinear filtering. Only brightness is mixed, so color edges stay as sharp as the model made them.
 
 The layer needs a Model layer above it; a recipe with Recover Detail and no model is refused with a message saying so.
 

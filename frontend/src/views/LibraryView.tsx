@@ -334,7 +334,7 @@ export function LibraryView({
                 >
                   <Trash2 size={13} /> Engines {cache ? `${(cache.bytes / 1e9).toFixed(1)} GB` : ""}
                 </button>
-                <button className="btn small" onClick={() => setCatalogOpen(true)} title="Download models from the catalog, with their licences">
+                <button className="btn small" onClick={() => setCatalogOpen(true)} title="Download models from the catalog, with their licenses">
                   <Globe size={13} /> Catalog
                 </button>
               </>

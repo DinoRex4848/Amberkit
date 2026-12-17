@@ -4,7 +4,7 @@
 order = 6
 name = "Deband"
 category = "Clean up"
-description = "Smooths colour banding in gradients (skies, dark scenes) while leaving edges alone. 0 switches it off."
+description = "Smooths color banding in gradients (skies, dark scenes) while leaving edges alone. 0 switches it off."
 version = 1
 format = "yuv16"
 keeps_size = true

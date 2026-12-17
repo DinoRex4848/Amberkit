@@ -85,6 +85,28 @@ export const api = {
   pickFiles: (title: string, kind: "videos" | "models" | "toml", start = "") =>
     call<{ paths: string[] }>("POST", "/api/shell/pick-files", { title, kind, start }),
   quit: () => call<{ closing: boolean }>("POST", "/api/shell/quit", {}),
+  copyImage: async (png: Blob, name: string): Promise<{ copied: boolean; path: string }> => {
+    let response: Response;
+    try {
+      response = await fetch(`/api/shell/copy-image?name=${encodeURIComponent(name)}`, {
+        method: "POST",
+        headers: { "x-amberkit-token": token, "content-type": "image/png" },
+        body: png,
+      });
+    } catch {
+      throw new ApiError("Could not reach the Amberkit core.", 0);
+    }
+    if (!response.ok) {
+      let message = response.statusText;
+      try {
+        message = (await response.json()).detail ?? message;
+      } catch {
+        /* not JSON */
+      }
+      throw new ApiError(message, response.status);
+    }
+    return response.json() as Promise<{ copied: boolean; path: string }>;
+  },
   showFile: (path: string) => call<{ opened: boolean; path: string }>("POST", "/api/shell/show-file", { path }),
   openProject: (folder: string) => call<{ project: Project; log: LogLine[] }>("POST", "/api/project/open", { folder }),
   addFiles: (files: string[]) => call<{ project: Project; log: LogLine[] }>("POST", "/api/project/add", { files }),
@@ -113,9 +135,9 @@ export const api = {
   engineCache: () => call<{ bytes: number; engines: number; folder: string }>("GET", "/api/engines"),
   clearEngines: () => call<ModelsInfo & { removed: number; bytes: number }>("POST", "/api/engines/clear"),
   catalog: () => call<{ models: CatalogModel[]; problems: string[]; convert: boolean }>("GET", "/api/catalog"),
-  /** The checksum and licence shown are sent back: the download is refused if the catalog changed since. */
-  catalogDownload: (model: string, sha256: string, licence: string) =>
-    call<{ queued: string }>("POST", "/api/catalog/download", { model, sha256, licence }),
+  /** The checksum and license shown are sent back: the download is refused if the catalog changed since. */
+  catalogDownload: (model: string, sha256: string, license: string) =>
+    call<{ queued: string }>("POST", "/api/catalog/download", { model, sha256, licence: license }),
   trackStarts: () => call<{ sources: Record<string, TrackChoice[]>; preferred: { audio: string[]; subtitles: string[] } }>("GET", "/api/project/starts"),
   removeSources: (sources: string[]) => call<{ removed: string[] }>("POST", "/api/project/remove", { sources }),
   saveProject: (groups: { id: string; kind: string; recipe: Recipe }[], files: Record<string, unknown>, closing = false) =>

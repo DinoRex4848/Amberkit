@@ -10,7 +10,7 @@ const mb = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max
 
 /**
  * The model catalog: models that can be downloaded, from Amberkit's catalog and any added in Settings. Each
- * download shows the model's licence first; nothing downloads until it is accepted.
+ * download shows the model's license first; nothing downloads until it is accepted.
  */
 export function CatalogDialog({ onClose, onQueued }: { onClose: () => void; onQueued: (name: string) => void }) {
   const [models, setModels] = useState<CatalogModel[] | null>(null);
@@ -70,7 +70,7 @@ export function CatalogDialog({ onClose, onQueued }: { onClose: () => void; onQu
               Back
             </button>
             <button className="btn primary" disabled={busy} onClick={() => void accept()}>
-              <Download size={13} /> Accept the licence and download
+              <Download size={13} /> Accept the license and download
             </button>
           </>
         }
@@ -83,17 +83,17 @@ export function CatalogDialog({ onClose, onQueued }: { onClose: () => void; onQu
             </div>
           )}
           <section>
-            <Eyebrow small>LICENCE</Eyebrow>
+            <Eyebrow small>LICENSE</Eyebrow>
             <p>
               <strong>{asking.licence}</strong>
               {asking.author && <> · by {asking.author}</>}
             </p>
             <p className="muted small">
-              The model is its author&apos;s, under this licence: read it before using the model
+              Read the license before using this model
               {nonCommercial(asking.licence) ? " (NC means non-commercial use only)" : ""}.{" "}
               {asking.licence_url && (
                 <a href={asking.licence_url} target="_blank" rel="noreferrer">
-                  Read the licence
+                  Read the license
                 </a>
               )}
               {asking.page && (
@@ -156,7 +156,7 @@ export function CatalogDialog({ onClose, onQueued }: { onClose: () => void; onQu
               <div className="row catalog-title">
                 <strong>{m.name}</strong>
                 {m.scale > 0 && <Tag>{m.scale}×</Tag>}
-                <Tag kind={nonCommercial(m.licence) ? "warn" : undefined} title="Licence">
+                <Tag kind={nonCommercial(m.licence) ? "warn" : undefined} title="License">
                   {m.licence}
                 </Tag>
               </div>
@@ -174,7 +174,7 @@ export function CatalogDialog({ onClose, onQueued }: { onClose: () => void; onQu
               <button
                 className="btn small"
                 disabled={m.kind === "weights" && !canConvert}
-                title={m.kind === "weights" && !canConvert ? "Converting weights needs PyTorch: run the setup script again" : `See its licence and download it`}
+                title={m.kind === "weights" && !canConvert ? "Converting weights needs PyTorch: run the setup script again" : `Review the license and download the model`}
                 onClick={() => {
                   setError("");
                   setAsking(m);

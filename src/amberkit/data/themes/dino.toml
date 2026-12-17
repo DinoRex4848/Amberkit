@@ -3,7 +3,7 @@
 [theme]
 id = "dino"
 name = "Dino"
-description = "The original Dino green on green-tinted greys."
+description = "The original Dino green on green-tinted grays."
 
 [tokens]
 bg = "#161918"

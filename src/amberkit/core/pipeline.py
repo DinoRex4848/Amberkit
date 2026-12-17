@@ -34,7 +34,7 @@ ROUTE_REUSE = "Remux, video kept"
 #: Names, languages and flags changed in the source itself (MKVToolNix), asked for in Output (rule 9).
 ROUTE_IN_PLACE = "Edit in place"
 
-#: ffprobe colour names → zimg (VapourSynth resize) names.
+#: ffprobe color names → zimg (VapourSynth resize) names.
 MATRIX = {"bt709": "709", "bt470bg": "470bg", "smpte170m": "170m", "smpte240m": "240m", "bt2020nc": "2020ncl",
           "bt2020c": "2020cl", "fcc": "fcc"}
 UNKNOWN = {"", "unknown", "unspecified", "reserved"}
@@ -47,6 +47,7 @@ MP4_TEXT_SUBS = {"subrip", "srt", "ass", "ssa", "mov_text", "tx3g", "webvtt", "t
 #: Audio formats MP4 holds.
 MP4_AUDIO = {"aac", "ac3", "eac3", "mp3", "opus", "flac", "alac", "dts"}
 INTERLACED = {"tt", "bb", "tb", "bt"}
+XYZ12 = {"xyz12le", "xyz12be"}
 
 
 @dataclass
@@ -88,6 +89,8 @@ class Plan:
     script_head: list[str] = field(default_factory=list)
     script_layers: list[str] = field(default_factory=list)
     display_lines: list[str] = field(default_factory=list)
+    #: The preview can compare against the first layer's color correction, before any later processing.
+    source_corrected: bool = False
     #: Models stood in for by a plain enlargement because their engine is not built (preview only).
     stand_ins: list[str] = field(default_factory=list)
     #: For Preview Encode: the line that turns the picture into what the encoder gets, the encoder's FFmpeg
@@ -117,6 +120,8 @@ class Plan:
 
 
 def matrix_of(info: MediaInfo) -> str:
+    if info.pix_fmt in XYZ12:
+        return "709"
     if info.color_space in UNKNOWN or info.color_space == "gbr":
         return "709" if info.height >= 720 else "170m"
     return MATRIX.get(info.color_space, "709")
@@ -200,6 +205,8 @@ VS_FORMATS = {"yuv420p": "YUV420P8", "yuvj420p": "YUV420P8", "nv12": "YUV420P8",
 
 
 def vs_format(pix_fmt: str) -> str:
+    if pix_fmt in XYZ12:
+        return "RGB36"  # BestSource's three unconverted 12-bit XYZ planes
     if pix_fmt in VS_FORMATS:
         return VS_FORMATS[pix_fmt]
     if pix_fmt.startswith(("gbr", "rgb", "bgr")):  # packed or with alpha (bgr0, rgba, rgb48le …)
@@ -214,18 +221,40 @@ def source_line(source: Path, index_dir: str = "") -> str:
     return f"clip = core.bs.VideoSource({str(source)!r}{cache})"
 
 
-def filter_lines(layer: dict, n: int, matrix: str = "709") -> list[str]:
+def source_color_lines(info: MediaInfo | None) -> list[str]:
+    """Keep the trimmed XYZ planes available to filters before the ordinary RGB conversion clips them."""
+    if info is None or info.pix_fmt not in XYZ12:
+        return ["source_xyz = None"]
+    return ["source_xyz = clip", "# Cinema XYZ (SMPTE ST 428) to BT.709 RGB",
+            "clip = core.resize.Point(clip, format=vs.RGB48, range_in_s='full', range_s='full', "
+            "primaries_in_s='st428', transfer_in_s='st428', primaries_s='709', transfer_s='709')"]
+
+
+def model_stand_in(scale: int, matrix: str) -> list[str]:
+    """Model-free enlargement for measuring a recipe or testing a filter on a snippet."""
+    return [f"before = core.resize.Point(clip, format=vs.YUV444PS, matrix_s={matrix!r} "
+            "if clip.format.color_family == vs.RGB else None)",
+            f"clip = core.resize.Point(before, width=clip.width * {scale}, height=clip.height * {scale})"]
+
+
+def filter_lines(layer: dict, n: int, matrix: str = "709", *, preview: bool = False) -> list[str]:
     """A filter layer as script lines: its code in a function of its own, so one layer's variables never
     leak into the next, called with its settings."""
-    args = ", ".join(f"{s['id']}={s['value']!r}" for s in layer.get("settings", []))
+    args = ", ".join(f"{s['id']}={s['value']!r}" for s in filters.script_settings(layer))
     name = f"layer_{n}"
     code = str(layer.get("code") or "").strip("\n") or "pass"
     lines = [f"# VS filter: {one_line(layer.get('title', 'Filter'))}"
              + (f" (version {one_line(layer['version'])})" if layer.get("version") else "")]
     if layer.get("format") == "yuv16":
         lines.append(f"clip = to_16bit(clip, matrix={matrix!r})")
-    lines += [f"def {name}(clip{', ' if args else ''}{args}):", textwrap.indent(code, "    "), "    return clip",
-              f"clip = {name}(clip)"]
+    origin = filters.preview_crop_origins().get(code) if preview else None
+    if origin:
+        lines.append("_crop_input = (clip.width, clip.height)")
+    lines += [f"def {name}(clip{', ' if args else ''}{args}):", textwrap.indent(code, "    ")]
+    if origin:
+        left, top = origin
+        lines.append(f"    _preview_crops.append((*_crop_input, {left}, {top}, clip.width, clip.height))")
+    lines += ["    return clip", f"clip = {name}(clip)"]
     return lines
 
 
@@ -287,12 +316,12 @@ def _merge_params(args: list[str], option: str, params: str) -> list[str]:
 def _keep_hdr(source: Path, info: MediaInfo, recipe: dict, video_args: list[str], depth: int,
               problems: list[Problem]) -> list[str]:
     """Carry an HDR source's metadata into the encode when Keep HDR is on, or say what will be lost (rule 8).
-    Colour tags (PQ or HLG, BT.2020) are always carried; this is the mastering and light-level metadata."""
+    Color tags (PQ or HLG, BT.2020) are always carried; this is the mastering and light-level metadata."""
     part = recipe.get("encode", {})
     lost = f"{source.name} is {info.hdr}."
     if part.get("mode") == "advanced":
         if info.hdr == "HDR10" and not any("master-display" in a or "mastering-display" in a for a in video_args):
-            problems.append(Problem("warn", f"{lost} Its colour tags are kept, but Advanced arguments carry its "
+            problems.append(Problem("warn", f"{lost} Its color tags are kept, but Advanced arguments carry its "
                                             "mastering metadata only if you add it (x265: master-display, "
                                             "SVT-AV1: mastering-display)."))
         return video_args
@@ -304,18 +333,18 @@ def _keep_hdr(source: Path, info: MediaInfo, recipe: dict, video_args: list[str]
     if depth == 8:
         problems.append(Problem("warn", f"{lost} An 8-bit encode will show banding in HDR. Choose 10-bit in Encode."))
     if not enc["hdr"]:
-        problems.append(Problem("warn", f"{lost} {enc['label']} cannot encode HDR: the colour tags are kept but the "
+        problems.append(Problem("warn", f"{lost} {enc['label']} cannot encode HDR: the color tags are kept but the "
                                         "picture is not made for HDR. Choose AV1 or HEVC to keep HDR."))
         return video_args
     if not simple.get("keep_hdr", True):
         problems.append(Problem("warn", f"{lost} Keep HDR is off in Encode, so its mastering and light-level metadata "
-                                        "will be dropped. The colour tags are kept."))
+                                        "will be dropped. The color tags are kept."))
         return video_args
     if info.hdr != "HDR10" or not (info.mastering or info.light_level):
-        return video_args  # HLG, or HDR10 without static metadata: the colour tags are all there is
+        return video_args  # HLG, or HDR10 without static metadata: the color tags are all there is
     style = enc.get("hdr_meta", "")
     if not style:
-        problems.append(Problem("warn", f"{lost} {enc['label']} cannot write HDR10 mastering metadata: the colour "
+        problems.append(Problem("warn", f"{lost} {enc['label']} cannot write HDR10 mastering metadata: the color "
                                         "tags are kept, the mastering and light-level metadata are not."))
         return video_args
     return _merge_params(video_args, f"-{style}-params" if style != "x265" else "-x265-params",
@@ -345,16 +374,18 @@ def display_source_line(info: MediaInfo) -> str:
 
 
 def is_rgb(info: MediaInfo) -> bool:
-    return info.color_space == "gbr" or info.pix_fmt.startswith(("gbr", "rgb", "bgr"))
+    return info.pix_fmt in XYZ12 or info.color_space == "gbr" or info.pix_fmt.startswith(("gbr", "rgb", "bgr"))
 
 
-def _colour_tags(info: MediaInfo, video_args: list[str], matrix: str = "") -> list[str]:
-    """Colour tags for the output. ``matrix`` is the one a VapourSynth job converted with: the output says so,
+def _color_tags(info: MediaInfo, video_args: list[str], matrix: str = "") -> list[str]:
+    """Color tags for the output. ``matrix`` is the one a VapourSynth job converted with: the output says so,
     so a picture that grew from SD to HD is not read with the HD default instead."""
     tags: list[str] = []
     # An RGB source becomes YUV on the way out: its "gbr" tag would be wrong, and the matrix is BT.709.
     space = MATRIX_TAG.get(matrix, "bt709") if matrix else "bt709" if is_rgb(info) else info.color_space
-    for flag, value in (("-color_primaries", info.color_primaries), ("-color_trc", info.color_transfer),
+    converted_xyz = info.pix_fmt in XYZ12 and bool(matrix)
+    for flag, value in (("-color_primaries", "bt709" if converted_xyz else info.color_primaries),
+                        ("-color_trc", "bt709" if converted_xyz else info.color_transfer),
                         ("-colorspace", space)):
         if value not in UNKNOWN and flag not in video_args:
             tags += [flag, value]
@@ -634,7 +665,7 @@ def plan_job(
         rest += ["-copypriorss", "0", "-t", f"{float(plan.duration or 0):.6f}"]
     rest += ["-max_interleave_delta", INTERLEAVE_STRICT if converted else INTERLEAVE_DELTA, *muxer,
              str(plan.partial)]
-    tail = [*_colour_tags(info, video_args), *rest] if encode_on else rest
+    tail = [*_color_tags(info, video_args), *rest] if encode_on else rest
 
     if info.covers:
         problems.append(Problem("warn", f"{source.name} has a cover picture, which is not carried into the output."))
@@ -744,7 +775,7 @@ def plan_job(
     plan.script_head = list(lines)
     if trim is not None:
         lines += [f"clip = clip[{first}:{last + 1}]  # trim: frames {first} to {last}"]
-    lines += ["original = clip"]
+    lines += [*source_color_lines(info), "original = clip"]
     layers_start = len(lines)
     # The same script on a blank picture of the source's shape, with each model as a plain enlargement:
     # it tells the size after filters that change it, without opening the file or running a model.
@@ -752,7 +783,10 @@ def plan_job(
               "core = vs.core", "before = None",
               f"clip = core.std.BlankClip(format=vs.{vs_format(info.pix_fmt)}, width={info.width}, "
               f"height={info.height}, length={max(1, kept)}, fpsnum={fps.numerator}, "
-              f"fpsden={fps.denominator}, keep=True)", "original = clip"]
+              f"fpsden={fps.denominator}, keep=True)", *source_color_lines(info), "original = clip"]
+    if preview:
+        lines.append("_preview_crops = []")
+        mlines.append("_preview_crops = []")
     matrix = matrix_of(info)
     rgb_source = is_rgb(info)
     rng = "full" if info.color_range == "pc" and not rgb_source else "limited"
@@ -850,9 +884,7 @@ def plan_job(
                 lines += ["clip = up"]
                 in_yuv_float = False
                 clip_rgb = True
-            mlines += ["before = core.resize.Point(clip, format=vs.YUV444PS)",
-                       f"clip = core.resize.Point(clip, width=clip.width * {m.scale}, height=clip.height * {m.scale}, "
-                       "format=vs.YUV444PS)"]
+            mlines += model_stand_in(m.scale, matrix)
             before = "before"
             resized_after_model = False
             width, height = width * m.scale, height * m.scale
@@ -888,7 +920,7 @@ def plan_job(
                                                  f"{', '.join(missing)}, which is not installed. Run the setup script "
                                                  "again, or add the plugin in Settings > Tools & runtime."))
                 continue
-            if layer.get("needs_model"):
+            if filters.needs_model(layer):
                 if before is None:
                     if not model_tried:
                         problems.append(Problem("error", f"{title} needs a Model layer above it."))
@@ -897,11 +929,15 @@ def plan_job(
                     problems.append(Problem("error", f"{title} compares with the picture from before the model, so it "
                                                      "must sit above any layer that crops or resizes after the model."))
                     continue
-            code = filter_lines(layer, n, matrix)
+            code = filter_lines(layer, n, matrix, preview=preview)
             has_filter = True
             if layer.get("format") == "yuv16":
                 clip_rgb = False
             lines += ["", *code]
+            if preview and n == 1 and filters.correct_source_preview(layer):
+                # Keep the same node, including partial strength, without changing original or the model input.
+                lines.append("_preview_source = clip")
+                plan.source_corrected = True
             mlines += code
             if not layer.get("keeps_size"):
                 sized = False
@@ -965,7 +1001,10 @@ def plan_job(
         problems.append(Problem("warn", f"{source.name} has non-square pixels (like a DVD). After a Crop or Resize "
                                         "layer the output has square pixels, so the picture looks squeezed unless "
                                         "Resize gives it its display shape."))
-    plan.ffmpeg = [*head, *offset, "-f", "yuv4mpegpipe", "-i", "-", *_source_inputs(source, seek), "-map", "0:v:0",
+    # Y4M carries no primaries or transfer. FFmpeg 9 can discard output-only tags on untagged frames.
+    pipe_tags = _color_tags(info, [], matrix) if info.pix_fmt in XYZ12 else []
+    plan.ffmpeg = [*head, *offset, *pipe_tags, "-f", "yuv4mpegpipe", "-i", "-", *_source_inputs(source, seek),
+                   "-map", "0:v:0",
                    *_carry_streams(1, 2, info, drop, container, arrangement, problems), *video_args, *aspect,
-                   *_colour_tags(info, video_args, matrix), *rest]
+                   *_color_tags(info, video_args, matrix), *rest]
     return plan

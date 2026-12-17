@@ -1,36 +1,33 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, Columns2, Image, ImageUpscale, LoaderCircle, Minus, Plus, SquareSplitHorizontal, X } from "lucide-react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { ChevronLeft, ChevronRight, Columns2, Copy, Image, ImageUpscale, LoaderCircle, Minus, Plus, SquareSplitHorizontal, X, ZoomIn, ZoomOut } from "lucide-react";
+import { api } from "../lib/api";
+import { useMenu, type MenuItem } from "../lib/menu";
+import { useNotify } from "../lib/notify";
 import { trackPointer } from "../lib/pointer";
+import { previewCrop } from "../lib/previewCrop";
 import { useProgress } from "../lib/progress";
+import { clampFrame, frameFromFraction, framePercent, timecode, timelineRange, type TimelineRange } from "../lib/timeline";
 import { usePreview } from "../lib/usePreview";
-import type { Recipe, Source } from "../lib/types";
+import type { PreviewFrame, Recipe, Source } from "../lib/types";
 import { Eyebrow, Segmented, Select } from "./controls";
 
 export type CompareMode = "split" | "side" | "source" | "result";
 
 const MODES: CompareMode[] = ["split", "side", "source", "result"];
 
-/** A frame number as a time in the file: 1:23.456, or 1:02:03.456 past an hour. */
-export function timecode(frame: number, fps: [number, number]): string {
-  const total = (frame * fps[1]) / fps[0];
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const sec = (total % 60).toFixed(3).padStart(6, "0");
-  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
-}
-
-/** A picture drawn into a canvas the size of its pixels; the zoom layer scales it. */
-function FrameCanvas({ bitmap }: { bitmap?: ImageBitmap }) {
+/** Crop only the comparison canvas. The full source bitmap stays available for copying. */
+function FrameCanvas({ bitmap, rect }: { bitmap?: ImageBitmap; rect?: PreviewFrame["sourceRect"] }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
     const c = ref.current;
     if (!c || !bitmap) return;
-    if (c.width !== bitmap.width || c.height !== bitmap.height) {
-      c.width = bitmap.width;
-      c.height = bitmap.height;
+    const { region, size: [width, height] } = previewCrop(bitmap.width, bitmap.height, rect);
+    if (c.width !== width || c.height !== height) {
+      c.width = width;
+      c.height = height;
     }
-    c.getContext("2d")?.drawImage(bitmap, 0, 0);
-  }, [bitmap]);
+    c.getContext("2d")?.drawImage(bitmap, ...region, 0, 0, width, height);
+  }, [bitmap, rect]);
   if (!bitmap) return <div className="frame frame-empty" />;
   return <canvas ref={ref} className="frame frame-canvas" />;
 }
@@ -53,7 +50,7 @@ const HOLD_DELAY = 140;
  * pixel per screen pixel), or "out" for as far out as allowed: whichever is
  * smaller of 100% and the zoom at which the whole frame fits.
  * `u` and `v` say which point of the frame sits in the middle of the viewing
- * area, as fractions of the frame from its centre (0, 0 = the middle).
+ * area, as fractions of the frame from its center (0, 0 = the middle).
  */
 interface View {
   pct: number | "out";
@@ -92,7 +89,7 @@ function clampPan(v: View, g: Geometry, srcW: number, srcH: number): View {
 }
 
 /**
- * The next zoom from `from` towards `to`, never jumping over Fit or 100%:
+ * The next zoom from `from` toward `to`, never jumping over Fit or 100%:
  * a scroll that would cross one of them stops there first.
  */
 function snap(from: number, to: number, g: Geometry): number {
@@ -108,6 +105,22 @@ function snap(from: number, to: number, g: Geometry): number {
 
 const dims = ([w, h]: [number, number]) => `${w}×${h}`;
 
+/** Snapshot a bitmap's pixels into a lossless PNG blob (reads the bitmap synchronously before awaiting). */
+function bitmapToPng(bitmap: ImageBitmap): Promise<Blob> {
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return Promise.reject(new Error("Could not prepare the image."));
+  ctx.drawImage(bitmap, 0, 0);
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error("Could not encode the frame as PNG."));
+    }, "image/png");
+  });
+}
+
 /** A size in bytes as people read it: 850 MB, 1.2 GB. */
 function formatBytes(n: number): string {
   if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GB`;
@@ -117,7 +130,7 @@ function formatBytes(n: number): string {
 /**
  * The frame preview: the selected file's source picture and the recipe's result, as the encoder would get
  * it, with zoom, compare modes, a scrub bar and the trim. Frames come from the core's preview worker.
- * Memoised: progress ticks and edits elsewhere do not re-render it.
+ * Memoized: progress ticks and edits elsewhere do not re-render it.
  */
 export const PreviewStage = memo(function PreviewStage({
   source,
@@ -129,10 +142,13 @@ export const PreviewStage = memo(function PreviewStage({
   onMode,
   gpuBusy = false,
   encodePreview = false,
+  native = false,
 }: {
   gpuBusy?: boolean;
   /** Preview Encode: compare the result before encoding with the encoded one. */
   encodePreview?: boolean;
+  /** Running inside the Amberkit desktop window (native clipboard supports pasting into folders too). */
+  native?: boolean;
   source: Source;
   recipe: Recipe;
   frame: number;
@@ -155,6 +171,7 @@ export const PreviewStage = memo(function PreviewStage({
   const meta = current?.meta;
   const [split, setSplit] = useState(50);
   const [held, setHeld] = useState(false);
+  const [trimZoom, setTrimZoom] = useState(false);
   // Kept while another editor is open, so coming back finds the same zoom and place.
   const [view, setView] = useState<View>(() => rememberedView);
   useEffect(() => {
@@ -163,16 +180,18 @@ export const PreviewStage = memo(function PreviewStage({
   const [panning, setPanning] = useState(false);
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 }); // screen pixels
   const stage = useRef<HTMLDivElement>(null);
+  const { openMenu } = useMenu();
+  const notify = useNotify();
 
   // A/B: in Source or Result view, click and hold to see the other one.
   const holdable = mode === "source" || mode === "result";
-  const showing = holdable && held ? (mode === "source" ? "result" : "source") : mode;
+  const showing = (mode === "source") !== held ? "source" : "result";
 
   const [srcW, srcH] = source.size && source.size[0] ? source.size : [1920, 1080];
   const scale = meta?.scale ?? 1;
-  const resultSize: [number, number] = current?.result
+  const resultSize: [number, number] = meta?.resultSize ?? (current?.result
     ? [current.result.width * scale, current.result.height * scale]
-    : [srcW, srcH];
+    : [srcW, srcH]);
   const sourceSize: [number, number] = [srcW, srcH];
   // Zoom is measured against the result's pixels (100% = one result pixel per screen pixel); the source is
   // drawn at the same size beside it. Until this file's result has arrived, the last size seen is used.
@@ -183,8 +202,10 @@ export const PreviewStage = memo(function PreviewStage({
   const stats = current?.encodeStats;
   const before = encodeOn ? current?.result : current?.source;
   const after = encodeOn ? (current?.encoded ?? current?.result) : current?.result;
-  const beforeSize = encodeOn ? resultSize : sourceSize;
-  const beforeLabel = encodeOn ? "RESULT" : "SOURCE";
+  const sourceRect = encodeOn ? null : meta?.sourceRect;
+  const beforeSize = encodeOn ? resultSize : previewCrop(srcW, srcH, sourceRect).size;
+  const sourceLabel = meta?.sourceCorrected ? "CORRECTED SOURCE" : "SOURCE";
+  const beforeLabel = encodeOn ? "RESULT" : sourceRect ? `${sourceLabel} · CROPPED` : sourceLabel;
   const afterLabel = !encodeOn
     ? "RESULT"
     : current?.encoded && stats
@@ -215,13 +236,13 @@ export const PreviewStage = memo(function PreviewStage({
   const shownView = clampPan(view, g, refW, refH);
   const percent = effective(shownView, g);
   const atMin = percent <= g.min + 0.25;
-  // Frame size as a fraction of the viewing area (CSS percentages, so no unit maths).
+  // Frame size as a fraction of the viewing area (CSS percentages, so no unit math).
   const wf = measured ? (refW * percent) / 100 / vw : 1;
   const hf = measured ? (refH * percent) / 100 / vh : 1;
   const canPanAtAll = measured && (wf > 1.0001 || hf > 1.0001);
 
   // Zoom to `target`, keeping the point at (dx, dy) screen pixels from the
-  // viewing area's centre where it is.
+  // viewing area's center where it is.
   const zoomTo = (target: number, dx = 0, dy = 0) =>
     setView((cur) => {
         const from = clampPan(cur, g, refW, refH);
@@ -255,15 +276,35 @@ export const PreviewStage = memo(function PreviewStage({
   const shortcutRef = useRef<(id: string) => void>(() => undefined);
   const second = Math.max(1, Math.round(fps[0] / fps[1]));
   const trim = source.trim;
+  const hasTrim = Boolean(trim);
+  const zoomedToTrim = Boolean(trimZoom && trim);
+  const range = timelineRange(total, trim, zoomedToTrim);
+  useEffect(() => {
+    setTrimZoom(false);
+  }, [source.id, hasTrim]);
+  useEffect(() => {
+    if (!zoomedToTrim) return;
+    const clamped = clampFrame(at, range);
+    if (clamped !== at) onFrame(clamped);
+  }, [zoomedToTrim, range.start, range.end, at, onFrame]);
+  const toggleTrimZoom = () => {
+    if (!trim) return;
+    const next = !trimZoom;
+    setTrimZoom(next);
+    if (next) {
+      const clamped = clampFrame(at, timelineRange(total, trim, true));
+      if (clamped !== at) onFrame(clamped);
+    }
+  };
   const setTrim = (first: number, last: number) => onTrim(first <= 0 && last >= total - 1 ? undefined : [first, last]);
   shortcutRef.current = (id) => {
     if (id === "zoom_in") zoomIn();
     else if (id === "zoom_out") zoomOut();
     else if (id === "zoom_reset") zoomTo(100);
-    else if (id === "frame_back") onFrame(Math.max(0, at - 1));
-    else if (id === "frame_forward") onFrame(Math.min(total - 1, at + 1));
-    else if (id === "second_back") onFrame(Math.max(0, at - second));
-    else if (id === "second_forward") onFrame(Math.min(total - 1, at + second));
+    else if (id === "frame_back") onFrame(Math.max(range.start, at - 1));
+    else if (id === "frame_forward") onFrame(Math.min(range.end, at + 1));
+    else if (id === "second_back") onFrame(Math.max(range.start, at - second));
+    else if (id === "second_forward") onFrame(Math.min(range.end, at + second));
     else if (id === "trim_start") setTrim(at, trim && trim[1] >= at ? trim[1] : total - 1);
     else if (id === "trim_end") setTrim(trim && trim[0] <= at ? trim[0] : 0, at);
     else if (id === "trim_clear") onTrim(undefined);
@@ -275,7 +316,7 @@ export const PreviewStage = memo(function PreviewStage({
     return () => window.removeEventListener("amberkit:shortcut", on);
   }, []);
 
-  /** The viewing area under the pointer, and the pointer's offset from its centre in screen pixels. */
+  /** The viewing area under the pointer, and the pointer's offset from its center in screen pixels. */
   const viewportAt = (clientX: number, clientY: number) => {
     const vps = [...(stage.current?.querySelectorAll<HTMLElement>(".vp") ?? [])];
     const el = vps.find((b) => {
@@ -366,15 +407,76 @@ export const PreviewStage = memo(function PreviewStage({
     });
   };
 
-  // The frame, centred in its viewing area, sized in percent of it, moved by the pan.
+  const copySourceSize: [number, number] = current?.source ? [current.source.width, current.source.height] : sourceSize;
+  const copyResultSize: [number, number] = current?.result ? [current.result.width, current.result.height] : resultSize;
+  const copyEncodedSize: [number, number] = current?.encoded ? [current.encoded.width, current.encoded.height] : copyResultSize;
+  const resultReady = Boolean(current?.result && !meta?.message);
+
+  // Read the latest live bitmaps on click: a background refresh (indexing finishing, Preview Encode arriving)
+  // can replace and close the bitmaps that were shown when the right-click menu opened.
+  const latestRef = useRef({ current, at, name: source.name });
+  latestRef.current = { current, at, name: source.name };
+
+  const copyFrame = (kind: "source" | "result" | "encoded") => {
+    const latest = latestRef.current;
+    const bitmap = latest.current?.[kind];
+    if (!bitmap) return;
+    const size = dims([bitmap.width, bitmap.height]);
+    const stem = latest.name.replace(/\.[^.]+$/, "");
+    const label = kind === "source" && latest.current?.meta.sourceCorrected ? "corrected source" : kind;
+    const fileName = `${stem} - frame ${latest.at} - ${label}`;
+    let pngPromise: Promise<Blob>;
+    try {
+      pngPromise = bitmapToPng(bitmap);
+    } catch (e) {
+      notify.push("danger", "Could not copy the frame", e instanceof Error ? e.message : String(e));
+      return;
+    }
+    const work = native
+      ? pngPromise.then((blob) => api.copyImage(blob, fileName))
+      : typeof ClipboardItem !== "undefined" && navigator.clipboard?.write
+        ? navigator.clipboard.write([new ClipboardItem({ "image/png": pngPromise })])
+        : Promise.reject(new Error("This browser does not allow copying images to the clipboard."));
+    void work
+      .then(() => notify.push("ok", `Copied ${label} frame (${size})`))
+      .catch((e) => notify.push("danger", "Could not copy the frame", e instanceof Error ? e.message : String(e)));
+  };
+
+  const onContextMenu = (e: React.MouseEvent) => {
+    const items: MenuItem[] = [
+      {
+        label: `Copy ${meta?.sourceCorrected ? "corrected source" : "source"} frame (${dims(copySourceSize)})`,
+        icon: <Copy size={13} />,
+        disabled: !current?.source,
+        onSelect: () => copyFrame("source"),
+      },
+      {
+        label: `Copy result frame (${dims(copyResultSize)})`,
+        icon: <Copy size={13} />,
+        disabled: !resultReady,
+        onSelect: () => copyFrame("result"),
+      },
+    ];
+    if (encodeOn) {
+      items.push({
+        label: `Copy encoded frame (${dims(copyEncodedSize)})`,
+        icon: <Copy size={13} />,
+        disabled: !current?.encoded,
+        onSelect: () => copyFrame("encoded"),
+      });
+    }
+    openMenu(e, items);
+  };
+
+  // The frame, centered in its viewing area, sized in percent of it, moved by the pan.
   const layer: CSSProperties = {
     width: `${wf * 100}%`,
     height: `${hf * 100}%`,
     transform: `translate(calc(-50% - ${shownView.u * 100}%), calc(-50% - ${shownView.v * 100}%))`,
   };
-  const zoomed = (frame: ReactNode) => (
+  const zoomed = (which: "source" | "result") => (
     <div className={percent >= 200 ? "zoom-layer pixels" : "zoom-layer"} style={layer}>
-      {frame}
+      <FrameCanvas bitmap={which === "source" ? before : after} rect={which === "source" ? sourceRect : null} />
     </div>
   );
 
@@ -425,15 +527,16 @@ export const PreviewStage = memo(function PreviewStage({
         className={`stage mode-${mode}${holdable ? " holdable" : ""}${canPanAtAll ? " zoomed" : ""}${panning ? " panning" : ""}`}
         onPointerDown={onPointerDown}
         onDoubleClick={onDoubleClick}
+        onContextMenu={onContextMenu}
         onAuxClick={(e) => e.button === 1 && e.preventDefault()}
       >
         {mode === "split" && (
           <div className="vp">
             <div className="clip" style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}>
-              {zoomed(<FrameCanvas bitmap={before} />)}
+              {zoomed("source")}
             </div>
             <div className="clip" style={{ clipPath: `inset(0 0 0 ${split}%)` }}>
-              {zoomed(<FrameCanvas bitmap={after} />)}
+              {zoomed("result")}
             </div>
             <div className="split-line" style={{ left: `${split}%` }} onPointerDown={dragSplit} role="separator" aria-label="Drag to compare">
               <span className="split-knob">↔</span>
@@ -450,7 +553,7 @@ export const PreviewStage = memo(function PreviewStage({
           <div className="side-by-side">
             {(["source", "result"] as const).map((which) => (
               <div className="vp" key={which}>
-                {zoomed(<FrameCanvas bitmap={which === "source" ? before : after} />)}
+                {zoomed(which)}
                 <span className="cap cap-l">
                   {which === "source" ? beforeLabel : afterLabel} · {dims(which === "source" ? beforeSize : resultSize)}
                 </span>
@@ -460,7 +563,7 @@ export const PreviewStage = memo(function PreviewStage({
         )}
         {holdable && (
           <div className="vp">
-            {zoomed(<FrameCanvas bitmap={showing === "source" ? before : after} />)}
+            {zoomed(showing)}
             <span className={held ? "cap cap-l cap-held" : "cap cap-l"}>
               {showing === "source" ? beforeLabel : afterLabel} · {dims(showing === "source" ? beforeSize : resultSize)}
               {held && " · HOLDING"}
@@ -502,22 +605,35 @@ export const PreviewStage = memo(function PreviewStage({
         </span>
       </div>
 
-      <div className="timeline">
-        <button className="icon-btn" aria-label="Step one frame back" title="Step one frame back (Left; Shift+Left for a second)" onClick={() => onFrame(Math.max(0, at - 1))} disabled={at <= 0}>
+      <div className={trim ? "timeline trimmed" : "timeline"}>
+        <button className="icon-btn" aria-label="Step one frame back" title="Step one frame back (Left; Shift+Left for a second)" onClick={() => onFrame(Math.max(range.start, at - 1))} disabled={at <= range.start}>
           <ChevronLeft size={14} />
         </button>
         <span className="num time">{timecode(at, fps)}</span>
-        <Scrubber total={total} frame={at} trim={trim} onFrame={onFrame} />
-        <span className="num time muted">{timecode(total, fps)}</span>
-        <button className="icon-btn" aria-label="Step one frame forward" title="Step one frame forward (Right; Shift+Right for a second)" onClick={() => onFrame(Math.min(total - 1, at + 1))} disabled={at >= total - 1}>
+        <Scrubber range={range} frame={at} trim={trim} zoomed={zoomedToTrim} onFrame={onFrame} />
+        <span className="num time muted" title={zoomedToTrim ? `Trimmed length: ${timecode(range.end - range.start + 1, fps)}` : undefined}>
+          {timecode(zoomedToTrim ? range.end : total, fps)}
+        </span>
+        <button className="icon-btn" aria-label="Step one frame forward" title="Step one frame forward (Right; Shift+Right for a second)" onClick={() => onFrame(Math.min(range.end, at + 1))} disabled={at >= range.end}>
           <ChevronRight size={14} />
         </button>
         <span className="trim-controls">
+          {trim && (
+            <button
+              className={`icon-btn${zoomedToTrim ? " active" : ""}`}
+              aria-label={zoomedToTrim ? "Show the whole timeline" : "Zoom timeline to the trimmed range"}
+              aria-pressed={zoomedToTrim}
+              title={zoomedToTrim ? "Show the whole timeline" : "Zoom timeline to the trimmed range"}
+              onClick={toggleTrimZoom}
+            >
+              {zoomedToTrim ? <ZoomOut size={14} /> : <ZoomIn size={14} />}
+            </button>
+          )}
           <button className="btn small" title="Start the output at this frame (I)" onClick={() => shortcutRef.current("trim_start")}>
-            In{trim ? ` ${timecode(trim[0], fps)}` : ""}
+            In{trim && <span>{timecode(trim[0], fps)}</span>}
           </button>
           <button className="btn small" title="End the output at this frame (O)" onClick={() => shortcutRef.current("trim_end")}>
-            Out{trim ? ` ${timecode(trim[1], fps)}` : ""}
+            Out{trim && <span>{timecode(trim[1], fps)}</span>}
           </button>
           {trim && (
             <button className="icon-btn" title="Clear the trim: keep the whole file (Shift+X)" aria-label="Clear the trim" onClick={() => onTrim(undefined)}>
@@ -531,14 +647,28 @@ export const PreviewStage = memo(function PreviewStage({
 });
 
 /** The scrub bar: click or drag to go to a frame. The trim is shaded, and the keys step through frames. */
-function Scrubber({ total, frame, trim, onFrame }: { total: number; frame: number; trim?: [number, number]; onFrame: (n: number) => void }) {
+function Scrubber({
+  range,
+  frame,
+  trim,
+  zoomed,
+  onFrame,
+}: {
+  range: TimelineRange;
+  frame: number;
+  trim?: [number, number];
+  zoomed: boolean;
+  onFrame: (n: number) => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
-  const last = Math.max(1, total - 1);
+  const span = Math.max(1, range.end - range.start);
   const frameAt = (clientX: number) => {
     const r = ref.current?.getBoundingClientRect();
     if (!r || r.width <= 0) return frame;
-    return Math.round(Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * last);
+    return frameFromFraction((clientX - r.left) / r.width, range);
   };
+  const trimLeft = trim ? (zoomed ? 0 : framePercent(trim[0], range)) : 0;
+  const trimRight = trim ? (zoomed ? 0 : 100 - framePercent(trim[1], range)) : 0;
   return (
     <div
       ref={ref}
@@ -546,8 +676,8 @@ function Scrubber({ total, frame, trim, onFrame }: { total: number; frame: numbe
       role="slider"
       aria-label="Position"
       aria-valuenow={frame}
-      aria-valuemin={0}
-      aria-valuemax={last}
+      aria-valuemin={range.start}
+      aria-valuemax={range.end}
       tabIndex={0}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
@@ -557,21 +687,21 @@ function Scrubber({ total, frame, trim, onFrame }: { total: number; frame: numbe
         trackPointer((ev) => onFrame(frameAt(ev.clientX)));
       }}
       onKeyDown={(e) => {
-        const step = e.shiftKey ? Math.max(1, Math.round(total / 100)) : 1;
+        const step = e.shiftKey ? Math.max(1, Math.round(span / 100)) : 1;
         let next: number | null = null;
         if (e.key === "ArrowLeft") next = frame - step;
         else if (e.key === "ArrowRight") next = frame + step;
-        else if (e.key === "Home") next = 0;
-        else if (e.key === "End") next = last;
-        else if (e.key === "PageUp") next = frame - Math.round(total / 10);
-        else if (e.key === "PageDown") next = frame + Math.round(total / 10);
+        else if (e.key === "Home") next = range.start;
+        else if (e.key === "End") next = range.end;
+        else if (e.key === "PageUp") next = frame - Math.max(1, Math.round(span / 10));
+        else if (e.key === "PageDown") next = frame + Math.max(1, Math.round(span / 10));
         if (next === null) return;
         e.preventDefault();
-        onFrame(Math.max(0, Math.min(last, next)));
+        onFrame(clampFrame(next, range));
       }}
     >
-      {trim && <b style={{ left: `${(trim[0] / last) * 100}%`, right: `${100 - (trim[1] / last) * 100}%` }} title="Kept by the trim" />}
-      <u style={{ left: `${(frame / last) * 100}%` }} />
+      {trim && <b style={{ left: `${trimLeft}%`, right: `${trimRight}%` }} title="Kept by the trim" />}
+      <u style={{ left: `${framePercent(frame, range)}%` }} />
     </div>
   );
 }

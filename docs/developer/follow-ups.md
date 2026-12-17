@@ -49,7 +49,7 @@ Frames go to FFmpeg as Y4M, which has one frame rate. A variable-frame-rate sour
 ### Weight conversion
 
 - **Transformers (DAT, HAT, SwinIR, DRCT, ATD…)** cannot be converted: both PyTorch exporters tie their window attention to one picture size. The way through is to export at the engine's exact size when the engine is built (keeping the weights, and needing PyTorch then), or an adapter that rewrites the window partitioning with size-free operators. Static engines fit the first; dynamic engines would need the second.
-- **Multi-frame models** (TSPAN video models take 5 frames as 15 channels) need the model layer to feed neighbouring frames; refused for now.
+- **Multi-frame models** (TSPAN video models take 5 frames as 15 channels) need the model layer to feed neighboring frames; refused for now.
 - **ESC** is not known to spandrel 0.4.2: an adapter, or a newer spandrel.
 - Tested in milestone 5: ESRGAN, Compact, RCAN, SPAN, PLKSR_Mini and MoSR convert (MoSR with the newer exporter); see models-and-engines.md.
 - The installer should fetch the convert extra (about 1 GB) only when someone first adds weights (milestone 6).

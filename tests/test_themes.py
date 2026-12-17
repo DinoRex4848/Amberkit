@@ -21,10 +21,10 @@ def test_user_theme_is_picked_up_and_bad_one_reported():
     found, problems = themes.list_themes()
     assert "mine" in [t.id for t in found]
     assert not next(t for t in found if t.id == "mine").builtin
-    assert len(problems) == 1 and "missing colour tokens" in problems[0]
+    assert len(problems) == 1 and "missing color tokens" in problems[0]
 
 
-def test_bad_colour_is_rejected(tmp_path):
+def test_bad_color_is_rejected(tmp_path):
     amber = (paths.builtin_data() / "themes" / "amber.toml").read_text(encoding="utf-8")
     bad = tmp_path / "bad.toml"
     bad.write_text(amber.replace('"#161616"', '"red"'), encoding="utf-8")

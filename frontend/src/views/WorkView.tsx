@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { BottomPanel } from "../components/BottomPanel";
 import { EncodeEditor } from "../components/EncodeEditor";
 import { EncodeBenchmarkDialog } from "../components/EncodeBenchmarkDialog";
@@ -11,6 +11,7 @@ import { useNotify } from "../lib/notify";
 import { namesOf, stem, tracksChanged } from "../lib/names";
 import { SourcesPanel, type SourceSelection } from "../components/SourcesPanel";
 import { uiZoom } from "../lib/appearance";
+import { panelLayout, type PanelWidths, type Side } from "../lib/panels";
 import { trackPointer } from "../lib/pointer";
 import { FilePlus2, FolderOpen } from "lucide-react";
 import type { AudioFormats, EncodePart, Encoder, FilterEntry, Layer, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus } from "../lib/types";
@@ -20,12 +21,56 @@ const PREVIEW_MIN = 260;
 
 // The Work view is left when another section opens; what it was showing is kept for when it comes back:
 // the frame in each file (by project and file, so another project starts at its own frames), the compare
-// mode, and the bottom panel's height.
-const kept: { frames: Record<string, number>; mode?: CompareMode; bottomHeight: number; collapsed: boolean } = {
+// mode, and the sizes of the panels.
+const kept: { frames: Record<string, number>; mode?: CompareMode; widths: PanelWidths; bottomHeight: number; collapsed: boolean } = {
   frames: {},
+  widths: {},
   bottomHeight: 230,
   collapsed: false,
 };
+
+function PanelDivider({ side, size, onResize }: {
+  side: Side;
+  size: { width: number; min: number; max: number };
+  onResize: (width?: number) => void;
+}) {
+  const label = side === "sources" ? "Sources" : "Recipe";
+  const direction = side === "sources" ? 1 : -1;
+  const move = (dx: number) => onResize(Math.max(size.min, Math.min(size.max, Math.round(size.width + direction * dx))));
+  const endDrag = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => endDrag.current?.(), []);
+  return (
+    <div
+      className="resize-v"
+      role="separator"
+      tabIndex={0}
+      aria-orientation="vertical"
+      aria-label={`Resize ${label}`}
+      aria-valuemin={size.min}
+      aria-valuemax={size.max}
+      aria-valuenow={size.width}
+      aria-valuetext={`${size.width} pixels`}
+      title={`Drag to resize ${label}. Double-click to restore automatic width.`}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        const x = e.clientX;
+        const zoom = uiZoom();
+        endDrag.current?.();
+        endDrag.current = trackPointer((ev) => move((ev.clientX - x) / zoom), undefined, "resizing-side");
+      }}
+      onDoubleClick={() => onResize()}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowLeft") move(-10);
+        else if (e.key === "ArrowRight") move(10);
+        else if (e.key === "Home") onResize(size.min);
+        else if (e.key === "End") onResize(size.max);
+        else if (e.key === "Enter") onResize();
+        else return;
+        e.preventDefault();
+      }}
+    />
+  );
+}
 
 export function WorkView({
   project,
@@ -42,7 +87,7 @@ export function WorkView({
   showCommands,
   selection,
   onSelection,
-  onTick,
+  onCheck,
   encoders,
   audio,
   languages,
@@ -66,6 +111,7 @@ export function WorkView({
   queuePaused,
   encodePreview,
   onEncodePreview,
+  native = false,
 }: {
   project: Project;
   setProject: (fn: (p: Project) => Project) => void;
@@ -81,7 +127,7 @@ export function WorkView({
   showCommands: boolean;
   selection: SourceSelection;
   onSelection: (s: SourceSelection) => void;
-  onTick: (ids: string[], on: boolean) => void;
+  onCheck: (ids: string[], on: boolean) => void;
   encoders: Encoder[];
   /** Formats an audio track can be converted to in Tracks. */
   audio?: AudioFormats;
@@ -111,9 +157,29 @@ export function WorkView({
   /** Preview Encode (asked about in App, which owns the prompts). */
   encodePreview: boolean;
   onEncodePreview: (on: boolean) => void;
+  native?: boolean;
 }) {
   const notify = useNotify();
-  const centre = useRef<HTMLElement>(null);
+  const work = useRef<HTMLDivElement>(null);
+  const center = useRef<HTMLElement>(null);
+  const [workWidth, setWorkWidth] = useState(0);
+  const [widths, setWidths] = useState(() => kept.widths);
+  useLayoutEffect(() => {
+    const el = work.current!;
+    const measure = () => setWorkWidth(el.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const panels = panelLayout(workWidth, widths);
+  const resizeSide = (side: Side, width?: number) => {
+    const other = side === "sources" ? "recipe" : "sources";
+    const next = { ...widths, [side]: width };
+    // If the window shrank, start the drag with the other panel at its visible width.
+    if (width !== undefined && (widths[other] ?? 0) > panels[other].width) next[other] = panels[other].width;
+    setWidths(next);
+  };
   // Start on the first switched-on layer with settings, so the recipe shows an open card.
   const [sel, setSel] = useState<RecipeSel>(() => ({
     part: "video",
@@ -126,8 +192,8 @@ export function WorkView({
   const [collapsed, setCollapsed] = useState(() => kept.collapsed);
   const [benchOpen, setBenchOpen] = useState(false);
   useEffect(() => {
-    Object.assign(kept, { frames, mode, bottomHeight, collapsed });
-  }, [frames, mode, bottomHeight, collapsed]);
+    Object.assign(kept, { frames, mode, widths, bottomHeight, collapsed });
+  }, [frames, mode, widths, bottomHeight, collapsed]);
 
   const source = project.sources.find((s) => s.id === selection.focus) ?? project.sources[0];
   const group = project.groups.find((g) => g.id === source?.group) ?? project.groups[0];
@@ -154,7 +220,7 @@ export function WorkView({
   };
 
   // Edits are functions of the latest recipe, so a slow reply or two quick
-  // clicks never undo one another. Stable, so the memoised panels stay put.
+  // clicks never undo one another. Stable, so the memoized panels stay put.
   const groupId = group.id;
   const sourceId = source?.id ?? "";
   const frameKey = `${project.path || project.folder}\u0000${sourceId}\u0000${source?.name ?? ""}`;
@@ -180,7 +246,7 @@ export function WorkView({
     const startY = e.clientY;
     const start = bottomHeight;
     const z = uiZoom();
-    const room = (centre.current?.getBoundingClientRect().height ?? 800) / z - PREVIEW_MIN;
+    const room = (center.current?.getBoundingClientRect().height ?? 800) / z - PREVIEW_MIN;
     trackPointer((ev) => setBottomHeight(Math.max(120, Math.min(560, room, start - (ev.clientY - startY) / z))), undefined, "resizing");
   }, [bottomHeight]);
 
@@ -189,7 +255,7 @@ export function WorkView({
       setRecipe((r) => ({ ...r, video: { ...r.video, layers: r.video.layers.map((l) => (l.id === id ? { ...l, ...patch } : l)) } })),
     [setRecipe],
   );
-  // The Encode editor's Show command: the job for the selected file, with its names and unticked tracks.
+  // The Encode editor's Show command: the job for the selected file, with its names and unchecked tracks.
   const previewCommand = useCallback(
     () => (source ? api.previewCommand(source.id, group.recipe, namesOf([source], project.layouts)) : Promise.reject(new Error("Select a file first."))),
     [source, group.recipe, project.layouts],
@@ -320,7 +386,7 @@ export function WorkView({
     editor = (
       <div className="empty-state">
         <h2>Open a folder of videos to start</h2>
-        <p className="muted">Every video in it is listed on the left. Tick the ones to process, set the recipe on the right, then press Start.</p>
+        <p className="muted">On the left, check the boxes next to the videos you want to process. Choose a recipe on the right, then press Start.</p>
         <div className="empty-actions">
           <button className="btn primary" onClick={onOpenFolder}>
             <FolderOpen size={14} /> Open folder
@@ -343,20 +409,27 @@ export function WorkView({
         onMode={setMode}
         gpuBusy={project.queue.some((q) => q.state === "running" && !q.convert)}
         encodePreview={encodePreview}
+        native={native}
       />
     );
 
   return (
-    <div className="work">
-      <SourcesPanel project={project} selection={selection} onSelection={onSelection} onTick={onTick} onAdd={onAddFiles} onRescan={onRescan} onUnlink={onUnlink} onMoveToGroup={onMoveToGroup} onRemove={onRemove} />
+    <div
+      className="work"
+      ref={work}
+      style={{ "--sources-width": `${panels.sources.width}px`, "--recipe-width": `${panels.recipe.width}px` } as CSSProperties}
+    >
+      <SourcesPanel project={project} selection={selection} onSelection={onSelection} onCheck={onCheck} onAdd={onAddFiles} onRescan={onRescan} onUnlink={onUnlink} onMoveToGroup={onMoveToGroup} onRemove={onRemove} />
+      <PanelDivider side="sources" size={panels.sources} onResize={(w) => resizeSide("sources", w)} />
       <section
-        className="centre"
-        ref={centre}
+        className="center"
+        ref={center}
         style={{ gridTemplateRows: `minmax(${PREVIEW_MIN}px, 1fr) ${collapsed ? "auto" : `minmax(43px, ${bottomHeight}px)`}` }}
       >
         {editor}
         <BottomPanel project={project} collapsed={collapsed} onCollapse={setCollapsed} onResizeStart={startResize} onJob={onJob} showCommands={showCommands} paused={queuePaused} />
       </section>
+      <PanelDivider side="recipe" size={panels.recipe} onResize={(w) => resizeSide("recipe", w)} />
       <RecipePanel
         encodePreview={encodePreview}
         onEncodePreview={onEncodePreview}

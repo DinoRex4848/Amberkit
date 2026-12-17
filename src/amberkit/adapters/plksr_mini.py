@@ -1,10 +1,10 @@
-"""PLKSR_Mini: RealPLKSR without normalisation layers and without element-wise attention.
+"""PLKSR_Mini: RealPLKSR without normalization layers and without element-wise attention.
 
 spandrel always adds GroupNorm to RealPLKSR checkpoints that lack LayerNorm,
 so it cannot load these. This adapter builds the network from the
 checkpoint's own tensor shapes, and replaces the large-kernel block's
 in-place slice write (which exports as ScatterND) with split and concat,
-the same maths in plain operators TensorRT handles well.
+the same math in plain operators TensorRT handles well.
 """
 from __future__ import annotations
 

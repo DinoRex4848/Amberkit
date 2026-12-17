@@ -19,7 +19,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from . import paths
+from . import paths, pipeline
 from .probe import MediaInfo
 
 #: Seconds of video to encode, and the most raw frames to write (bytes): 4K 10-bit is about 25 MB a frame.
@@ -78,15 +78,15 @@ def script(source: Path, info: MediaInfo, width: int, height: int, fmt: str, mat
     """A VapourSynth script giving ``count`` frames of the source from ``start``, at ``width``×``height`` in the
     encoder's format. A plain Bicubic resize stands in for the model: what matters is real picture content at
     the output size."""
-    src_range = "full" if info.color_range == "pc" and not rgb else "limited"
+    src_range = "full" if rgb or info.color_range == "pc" else "limited"
     matrix_arg = f", matrix_s={matrix!r}" if rgb else ""
-    cache = f", cachepath={index_dir!r}" if index_dir else ""
     return "\n".join([
         f"# Amberkit encoding benchmark for {source.name}",
         "import vapoursynth as vs",
         "core = vs.core",
-        f"clip = core.bs.VideoSource({str(source)!r}{cache})",
+        pipeline.source_line(source, index_dir),
         f"clip = clip[{start}:{start + count}]",
+        *pipeline.source_color_lines(info),
         f"clip = core.resize.Bicubic(clip, {width}, {height}, format=vs.{fmt}{matrix_arg}, "
         f"range_in_s={src_range!r}, range_s={rng!r}, dither_type='error_diffusion')",
         "clip.set_output()",

@@ -20,7 +20,7 @@ import { LibraryView } from "./views/LibraryView";
 import { WorkView } from "./views/WorkView";
 
 /** What the project file keeps (see core/project.py: state_of): groups with their recipes, and per file its
- *  group, tick, typed names, track arrangement and trim. */
+ *  group, checkbox state, typed names, track arrangement and trim. */
 function projectState(p: Project) {
   return {
     groups: p.groups.map((g) => ({ id: g.id, kind: g.kind, recipe: g.recipe })),
@@ -279,7 +279,7 @@ export function App() {
 
   const setProject = useCallback((fn: (p: Project) => Project) => setProjectState((p) => (p ? fn(p) : p)), []);
 
-  const tick = useCallback(
+  const setSourcesChecked = useCallback(
     (ids: string[], on: boolean) =>
       setProject((p) => ({ ...p, sources: p.sources.map((s) => (ids.includes(s.id) ? { ...s, ticked: on } : s)) })),
     [setProject],
@@ -448,7 +448,7 @@ export function App() {
       const { paths } = await api.pickFiles("Add videos", "videos", String(values["general.working_folder"] ?? ""));
       if (!paths.length) return;
       // The core only knows the window's choices once they are saved, which loose files never are: send them
-      // first, or the reply would bring back the starting recipe, ticks and names.
+      // first, or the reply would bring back the starting recipe, checkbox states and names.
       if (project) {
         const state = projectState(project);
         await api.saveProject(state.groups, state.files);
@@ -500,7 +500,7 @@ export function App() {
         notify.push(
           "ok",
           `Created the theme “${r.created.name}”`,
-          "Change its colours in the file, then reopen Settings to see them.",
+          "Change its colors in the file, then reopen Settings to see them.",
           { label: "Open themes folder", run: openThemes },
         );
       })
@@ -929,11 +929,11 @@ export function App() {
     [notify, tellSkipped],
   );
 
-  // Start: every group's ticked files, each group with its own recipe, checked together.
+  // Start validates all checked files together, using each group's own recipe.
   const start = useCallback(async () => {
     if (!shown) return;
     if (!startable.length) {
-      notify.push("info", "Nothing to start", shown.sources.length ? "Tick the files to process. Files already in the queue are left as they are." : "Open a folder of videos first.");
+      notify.push("info", "Nothing to start", shown.sources.length ? "Check the boxes next to the files you want to process. Files already in the queue will stay there." : "Open a folder of videos first.");
       return;
     }
     const batches: StartBatch[] = shown.groups
@@ -1048,7 +1048,7 @@ export function App() {
     [setProject, project, notify],
   );
 
-  // F5: read the open folder again, picking up new, renamed and removed files. The recipe, ticks and
+  // F5: read the open folder again, picking up new, renamed and removed files. The recipe, checkbox states and
   // typed names of files still there are kept.
   const rescan = useCallback(async () => {
     const old = project;
@@ -1156,13 +1156,13 @@ export function App() {
       else if (VIEW_SHORTCUTS.has(sc.id)) window.dispatchEvent(new CustomEvent("amberkit:shortcut", { detail: sc.id }));
       else if (sc.id === "toggle_sources" && section === "work" && project) {
         const chosen = project.sources.filter((s) => selection.ids.includes(s.id));
-        tick(selection.ids, !chosen.every((s) => s.ticked));
+        setSourcesChecked(selection.ids, !chosen.every((s) => s.ticked));
       }
       else notify.notWired(`${sc.label} (${sc.keys})`);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [shortcuts, settingsOpen, openFolder, start, rescan, notify, section, project, selection, tick, saveRecipe, focusGroup, removeSources, step]);
+  }, [shortcuts, settingsOpen, openFolder, start, rescan, notify, section, project, selection, setSourcesChecked, saveRecipe, focusGroup, removeSources, step]);
 
   const defaultCompare = useMemo(() => (values["preview.compare_mode"] as CompareMode) ?? "split", [values]);
 
@@ -1205,7 +1205,7 @@ export function App() {
             foldLanguages={{ audio: values["tracks.audio_hide_others"] === true, subtitles: values["tracks.subtitle_hide_others"] === true }}
             selection={selection}
             onSelection={setSelection}
-            onTick={tick}
+            onCheck={setSourcesChecked}
             encoders={boot.encoders}
             audio={boot.audio}
             languages={boot.languages ?? []}
@@ -1227,6 +1227,7 @@ export function App() {
             queuePaused={queuePaused}
             encodePreview={encodePreview}
             onEncodePreview={askEncodePreview}
+            native={boot.shell.native}
           />
         )}
         {section === "library" && (

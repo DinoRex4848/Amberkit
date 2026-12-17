@@ -118,11 +118,11 @@ icon = "palette"
   # never push the other appearance settings off screen.
   [[category.setting]]
   key = "theme"
-  label = "Colour scheme"
+  label = "Color scheme"
   kind = "theme"
   default = "amber"
   wired = true
-  help = "New theme copies the current one into your themes folder, where you can change its colours."
+  help = "New theme copies the current one into your themes folder, where you can change its colors."
 
 [[category]]
 id = "keyboard"
@@ -215,7 +215,7 @@ icon = "languages"
   label = "Preferred audio languages"
   kind = "text"
   default = ""
-  help = "Language codes in order of preference, separated by commas (jpn, eng). Audio in other languages starts unticked, and the rest in this order. Empty keeps every language. Tracks of an unknown language are always kept."
+  help = "Enter language codes in order of preference, separated by commas (jpn, eng). Amberkit lists matching audio tracks in that order and leaves other languages unchecked. Leave this blank to keep every language. Tracks with an unknown language are always kept."
   wired = true
 
   [[category.setting]]
@@ -223,7 +223,7 @@ icon = "languages"
   label = "Fold away other audio languages"
   kind = "toggle"
   default = false
-  help = "In the track list, audio in languages not in Preferred audio languages is folded under Show more, as long as it is unticked. A track you tick stays in view. Needs Preferred audio languages."
+  help = "When you set Preferred audio languages, hide unchecked tracks in other languages under Show more. Checked tracks stay visible."
   wired = true
 
   [[category.setting]]
@@ -239,7 +239,7 @@ icon = "languages"
   label = "Fold away other subtitle languages"
   kind = "toggle"
   default = false
-  help = "As for audio, with Preferred subtitle languages: subtitles in other languages are folded under Show more while unticked."
+  help = "When you set Preferred subtitle languages, hide unchecked subtitles in other languages under Show more. Checked subtitles stay visible."
   wired = true
 
   [[category.setting]]
@@ -260,7 +260,7 @@ icon = "languages"
   label = "Leave out commentary tracks"
   kind = "toggle"
   default = false
-  help = "Audio marked as commentary, or named so, starts unticked."
+  help = "Audio marked as commentary, or named so, starts unchecked."
   wired = true
 
   [[category.setting]]
@@ -560,7 +560,7 @@ icon = "hard-drive"
     { value = "data", label = "In Amberkit's data folder" },
     { value = "off", label = "Do not save projects" },
   ]
-  help = "A folder's recipe, ticks, names and unticked tracks are kept in a small file, amberkit-project.json. Beside the videos, it travels with them; in the data folder, the video folders stay untouched."
+  help = "Amberkit saves recipes, checkbox states, names, and track choices in amberkit-project.json. Save it with the videos to move them together, or in the data folder to leave your video folders untouched."
   wired = true
 
   [[category.setting]]

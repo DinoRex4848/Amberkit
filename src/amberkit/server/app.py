@@ -14,6 +14,7 @@ from .. import __version__
 from ..core import audio, encode, filters, paths, probe, profiles, recipes, themes, tools
 from ..core.catalog import CatalogError
 from ..core.models import ModelError
+from ..core.preview import save_clipboard_png
 from ..core.session import ScriptError, Session, SessionError
 from ..core.settings import SettingsError, SettingsStore
 
@@ -35,6 +36,8 @@ class ShellHooks(Protocol):
     def pick_files(self, title: str, start: str, filter: str) -> list[str]: ...
 
     def reveal(self, path: Path) -> None: ...
+
+    def copy_image(self, data: bytes, path: Path) -> None: ...
 
     def quit(self) -> None: ...
 
@@ -219,6 +222,26 @@ def create_app(
             raise HTTPException(501, "Only the Amberkit window can be closed this way.")
         shell.quit()
         return {"closing": True}
+
+    @app.post("/api/shell/copy-image")
+    async def copy_image(request: Request, name: str = "frame") -> dict:
+        """Put a lossless PNG frame on the native clipboard, both as an image and as a file."""
+        if shell is None:
+            raise HTTPException(501, "Copying a frame as a file needs the Amberkit window.")
+        data = await request.body()
+
+        def _do() -> Path:
+            saved = save_clipboard_png(data, name)
+            shell.copy_image(data, saved)
+            return saved
+
+        try:
+            saved = await asyncio.to_thread(_do)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except (OSError, RuntimeError) as exc:
+            raise HTTPException(500, str(exc)) from exc
+        return {"copied": True, "path": str(saved)}
 
     @app.post("/api/shell/show-file")
     def show_file(path: str = Body(..., embed=True)) -> dict:

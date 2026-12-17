@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CircleAlert, CircleCheck, FlaskConical, Info, Plus, Save, SaveAll, ShieldAlert, Trash2, X } from "lucide-react";
 import type { FilterEntry, FilterTest, Layer, LayerSetting } from "../lib/types";
+import { renameSetting } from "../lib/layerControls";
 import { CodeEditor } from "./CodeEditor";
 import { Eyebrow, Select, Switch } from "./controls";
 
@@ -8,7 +9,7 @@ import { Eyebrow, Select, Switch } from "./controls";
 const RESERVED = new Set([
   "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif", "else", "except",
   "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try",
-  "while", "with", "yield", "clip", "core", "vs", "before", "original",
+  "while", "with", "yield", "clip", "core", "vs", "before", "original", "source_xyz",
 ]);
 
 /** Why a setting's name cannot be used in the script, or "". */
@@ -55,7 +56,7 @@ const KINDS = [
 ];
 
 /**
- * Centre editor for a VS filter layer: its script, the settings it shows on the layer, and what it needs.
+ * Center editor for a VS filter layer: its script, the settings it shows on the layer, and what it needs.
  * The layer is the recipe's own copy; Save writes it back to the user's saved filter, Save as makes a new one.
  */
 export function ScriptEditor({
@@ -80,7 +81,7 @@ export function ScriptEditor({
   onClose: () => void;
 }) {
   // A test's result keeps the file, script and settings it ran with: selecting another file or editing the
-  // script afterwards must not make an old result look like a new one.
+  // script afterward must not make an old result look like a new one.
   const [test, setTest] = useState<(FilterTest & { file?: string; ran: string }) | null>(null);
   const ranWith = JSON.stringify({ code: layer.code, settings: layer.settings, format: layer.format });
   const stale = test !== null && (test.ran !== ranWith || test.file !== sourceName);
@@ -189,7 +190,7 @@ export function ScriptEditor({
               <Plus size={13} /> Add a setting
             </button>
           </div>
-          {settings.length === 0 ? (
+          {settings.every((s) => s.preview_source) ? (
             <p className="help">No settings: the layer shows only its switch. Add one to give the script a slider, switch or list.</p>
           ) : (
             <div className="table-scroll">
@@ -205,7 +206,7 @@ export function ScriptEditor({
                   </tr>
                 </thead>
                 <tbody>
-                  {settings.map((s, i) => (
+                  {settings.map((s, i) => s.preview_source ? null : (
                     <tr key={i}>
                       <td>
                         <input
@@ -216,7 +217,7 @@ export function ScriptEditor({
                           onChange={(e) => {
                             const id = e.target.value.replace(/[^\w]/g, "");
                             // "Switched off at 0 by" follows the setting when it is renamed.
-                            onChange({ settings: settings.map((x, j) => (j === i ? { ...x, id } : x)), ...(layer.bypass && layer.bypass === s.id ? { bypass: id } : {}) });
+                            onChange({ settings: renameSetting(settings, i, id), ...(layer.bypass && layer.bypass === s.id ? { bypass: id } : {}) });
                           }}
                         />
                       </td>
@@ -238,7 +239,7 @@ export function ScriptEditor({
                             title="Choices, separated by commas"
                             value={(s.options ?? []).map((o) => o.value)}
                             onCommit={(items) => {
-                              const options = items.map((v) => ({ value: v, label: v }));
+                              const options = items.map((v) => s.options?.find((o) => o.value === v) ?? { value: v, label: v });
                               patchSetting(i, { options, value: options.some((o) => o.value === s.value) ? s.value : (options[0]?.value ?? "") });
                             }}
                           />

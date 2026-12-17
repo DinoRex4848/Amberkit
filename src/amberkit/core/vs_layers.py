@@ -65,7 +65,7 @@ def model(clip: vs.VideoNode, engine_path: str, sessions: int = 2) -> vs.VideoNo
             for p in range(3):
                 slot.host_in[p] = np.asarray(f[p])
             runner.infer(idx)
-            # Allocate a fresh uninitialised frame rather than copying blank's zeros (avoids 50 MB CoW at 4K).
+            # Allocate a fresh uninitialized frame rather than copying blank's zeros (avoids 50 MB CoW at 4K).
             out = core.create_video_frame(out_fmt, ow, oh)
             for p in range(3):
                 np.copyto(np.asarray(out[p]), slot.host_out[p])
@@ -85,7 +85,7 @@ def recover_detail(result: vs.VideoNode, before: vs.VideoNode, amount: float) ->
     """Mix the brightness of the picture before the model back into the model's result.
 
     ``a = 0.5 × (amount / 100) ^ 1.5``; brightness = (1 − a) × result + a × before,
-    with ``before`` resized to the result's size with bilinear. Colour comes
+    with ``before`` resized to the result's size with bilinear. Color comes
     from the result. Both clips are planar YUV in the same float format.
     """
     a = 0.5 * (min(max(amount, 0.0), 100.0) / 100) ** 1.5
@@ -102,7 +102,7 @@ def recover_detail(result: vs.VideoNode, before: vs.VideoNode, amount: float) ->
 
 
 def to_16bit(clip: vs.VideoNode, matrix: str = "709") -> vs.VideoNode:
-    """The picture as 16-bit YUV whole numbers, keeping its colour layout: what most VS filters expect.
+    """The picture as 16-bit YUV whole numbers, keeping its color layout: what most VS filters expect.
     Going up from 8 or 10 bits is exact; coming down from 32-bit float (after a model) is dithered. An RGB
     picture becomes 4:4:4 YUV with ``matrix``."""
     fmt = clip.format
@@ -135,9 +135,11 @@ def ffmpeg_frames(ffmpeg: str, source: str, start: float, count: int, stream: in
 
     from .tools import CREATE_FLAGS
 
-    vf = getattr(vs, fmt)
+    # Match BestSource's RGB36 layout for raw cinema XYZ, before the script converts it to RGB.
+    xyz = fmt == "XYZ12"
+    vf = vs.RGB36 if xyz else getattr(vs, fmt)
     info = core.get_video_format(vf)
-    pix = _RAW[fmt]
+    pix = "xyz12le" if xyz else _RAW[fmt]
     cmd = [ffmpeg, "-v", "error", "-nostdin", "-ss", f"{start:.6f}", "-i", source, "-map", f"0:{stream}",
            "-frames:v", str(count), "-f", "rawvideo", "-pix_fmt", pix, "-s", f"{width}x{height}", "-"]
     data = subprocess.run(cmd, capture_output=True, creationflags=CREATE_FLAGS, timeout=60).stdout
@@ -153,6 +155,11 @@ def ffmpeg_frames(ffmpeg: str, source: str, start: float, count: int, stream: in
     frames = []
     for n in range(got):
         offset, planes = n * frame_size, []
+        if xyz:
+            # FFmpeg packs X, Y, Z together, each in the high 12 bits of a 16-bit word.
+            packed = np.frombuffer(data, dtype="<u2", count=width * height * 3, offset=offset)
+            frames.append(list((packed.reshape(height, width, 3) >> 4).transpose(2, 0, 1)))
+            continue
         for h, w in shapes:
             planes.append(np.frombuffer(data, dtype=dtype, count=h * w, offset=offset).reshape(h, w))
             offset += h * w * bps

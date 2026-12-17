@@ -10,8 +10,8 @@ from .. import __version__
 from ..core import paths
 
 try:
-    from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal, Slot
-    from PySide6.QtGui import QColor, QDesktopServices, QIcon
+    from PySide6.QtCore import QByteArray, QMimeData, QObject, Qt, QTimer, QUrl, Signal, Slot
+    from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage
     from PySide6.QtWebEngineCore import (
         QWebEnginePage,
         QWebEngineProfile,
@@ -50,6 +50,7 @@ class Bridge(QObject):
 
     _pick = Signal(object)
     _reveal = Signal(str)
+    _copy_image = Signal(object)
     _quit = Signal()
 
     def __init__(self, window: QMainWindow):
@@ -57,6 +58,7 @@ class Bridge(QObject):
         self.window = window
         self._pick.connect(self._do_pick, Qt.ConnectionType.QueuedConnection)
         self._reveal.connect(self._do_reveal, Qt.ConnectionType.QueuedConnection)
+        self._copy_image.connect(self._do_copy_image, Qt.ConnectionType.QueuedConnection)
         self._quit.connect(self._do_quit, Qt.ConnectionType.QueuedConnection)
 
     # Called from server worker threads.
@@ -75,6 +77,13 @@ class Bridge(QObject):
 
     def reveal(self, path: Path) -> None:
         self._reveal.emit(str(path))
+
+    def copy_image(self, data: bytes, path: Path) -> None:
+        job = {"data": data, "path": str(path), "error": "", "done": threading.Event()}
+        self._copy_image.emit(job)
+        job["done"].wait()
+        if job["error"]:
+            raise RuntimeError(job["error"])
 
     def quit(self) -> None:
         """The user confirmed closing in the page's own dialog."""
@@ -101,6 +110,28 @@ class Bridge(QObject):
     @Slot(str)
     def _do_reveal(self, path: str) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    @Slot(object)
+    def _do_copy_image(self, job: dict) -> None:
+        try:
+            raw: bytes = job["data"]
+            image = QImage.fromData(raw, "PNG")
+            if image.isNull():
+                job["error"] = "Could not read the frame image."
+                return
+            mime = QMimeData()
+            mime.setData("image/png", QByteArray(raw))
+            mime.setImageData(image)
+            url = QUrl.fromLocalFile(job["path"])
+            mime.setUrls([url])
+            if sys.platform != "win32":
+                # GNOME Files, Thunar and Nemo look for this format when pasting a file into a folder.
+                mime.setData("x-special/gnome-copied-files", QByteArray(b"copy\n" + url.toEncoded()))
+            QApplication.clipboard().setMimeData(mime)
+        except Exception as exc:
+            job["error"] = f"Could not copy the image to the clipboard: {exc}"
+        finally:
+            job["done"].set()
 
 
 class LocalOnly(QWebEngineUrlRequestInterceptor):
@@ -236,6 +267,9 @@ def run(port: int = 0) -> int:
 
         def reveal(self, path):
             holder["bridge"].reveal(path)
+
+        def copy_image(self, data, path):
+            holder["bridge"].copy_image(data, path)
 
         def quit(self):
             holder["bridge"].quit()

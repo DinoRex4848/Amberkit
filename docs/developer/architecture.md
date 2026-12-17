@@ -37,10 +37,10 @@ So far:
 | Module | Does |
 | --- | --- |
 | `paths.py` | Where files go: per-user config and data folders from `platformdirs`. `AMBERKIT_HOME` redirects everything to one folder (tests now, portable mode later). |
-| `themes.py` | Loads theme files from the package and the user's themes folder, checks every token is present and is a colour. Files may be UTF-8 with or without a byte-order mark; a broken file is skipped with a message, never a crash. |
+| `themes.py` | Loads theme files from the package and the user's themes folder, checks every token is present and is a color. Files may be UTF-8 with or without a byte-order mark; a broken file is skipped with a message, never a crash. |
 | `settings.py` | Loads the settings schema, reads and writes the user's `settings.toml`, validates every value. A change is kept only if the file was written. |
 | `tools.py` | Finds FFmpeg and ffprobe as full paths (rule 10), runs subprocesses with UTF-8 and no console window, ends a process and its children on cancel. |
-| `probe.py` | Reads a media file with ffprobe: size, frame rate, frames, colour tags, HDR, tracks, attachments, chapters. |
+| `probe.py` | Reads a media file with ffprobe: size, frame rate, frames, color tags, HDR, tracks, attachments, chapters. |
 | `project.py` | Opens a folder or adds files, probes them in parallel, groups files with matching tracks into layouts, and gives the interface its project data. Reads and writes the project file (`amberkit-project.json`). |
 | `models.py` | Lists `.onnx` models in the models folder and reads their scale, precision and fp32 islands; adds a model by copying it in. |
 | `engines.py` | Builds TensorRT engines from ONNX (fixing the size, converting to FP16 with fp32 islands), checks them on a test picture, and keeps them in a cache named by model checksum, size, precision, GPU and TensorRT version. |
@@ -51,7 +51,7 @@ So far:
 | `worker.py` | `python -m amberkit.core.worker job.json`: runs one engine build, conversion or job in its own process and reports progress as JSON lines. Also answers questions that need VapourSynth (`runtime`, `measure`, `test`), so VapourSynth and its plugins are never loaded into the app itself: their native libraries (OpenCL, LLVM) can clash with the window's. |
 | `preview.py` | The preview worker (one process, started on first use, kept running; requests on its stdin, answers on its stdout, pictures as raw RGB files) and the cache of rendered frames. `Session.preview_frame` builds the script from the job's plan (`plan_job(preview=True)`: models without an engine are stood in for). |
 | `indexer.py` | Indexes the open project's files with BestSource in the background, one worker at a time, at the lowest priority, waiting while a job runs; finds an index already made (`index_file`). |
-| `queue.py` | The queue: one job at a time, engine builds ahead of the jobs that need them, re-planning each job just before it runs, verifying outputs and renaming them into place, cancelling. |
+| `queue.py` | The queue: one job at a time, engine builds ahead of the jobs that need them, re-planning each job just before it runs, verifying outputs and renaming them into place, canceling. |
 | `library.py` | A folder pair of TOML data files, the built-in ones and the user's: listing, reading, saving and deleting. Recipes, encoder profiles and VS filters use it. |
 | `filters.py` | VS filter files: the built-in filters and the user's own; turning a filter into a recipe layer (a copy), saving a layer as a filter with versions, and checking a script's syntax. |
 | `recipes.py` | Recipe files: the starter recipes and the user's own; filling in a recipe read from a file (`normalize`) and keeping only the choices when saving (`compact`). |
@@ -66,7 +66,7 @@ Rule 6: things a user might add or change are data, not code.
 
 | File | Holds |
 | --- | --- |
-| `themes/*.toml` | One file per colour theme |
+| `themes/*.toml` | One file per color theme |
 | `settings.toml` | Every setting: category, label, kind, options, default, help text, whether it is wired yet |
 | `shortcuts.toml` | Every keyboard shortcut |
 | `encoders.toml` | The video encoders offered in Simple mode and how their options are written |
@@ -104,12 +104,12 @@ A FastAPI app (`app.py`), run by Uvicorn in a background thread (`runner.py`).
 | `POST /api/queue/start` | Queue jobs: `{"sources": […], "recipe": {…}, "existing": "skip"}`, or for several groups `{"batches": [{"sources", "recipe", "names"}, …], "existing": …}` |
 | `POST /api/queue/cancel`, `/remove`, `/clear` | Change the queue |
 | `POST /api/project/remove` | Take files out of the project (remembered in the project file) |
-| `POST /api/project/save` | Keep the window's choices (groups, recipes, ticks, names, unticked tracks) in the project file |
+| `POST /api/project/save` | Keep the window's choices (groups, recipes, checkbox states, names, unchecked tracks) in the project file |
 | `GET /api/recipes`, `POST /api/recipes/load`, `/save`, `/delete`, `/import` | Recipes |
 | `GET /api/profiles`, `POST /api/profiles/save`, `/delete`, `/import` | Encoder profiles |
 | `GET /api/filters`, `POST /api/filters/save`, `/delete`, `/import`, `/test` | VS filters; `/test` runs one on the selected file |
 | `POST /api/queue/update-filter` | Give waiting jobs a filter's new version |
-| `POST /api/queue/preview` | The script and commands a job would run for one file, without queueing it |
+| `POST /api/queue/preview` | The script and commands a job would run for one file, without queuing it |
 | `POST /api/preview/frame` | A preview frame: `{"source", "frame", "recipe", "encode"}` (`encode`: Preview Encode, which adds an `encoded` picture and the bitrate). The answer is the pictures as raw RGB bytes, one after another, described by the `X-Amberkit-Preview` header (JSON: sizes, offsets, whether it is exact, stand-ins, a layer's problem). 204 when a newer request overtook it. |
 | `POST /api/library/rename` | Rename the user's own recipe, VS filter, encoder profile or model (`kind`, `id`, `name`, `description`) |
 | `GET /api/queue/{job}` | A job's script, commands, output and log (rule 2) |
@@ -139,7 +139,7 @@ React 19 + TypeScript, built by Vite into the Python package.
 
 Themes reach the interface as data: `applyAppearance()` writes each token to a CSS variable on the root (`--accent`, `--panel`, …). Components only ever use those variables.
 
-**Keeping it fast.** Live progress arrives about once a second, so it is kept out of the project state. `ProgressProvider` owns the WebSocket and the percentages, and only the small components that show a percentage (`useProgress()`) re-render on a tick. The big panels (`SourcesPanel`, `PreviewStage`, `RecipePanel`) are memoised and receive stable callbacks, so an edit in one does not redraw the others. Recipe and encode edits are passed as functions of the latest value (`onChange(r => …)`), so a slow reply or two quick clicks never undo each other. Settings saves go to the core one at a time, in order. Every pointer drag goes through `trackPointer()`, which also cleans up when the system cancels the drag.
+**Keeping it fast.** Live progress arrives about once a second, so it is kept out of the project state. `ProgressProvider` owns the WebSocket and the percentages, and only the small components that show a percentage (`useProgress()`) re-render on a tick. The big panels (`SourcesPanel`, `PreviewStage`, `RecipePanel`) are memoized and receive stable callbacks, so an edit in one does not redraw the others. Recipe and encode edits are passed as functions of the latest value (`onChange(r => …)`), so a slow reply or two quick clicks never undo each other. Settings saves go to the core one at a time, in order. Every pointer drag goes through `trackPointer()`, which also cleans up when the system cancels the drag.
 
 **Unwired controls.** A control with no feature behind it yet says so. Using one shows a "Not wired yet" message, and unwired settings and shortcuts carry a NOT WIRED tag. This keeps a missing feature from looking like a bug.
 
@@ -147,7 +147,7 @@ Themes reach the interface as data: `applyAppearance()` writes each token to a C
 
 - **Web UI in a Qt window, not Qt widgets.** The interface needs a before/after wipe, a timeline, drag-to-reorder and theming. A browser engine does these easily. Qt contributes what a page cannot: native file pickers and, later, real file paths on drag and drop. Video is previewed as rendered frames, so the web view's codec support does not matter.
 - **A server between UI and core, even in the window.** It keeps rule 1 honest: the window gets no shortcut into the core that a command line could not also use. It also gives a browser mode for free, which makes interface work faster.
-- **Jobs in worker processes.** TensorRT, VapourSynth and its plugins run in a child process per job, never in the app. A crash ends one job; cancelling is ending a process tree; and the app stays responsive while a GPU is busy.
+- **Jobs in worker processes.** TensorRT, VapourSynth and its plugins run in a child process per job, never in the app. A crash ends one job; canceling is ending a process tree; and the app stays responsive while a GPU is busy.
 - **The model backend is TensorRT's Python API, not vs-mlrt** (milestone 1). vs-mlrt publishes only Windows builds, so on Linux it would need compiling against TensorRT's headers, and its Windows TensorRT bundle is a 2.7 GB download. TensorRT, the CUDA bindings, VapourSynth and BestSource all install from pip on both systems. Measured on an RTX 4080 Super with PLKSR Mini at 1080p → 4K: the engine alone runs at 14.6 fps, the full VapourSynth pipeline at 13.4 fps (92%). The model is the bottleneck, not the pipeline. The backend sits behind `vs_layers.model`, so vs-mlrt or another backend can be added later.
 - **Frames go to FFmpeg as Y4M through a pipe, from Amberkit's own worker rather than `vspipe`.** The pip VapourSynth's `vspipe` needs a per-user configuration file to find Python; evaluating the script in the worker needs none. The script is still a normal `.vpy` that `vspipe` can run.
 - **Settings as a schema file.** One definition drives the Settings window, validation, and later the generated reference docs, so the three cannot drift apart.

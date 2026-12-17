@@ -1,6 +1,6 @@
 import { useMemo, useRef, type ReactNode } from "react";
 
-/** Python words worth colouring in a VapourSynth script. */
+/** Python words worth coloring in a VapourSynth script. */
 const KEYWORDS = new Set([
   "and", "as", "assert", "break", "class", "continue", "def", "del", "elif", "else", "except", "False", "finally",
   "for", "from", "if", "import", "in", "is", "lambda", "None", "not", "or", "pass", "raise", "return", "True", "try",
@@ -34,7 +34,7 @@ function highlight(code: string): ReactNode[] {
 }
 
 /**
- * A small code editor: a text box over a coloured copy of the same text, with line numbers. Tab indents by
+ * A small code editor: a text box over a colored copy of the same text, with line numbers. Tab indents by
  * four spaces (Shift+Tab takes them away). ``errorLine`` marks a line in red.
  */
 export function CodeEditor({
@@ -54,7 +54,7 @@ export function CodeEditor({
   const shown = useRef<HTMLPreElement>(null);
   const gutter = useRef<HTMLDivElement>(null);
   const lines = value.split("\n").length;
-  const coloured = useMemo(() => highlight(value), [value]);
+  const colored = useMemo(() => highlight(value), [value]);
 
   const sync = () => {
     if (!area.current) return;
@@ -92,7 +92,7 @@ export function CodeEditor({
       </div>
       <div className="code-body">
         <pre className="code-shown" ref={shown} aria-hidden="true">
-          {coloured}
+          {colored}
           {"\n"}
         </pre>
         <textarea

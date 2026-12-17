@@ -111,11 +111,61 @@ def test_the_preview_plan_stands_in_for_a_missing_engine():
     assert p.display_lines[-1].startswith("clip = core.resize.Bicubic(clip, format=vs.RGB24")
 
 
+def test_preview_composes_actual_crop_offsets_across_resize_and_model():
+    vs = pytest.importorskip("vapoursynth")
+    from amberkit.core.worker import _about, _source_rect
+
+    def measure(script):
+        ns = {}
+        exec(script, ns)
+        return _about(ns["clip"])
+
+    def layer(name, **values):
+        return filters.layer_from(filters.store.find(name), values)
+
+    r = recipes.load("light-denoise")
+    r["video"]["layers"] = [
+        {**layer("crop", top=32), "enabled": False},
+        layer("crop", left=11, right=3, top=5, bottom=1),  # 4:2:0 rounds to 10, 2, 4, 0
+        layer("resize", width=104, height=80),
+        {"type": "model", "model": "m", "enabled": True},
+        layer("crop", left=3, right=5, top=2, bottom=6),  # float 4:4:4, no rounding
+    ]
+    info = media(width=64, height=44)
+    p = plan(r, info, preview=True, measure=measure)
+    assert not p.errors and p.size == (200, 152)
+    clip = vs.core.std.BlankClip(width=64, height=44, format=vs.YUV420P8)
+    ns = {"vs": vs, "core": vs.core, "clip": clip, "original": clip}
+    exec("\n".join(p.script_layers), ns)
+    assert _source_rect(ns["_preview_crops"]) == pytest.approx((10.75 / 64, 4.5 / 44, 50 / 64, 38 / 44))
+    assert "_preview_crops" not in plan(r, info, measure=measure).script
+    assert _source_rect([(64, 44, 0, 0, 64, 44)]) is None
+
+
 def test_the_frame_cache_keeps_to_its_size():
     cache = FrameCache(limit=10)
     for n in range(4):
         cache.put((n,), {"frames": {"source": {"data": b"1234"}}})
     assert cache.get((0,)) is None and cache.get((3,)) is not None
+
+
+def test_save_clipboard_png_validates_cleans_and_prunes(tmp_path):
+    from amberkit.core.preview import PNG_MAGIC, save_clipboard_png
+
+    png = PNG_MAGIC + b"body"
+    with pytest.raises(ValueError, match="PNG"):
+        save_clipboard_png(b"not a png", "frame", folder=tmp_path)
+
+    # Unsafe / reserved names stay inside the folder as safe .png files.
+    saved = save_clipboard_png(png, "../../CON:bad?.png", folder=tmp_path)
+    assert saved.parent == tmp_path and saved.suffix == ".png" and saved.read_bytes() == png
+    assert ".." not in saved.name and ":" not in saved.name
+
+    # Repeated copies in the same second never collide, and older files beyond ``keep`` are pruned.
+    rapid = [save_clipboard_png(png, "Episode 01 - frame 5 - result", folder=tmp_path, keep=10) for _ in range(4)]
+    assert len({p.name for p in rapid}) == 4
+    save_clipboard_png(png, "Episode 01 - frame 5 - result", folder=tmp_path, keep=3)
+    assert len(list(tmp_path.glob("*.png"))) == 3
 
 
 def test_index_file_is_found_where_bestsource_puts_it(tmp_path):
@@ -184,6 +234,82 @@ def test_preview_frames_and_indexing(tmp_path):
         exact = session.preview_frame(sid, 20, recipe)
         assert not exact["approx"]
         assert session.project_dict()["sources"][0]["index"] == 100
+    finally:
+        session.close()
+
+
+@needs_ffmpeg
+def test_source_preview_uses_dcp_correction_once_before_crop(monkeypatch):
+    pytest.importorskip("vapoursynth")
+    from amberkit.core.session import Session
+    from amberkit.core.settings import SettingsStore
+
+    info = media(width=64, height=48, pix_fmt="xyz12le", color_space="unknown")
+    session = Session(SettingsStore())
+    try:
+        session.project.sources = [project.SourceFile("s1", info.path, info)]
+        monkeypatch.setattr(session.indexer, "ready", lambda sid: True)
+        monkeypatch.setattr(pipeline, "source_line", lambda *args:
+                            "clip = core.std.BlankClip(width=64, height=48, format=vs.RGB36, color=[1897, 1980, 1945])")
+        recipe = recipes.load("light-denoise")
+        crop = filters.layer_from(filters.store.find("crop"), {"left": 4, "right": 2})
+        color = filters.store.find("preserve-colors")
+
+        def render(correct, strength=100, color_only=False, enabled=True):
+            layer = filters.layer_from(color, {"mode": "dcp", "correct_source": correct,
+                                               "strength": strength, "color_only": color_only})
+            recipe["video"]["layers"] = [{**layer, "enabled": enabled}, crop]
+            got = session.preview_frame("s1", 0, recipe)
+            assert not got["message"] and got["sourceRect"] == pytest.approx((4 / 64, 0, 58 / 64, 1))
+            assert got["sourceCorrected"] is (correct and enabled and strength > 0)
+            assert got["frames"]["source"]["width"] == 64 and got["frames"]["result"]["width"] == 58
+            return got["frames"]["source"]["data"], got["frames"]["result"]["data"]
+
+        base, result = render(False)
+        corrected, same = render(True)
+        assert result == same and base != corrected
+        assert max(corrected[:3]) - min(corrected[:3]) <= 1
+        assert list(corrected[:3]) == pytest.approx(list(result[:3]), abs=2)
+        for strength, color_only in ((35, False), (100, True)):
+            source, after = render(True, strength, color_only)
+            assert source != corrected and source != base
+            assert list(source[:3]) == pytest.approx(list(after[:3]), abs=2)
+        assert render(True, strength=0)[0] == render(True, enabled=False)[0] == base
+        assert render(False) == (base, result)
+    finally:
+        session.close()
+
+
+@needs_ffmpeg
+def test_preview_keeps_the_full_source_and_caches_the_crop_with_the_result(tmp_path):
+    pytest.importorskip("vapoursynth")
+    from amberkit.core.session import Session
+    from amberkit.core.settings import SettingsStore
+
+    _clip(tmp_path / "v" / "A.mkv")
+    session = Session(SettingsStore())
+    try:
+        sid = session.open_folder(tmp_path / "v")["sources"][0]["id"]
+        recipe = recipes.load("light-denoise")
+        crop = filters.layer_from(filters.store.find("crop"), {"left": 18, "right": 4, "top": 4, "bottom": 12})
+        recipe["video"]["layers"] = [crop]
+        expected = (18 / 320, 4 / 240, 298 / 320, 224 / 240)
+        for resolution, scale in (("full", 1), ("half", 2), ("quarter", 4)):
+            session.store.update({"preview.resolution": resolution})
+            for frame in (20, 21, 20):
+                got = session.preview_frame(sid, frame, recipe)
+                assert not got["message"] and got["sourceRect"] == pytest.approx(expected)
+                src, result = got["frames"]["source"], got["frames"]["result"]
+                assert (src["width"], src["height"]) == (320 // scale, 240 // scale)
+                assert (result["width"], result["height"]) == (298 // scale, 224 // scale)
+                assert got["resultSize"] == (298, 224)
+        crop["enabled"] = False
+        off = session.preview_frame(sid, 20, recipe)
+        assert off["sourceRect"] is None and off["frames"]["source"] == off["frames"]["result"]
+        crop["enabled"] = True
+        recipe["video"]["layers"].append({**filters.custom_layer(), "code": "clip = nope"})
+        bad = session.preview_frame(sid, 20, recipe)
+        assert bad["message"] and bad["sourceRect"] is None
     finally:
         session.close()
 

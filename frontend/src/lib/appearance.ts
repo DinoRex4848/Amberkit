@@ -19,7 +19,7 @@ export function applyAppearance(themes: Theme[], values: Values): void {
   root.dataset.reducedMotion = values["appearance.reduced_motion"] ? "true" : "false";
 }
 
-/** CSS zoom on the root scales layout; fixed-position maths must undo it. */
+/** CSS zoom on the root scales layout; fixed-position math must undo it. */
 export function uiZoom(): number {
   return Number(getComputedStyle(document.documentElement).getPropertyValue("--ui-zoom")) || 1;
 }

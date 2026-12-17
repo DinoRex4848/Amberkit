@@ -5,7 +5,7 @@
 order = 7
 name = "Deep Clean"
 category = "Clean up"
-description = "A thorough clean-up for compressed Blu-ray and web sources: motion-compensated degrain with BM3D or DFTTest, then a deband that leaves lines and detail alone. Dehalo, anti-alias and descale are off by default and mostly help animation. Slower than the other filters. Needs the optional vsjetpack extra."
+description = "A thorough cleanup for compressed Blu-ray and web sources: motion-compensated degrain with BM3D or DFTTest, then a deband that leaves lines and detail alone. Dehalo, anti-alias and descale are off by default and mostly help animation. Slower than the other filters. Needs the optional vsjetpack extra."
 version = 2
 requires = ["mvu", "vszip", "dfttest2_cpu"]
 format = "yuv16"
@@ -110,7 +110,7 @@ p = {
     "deband": [int(round(deband_y)), int(round(deband_uv)), int(round(deband_uv))],
 }
 
-# Amberkit hands over 16-bit YUV; this tags colour info that vsjetpack expects if the source lacks it.
+# Amberkit hands over 16-bit YUV; this tags color info that vsjetpack expects if the source lacks it.
 clip = initialize_clip(clip, bits=16)
 
 # --- Descale (optional): undo the studio's upscale and redo it with NNEDI3 ---

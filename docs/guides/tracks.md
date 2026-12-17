@@ -2,7 +2,7 @@
 
 The **Tracks** part of a recipe decides which audio and subtitle tracks go into each output besides the picture: in what order, under what names and languages, which ones players pick first, and whether each audio track is copied or converted to another format. What the finished files are called, and the titles stored in them, are set in [Metadata](metadata.md).
 
-Open it by clicking its card. Its switch turns it off: then every track is copied from the source as it is, with its own name, language and flags, whatever is set in the editor. The editor says so at the top, and the check before Start warns when unticked or changed tracks would be ignored.
+Open it by clicking its card. Its switch turns it off: then every track is copied from the source as it is, with its own name, language and flags, whatever is set in the editor. The editor says so at the top, and the check before Start warns when unchecked or changed tracks would be ignored.
 
 ## Layouts
 
@@ -12,22 +12,22 @@ Layouts belong to a group: an edit applies to every file of that layout **in the
 
 ## Tracks
 
-The list shows the tracks in the order the outputs will have them, in three sections: **Audio**, **Subtitles**, and **Fonts & chapters**. Tracks move within their own section. Each section's heading says how many of its tracks are kept, and **Untick all** leaves out every track of that section at once. A section with more than five tracks shows five and scrolls inside its own box: its heading says *Scroll for all*, the next track peeks out at the bottom, a scrollbar is always shown, and a shadow marks the edge with more beyond it. For each track:
+The list shows the tracks in the order the outputs will have them, in three sections: **Audio**, **Subtitles**, and **Fonts & chapters**. Tracks move within their own section. Each section's heading says how many of its tracks are kept, and **Uncheck all** leaves out every track of that section at once. A section with more than five tracks shows five and scrolls inside its own box: its heading says *Scroll for all*, the next track peeks out at the bottom, a scrollbar is always shown, and a shadow marks the edge with more beyond it. For each track:
 
 | Column | What it does |
 | --- | --- |
 | Move | Drag the grip, or use the arrows, to move a track among the others of its kind. Audio always comes before subtitles. |
-| Keep | Untick to leave the track out. Fonts (the attachments styled subtitles use) and Chapters can be left out too. |
+| Keep | Uncheck to leave the track out. Fonts (the attachments styled subtitles use) and Chapters can be left out too. |
 | Track | Which track of the source it is (Audio 2 is the source's second audio track), and its format. |
 | Language | The language stored in the output. Pick one from the list, or type to jump to it: a name (`ger` for German) or a code (`jpn`). The list holds the languages in `data/languages.toml`, and the file's own code when it is not listed. |
 | Name | The track's name in the output, which players show in their track menus. Empty leaves it without one. |
-| Default | The track players pick first. One per kind, or none: ticking one unticks the others. A track's other flags in the source (commentary, hearing impaired, original language) are kept. |
+| Default | The track players pick first. One per kind, or none: checking one unchecks the others. A track's other flags in the source (commentary, hearing impaired, original language) are kept. |
 | Forced | Subtitles a player shows even with subtitles off: signs, songs, lines in another language. |
 | Format | Audio: **Copy** keeps the track as it is; **Opus**, **AAC** or **FLAC** converts it. See [Converting audio](#converting-audio). |
 | Bitrate | Audio converted to Opus or AAC: **Medium**, **High** or **Max**, each with the bitrate it gives this track. FLAC shows *Lossless* and the bit depth it keeps. |
 | Advanced | Audio: swaps Format and Bitrate for a box where you type the track's own FFmpeg arguments. |
 
-Default and Forced are greyed out on a track that is not kept, since it will not be in the output.
+Default and Forced are grayed out on a track that is not kept, since it will not be in the output.
 
 **Where files start.** Until you arrange a layout yourself, its files start from the rules in Settings > Tracks (below). With the rules as they come, that is every track kept, in the source's order, with its own names and languages; the **first audio** track and the **first full subtitle** track are Default and the others are not, and nothing is Forced, whatever the source says (sources often mark several tracks default). **Reset** goes back to where the rules start the files.
 
@@ -76,19 +76,19 @@ These rules arrange a file's tracks before you touch them. They change nothing y
 
 | Setting | What it does |
 | --- | --- |
-| Preferred audio languages | Language codes in order of preference, separated by commas, such as `jpn, eng`. Audio in other languages starts unticked, and the rest comes in this order. Empty keeps every language. Tracks whose language is unknown (`und`) are always kept, since the file does not say. |
-| Fold away other audio languages | Off as it comes. On, audio in languages not in *Preferred audio languages* is folded under a **Show N more in other languages** row at the bottom of the Audio list, while it is unticked; click the row to show it, and again to fold it. A track you tick stays in view, and audio of an unknown language is never folded, so nothing going into the output is out of sight. Does nothing while *Preferred audio languages* is empty. |
+| Preferred audio languages | Language codes in order of preference, separated by commas, such as `jpn, eng`. Audio in other languages starts unchecked, and the rest comes in this order. Empty keeps every language. Tracks whose language is unknown (`und`) are always kept, since the file does not say. |
+| Fold away other audio languages | Off as it comes. On, audio in languages not in *Preferred audio languages* is folded under a **Show N more in other languages** row at the bottom of the Audio list, while it is unchecked; click the row to show it, and again to fold it. A track you check stays in view, and audio of an unknown language is never folded, so nothing going into the output is out of sight. Does nothing while *Preferred audio languages* is empty. |
 | Preferred subtitle languages | The same for subtitles, such as `eng`. Within a language, full subtitles come before signs and songs. |
 | Fold away other subtitle languages | The same for subtitles, with *Preferred subtitle languages*: a file with twenty subtitle languages shows only yours, with the rest a click away. |
 | Audio tracks to keep per language | **All of them**; **the best one of each channel layout** (a stereo and a 5.1 track of one language are both kept); or **the best one**. The best copy is the lossless one (TrueHD, FLAC, PCM), else the better format (DTS, E-AC-3, AC-3, Opus, AAC, MP3, in that order); for *the best one*, more channels win a tie. |
-| Leave out commentary tracks | Audio marked as commentary in the file, or with "commentary" in its name, starts unticked. |
+| Leave out commentary tracks | Audio marked as commentary in the file, or with "commentary" in its name, starts unchecked. |
 | Default subtitle track | **The first one kept** (full dialogue before signs and songs), or **none**, so players start with subtitles off. The first audio track kept is always the default one. |
 | Mark signs and songs subtitles as forced | Subtitles that look like signs and songs only are marked Forced, so they show even with subtitles off. |
 | Track naming style | **Keep the source's names**, or name each track by its language (*Japanese*, *English (Signs & Songs)*), language and channels (*Japanese 2.0*), or language and format (*Japanese · FLAC 2.0*). |
 
 **Signs and songs** subtitles are told apart by name (signs, songs or forced in the track's name) or by size: a track with a quarter of the lines of the largest track in its language, or fewer, is taken to be signs and songs only. The line counts come from the statistics most Matroska files carry; without them, only the name counts (and when they were left over from a longer file the track was cut from, they are ignored).
 
-Tracks the rules leave out are unticked in the editor, so you can see them and tick them back. A job takes the arrangement the editor showed when Start was pressed: changing a rule afterwards does not change jobs already in the queue. Files of one layout all start from the arrangement its first file gets, and a file added later (or found by a refresh) takes the arrangement of the files already in its layout and group.
+The editor leaves excluded tracks unchecked. To include a track, check its box again. Each job keeps the track settings it had when you pressed **Start**, even if you change the rules later. Files of one layout all start from the arrangement its first file gets, and a file added later (or found by a refresh) takes the arrangement of the files already in its layout and group.
 
 Preferred languages take three-letter codes (`jpn`) or the two-letter ones (`ja`), separated by commas, spaces or any other punctuation (`(jpn, eng)` works too). Audio of an unknown language is always kept, even with *the best one*, since unknown tracks may be different languages.
 

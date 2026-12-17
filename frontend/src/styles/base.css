@@ -1,14 +1,14 @@
 /*
  * Base styles and controls.
  *
- * Colours: every colour comes from a theme token (--bg, --accent, ...), set at
- * run time from the theme file. Components never use a raw colour. The only
+ * Colors: every color comes from a theme token (--bg, --accent, ...), set at
+ * run time from the theme file. Components never use a raw color. The only
  * exception is the placeholder video frame and the captions drawn on it, which
- * stand in for video content rather than interface colour.
+ * stand in for video content rather than interface color.
  */
 
 :root {
-  /* Derived colours, computed from theme tokens. */
+  /* Derived colors, computed from theme tokens. */
   --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
   --accent-line: color-mix(in srgb, var(--accent) 55%, transparent);
   --ok-soft: color-mix(in srgb, var(--ok) 11%, transparent);

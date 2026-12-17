@@ -53,7 +53,7 @@ def _session_with_model(tmp_path):
     package = folder / "tiny"
     package.mkdir(parents=True)
     tiny_model(package / "model.onnx")
-    (package / "model.toml").write_text('[model]\nname = "Tiny"\nscale = 2\nauthor = "Me"\nlicence = "MIT"\n',
+    (package / "model.toml").write_text('[model]\nname = "Tiny"\nscale = 2\nauthor = "Me"\nlicense = "MIT"\n',
                                         encoding="utf-8")
     model = models.list_models(folder)[0][0]
     cache = session.engine_cache()
@@ -141,14 +141,17 @@ def test_a_dynamic_engine_can_be_asked_for_and_is_used_whatever_the_setting(tmp_
         session.close()
 
 
-def test_a_models_details_carry_its_links_and_file(tmp_path):
+@pytest.mark.parametrize("key", ["license", "licence"])
+def test_a_models_details_carry_its_links_and_file(tmp_path, key):
     folder = tmp_path / "models" / "m"
     folder.mkdir(parents=True)
     tiny_model(folder / "model.onnx")
     (folder / "model.toml").write_text(
-        '[model]\nname = "M"\nscale = 2\nlicence_url = "https://example.org/l"\npage = "http://plain.example"\n'
+        f'[model]\nname = "M"\nscale = 2\n{key} = "MIT"\n{key}_url = "https://example.org/l"\n'
+        'page = "http://plain.example"\n'
         '[source]\nurl = "https://example.org/m.pth"\n', encoding="utf-8")
     d = models.list_models(tmp_path / "models")[0][0].to_dict()
+    assert d["licence"] == "MIT"
     assert d["licence_url"] == "https://example.org/l" and d["page"] == "" and d["source_url"].endswith("m.pth")
     assert d["path"] == str(folder / "model.onnx")
 

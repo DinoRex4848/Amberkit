@@ -6,11 +6,17 @@ Some of what is described here is still being built. Controls whose feature has 
 
 ## Work
 
-Three columns: **Sources** on the left, the **editor** in the middle with the queue below it, and the **Recipe** on the right.
+**Sources** is on the left, the **editor** and queue are in the middle, and **Recipe** is on the right.
+
+Drag either vertical divider to adjust the width of **Sources** or **Recipe**. The dividers stop before the side panels take too much space from the editor. Double-click a divider to restore automatic sizing for that panel. Amberkit remembers your widths while it’s open, including when you switch to Library and back.
+
+You can also Tab to a divider and use **Left** or **Right** to move it. **Home** and **End** set the panel to its minimum and maximum widths. **Enter** restores automatic sizing.
 
 ### Selecting sources
 
-The tick box decides whether a file is included when the queue starts. Selecting decides which files an action applies to. The two are separate.
+Check a file’s box to include it when you press **Start**. Select a row to choose which files an action applies to. Selecting a row leaves the checkbox unchanged.
+
+**Look for the magnifying glass before starting a batch.** It marks a file with a partial **In/Out** range, even when the timeline is zoomed out. Hover over the icon to see which part you’ll keep. To process the whole file, select it, open the preview, and press **Shift+X** or click **×** beside **Out**. The icon disappears when you clear the trim.
 
 | To | Do |
 | --- | --- |
@@ -19,7 +25,7 @@ The tick box decides whether a file is included when the queue starts. Selecting
 | Select a run of files | Shift+click the last one, or click and drag down the list |
 | Select everything | Ctrl+A in the list |
 | Move through the list | Up and Down arrows, with Shift to extend the selection |
-| Tick or untick the selected files | Space, or click a tick box inside the selection |
+| Check or uncheck the selected files | Space, or click a checkbox inside the selection |
 | Clear the selection | Click the empty space below the files |
 
 The preview and the recipe follow the file you clicked last.
@@ -31,8 +37,8 @@ Every file in a project shares one recipe until you **unlink** some of them. Unl
 - **Unlink** (below the list, or right-click) makes a new group from the selected files.
 - Right-click > **Move to group B** moves files to another group; **Link back to group A** (or the **Link** button) returns them to the first group.
 - A group with no files left disappears.
-- Once there is a second group, each file shows its group's letter and colour, and the recipe panel says which group it is showing. The recipe panel always shows the group of the file you clicked last; editing it changes that group only.
-- **Start** runs every group's ticked files, each with its own group's recipe, checked together (two files can never write the same output, even from different groups).
+- Once there is a second group, each file shows its group's letter and color, and the recipe panel says which group it is showing. The recipe panel always shows the group of the file you clicked last; editing it changes that group only.
+- **Start** processes the checked files in each group with that group’s recipe. Amberkit checks for duplicate output paths across all groups.
 
 Groups and their recipes are kept in the project file. **Remove from project** (right-click, or Delete) takes files out of the project without touching them; the project file remembers it, and adding the file again brings it back.
 
@@ -40,8 +46,9 @@ Groups and their recipes are kept in the project file. **Remove from project** (
 
 Right-click (or press the Menu key, or Shift+F10) for actions on what is under the pointer:
 
-- **Sources**: tick, select all, unlink into a new group, move to a group, link back, remove from the project (Delete). Right-clicking a file outside the selection selects it first.
-- **Sources, empty space below the files**: **Refresh files** reads the opened folder again (also F5), picking up files added, renamed or removed since it was opened. The recipe, ticks and typed output names and titles of files still there are kept. Loose files added one by one are not refreshed. **Add files or a folder** and **Select all** are there too.
+- **Sources**: check or uncheck files, select all, unlink into a new group, move to a group, link back, remove from the project (Delete). Right-clicking a file outside the selection selects it first.
+- **Sources, empty space below the files**: **Refresh files** reads the opened folder again (also F5), picking up files added, renamed or removed since it was opened. Amberkit keeps the recipe, checkbox states, output names, and titles for files still in the folder. Loose files added one by one are not refreshed. **Add files or a folder** and **Select all** are there too.
+- **Preview**: copy the current source or result frame (and the encoded frame when Preview Encode is on) to the clipboard as a lossless PNG, ready to paste into an app or straight into a folder.
 - **Recipe layers**: edit, turn on or off, move up or down, duplicate, save as a new VS filter, remove.
 - **Queue items**: open the output folder, show the job's script and commands, show in the log, cancel, or remove a finished job from the list.
 - **Library items**: open or edit, duplicate, export, delete. Built-in items cannot be deleted; duplicate one to make your own.
@@ -57,7 +64,7 @@ A recipe has five parts in a fixed order: video layers, tracks, encode, metadata
 - **Add layer** adds a Model, Recover Detail, any VS filter (by category), or a **Custom script** of your own.
 - **E** turns the selected layer on or off; **Alt+Up** and **Alt+Down** move it.
 - In any drop-down list, typing jumps to an option: the start of its name (`ger` for German), or its code where it shows one (`jpn`). The same letter again goes to the next match.
-- **Ctrl+Z** undoes changes to recipes, groups, trims, track arrangements and episode names, and **Ctrl+Shift+Z** redoes them. A slider drag is one step, and the keys work straight away with the slider still selected. In a text box, the same keys undo typing instead.
+- **Ctrl+Z** undoes changes to recipes, groups, trims, track arrangements and episode names, and **Ctrl+Shift+Z** redoes them. A slider drag is one step, and the keys work right away with the slider still selected. In a text box, the same keys undo typing instead.
 - The **Output** card opens the output settings: the folder, **MKV** or **MP4**, **Video only**, and **Edit the files in place** (names and flags written into the files themselves; see [Editing the files themselves](../how-it-works/existing-outputs.md#editing-the-files-themselves)).
 - **Tracks** and **Metadata** each have one card and their own switch. Switching one off makes Amberkit ignore what is set there and copy the source's instead: with Tracks off every track is kept as it is, and with Metadata off the outputs keep the source's names and titles.
 
@@ -65,24 +72,24 @@ A recipe has five parts in a fixed order: video layers, tracks, encode, metadata
 
 Click the Tracks card to edit the audio and subtitle tracks in the middle. Files in the selected file's group whose audio and subtitle tracks match share a **layout**, and each layout gets its own list, one below the other. A season's episodes might share one layout while the creditless opening and ending, with Japanese audio only, get a second. With many layouts the panel scrolls, and a table too wide for its box scrolls sideways. Files in other groups are not shown here, because they follow their own recipe.
 
-Each list shows a layout's tracks in the order the outputs get them. Untick a track, **Fonts** or **Chapters** to leave it out; drag a track by its grip (or use its arrows) to move it among the others of its kind; change its **Language** or **Name**; and tick **Default** (the track players pick first, one per kind) or **Forced** (subtitles shown even when subtitles are off). Audio tracks also have a **Format** (Copy, Opus, AAC or FLAC) and a **Bitrate** preset (Medium, High or Max, showing the bitrate for that track's channels; FLAC is lossless and keeps the source's bit depth), and an **Advanced** switch that swaps the two for the track's own FFmpeg arguments, checked as you type. The lists are as wide as the editor. **Reset** goes back to the source's tracks. **Untick all** in the Audio or Subtitles heading leaves out every track of that kind. A section with more than five tracks scrolls inside its own box, so a file with many subtitle languages keeps the page short. With *Fold away other audio (or subtitle) languages* on in Settings > Tracks, unticked tracks in languages you did not list are folded under a **Show N more** row at the bottom of their section. Changes apply to every file of that layout in this group; other groups keep their own. See [Tracks](tracks.md).
+Each list shows a layout's tracks in the order the outputs get them. Uncheck a track, **Fonts** or **Chapters** to leave it out; drag a track by its grip (or use its arrows) to move it among the others of its kind; change its **Language** or **Name**; and check **Default** (the track players pick first, one per kind) or **Forced** (subtitles shown even when subtitles are off). Audio tracks also have a **Format** (Copy, Opus, AAC or FLAC) and a **Bitrate** preset (Medium, High or Max, showing the bitrate for that track's channels; FLAC is lossless and keeps the source's bit depth), and an **Advanced** switch that swaps the two for the track's own FFmpeg arguments, checked as you type. The lists are as wide as the editor. **Reset** goes back to the source's tracks. **Uncheck all** in the Audio or Subtitles heading leaves out every track of that kind. A section with more than five tracks scrolls inside its own box, so a file with many subtitle languages keeps the page short. With *Fold away other audio (or subtitle) languages* on in Settings > Tracks, unchecked tracks in languages you did not list are folded under a **Show N more** row at the bottom of their section. Changes apply to every file of that layout in this group; other groups keep their own. See [Tracks](tracks.md).
 
-A layout whose files are all unticked is hidden until a file is ticked again (the layout's heading says how many of its files are ticked). Layouts keep their numbers either way, so Layout 3 is still Layout 3 when 1 and 2 are hidden.
+A layout whose files are all unchecked is hidden until a file is checked again (the layout's heading says how many of its files are checked). Layouts keep their numbers either way, so Layout 3 is still Layout 3 when 1 and 2 are hidden.
 
-**Switched off in the recipe.** When Tracks is switched off, what is set in this editor is not used: every track is copied from the source as it is. The editor says so at the top, and the check before Start warns when unticked or changed tracks would be ignored.
+**Switched off in the recipe.** When Tracks is switched off, what is set in this editor is not used: every track is copied from the source as it is. The editor says so at the top, and the check before Start warns when unchecked or changed tracks would be ignored.
 
 ### Metadata
 
-Click the Metadata card to edit output names and titles in the middle: one list of the ticked files in the selected file's group. Files in other groups are not shown here, because they follow their own recipe. See [Metadata](metadata.md).
+Click the Metadata card to edit output names and titles in the middle: one list of the checked files in the selected file's group. Files in other groups are not shown here, because they follow their own recipe. See [Metadata](metadata.md).
 
 Each file has two boxes:
 
 - **Output name**: the finished file's name, without `.mkv`. Empty uses the source's name (or Settings > Defaults > Output naming pattern). Characters Windows does not allow in file names are left out.
-- **Title**: the title stored inside the file, which players show. Empty keeps the source's title, shown greyed in the box.
+- **Title**: the title stored inside the file, which players show. Empty keeps the source's title, shown in gray in the box.
 
 Three buttons above the list fill them for every file shown: **Names from titles** names each output after its file's title (handy when sources are called `JJK_S01E01.mkv` but titled "Jujutsu Kaisen - S01E01 - Ryomen Sukuna"), **Titles from names** sets each title to its output name, and **Reset** empties the boxes. Two files given the same output name are refused when you press Start. A file with its own output name is listed by that name in the queue.
 
-**Batch rename** (above the list, or Shift+F2) adds a row of pattern boxes under the column names and a tick box on each episode. A pattern such as `Attack on Titan S01E(1,25)` counts 01 to 25 down the ticked episodes, showing the result in every box until **Apply**. See [Batch rename](metadata.md#batch-rename).
+**Batch rename** (above the list, or Shift+F2) adds a row of pattern boxes under the column names and a checkbox on each episode. A pattern such as `Attack on Titan S01E(1,25)` counts 01 to 25 down the checked episodes, showing the result in every box until **Apply**. See [Batch rename](metadata.md#batch-rename).
 
 **Fetch titles…** (above the list) opens a popup that fetches episode titles from TVMaze or TMDB, once one is turned on in Settings > Metadata. See [Fetch titles](metadata.md#fetch-titles).
 
@@ -99,14 +106,14 @@ Three buttons above the list fill them for every file shown: **Names from titles
 
 **Switched off in the recipe.** When Metadata is switched off, what is set in this editor is not used: outputs keep the source's names and titles. The editor says so at the top, and the check before Start warns when typed names or titles would be ignored.
 
-Unticked files are left out of the list (the heading says how many), and come back in their place when they are ticked again. **Names from titles**, **Titles from names** and **Reset** work on the files shown.
+Unchecked files are left out of the list (the heading says how many), and come back in their place when they are checked again. **Names from titles**, **Titles from names** and **Reset** work on the files shown.
 
 ### Encoding
 
 Click the Encode card in the recipe to open its settings in the middle. At the top, **Load a profile** copies a saved encoder profile into the recipe, **Save as profile** saves these settings for other recipes, and **Show command** opens the whole FFmpeg command (and VapourSynth script) a job would run for the selected file, with a button to copy it. A toggle switches between two modes:
 
 - **Simple**, laid out in two columns: on the left, choose a video encoder (AV1, HEVC, H.264, the NVIDIA hardware encoders, or lossless FFV1), then constant quality or an average bitrate and a speed preset (slowest on the left, fastest on the right); on the right, the bit depth, a tune where the encoder has them, and whether to keep HDR (not wired yet: the switch remembers its setting, but HDR is not carried until milestone 2). The FFmpeg arguments these choices produce are shown underneath, so you always know exactly what will run. **Edit in Advanced** copies them over as a starting point.
-- **Advanced**: type FFmpeg arguments yourself. **These are for the video stream only.** Audio, subtitles, fonts and chapters are handled in Tracks, and titles in Metadata, so options such as `-c:a`, `-c:s`, `-map`, `-an` or `-metadata` are refused, and so are `-i`, `-y` and file names, because Amberkit supplies the input and output. A bare `-c` is refused too because it applies to every stream: write `-c:v`. Problems are listed above the box as you type, and a job cannot start until they are fixed. Only video encoding options are allowed: the codec (`-c:v`), each encoder's own quality and speed flags, encoder parameter strings (`-x265-params`, `-svtav1-params` and the like), `-vf` video filters, `-pix_fmt`, rate control (`-b:v`, `-maxrate`, `-bufsize`, `-crf`, `-cq`, `-qp`), GOP settings (`-g`, `-bf`, `-refs`), threads and tiles, and the video colour tags. Any other option is refused by name. Inside parameter strings and filters, anything that reads or writes a file (`stats=`, `pass=`, `movie=`, a path) is refused, and `-c:v copy` is refused because it is not an encode: switch Encode off instead. The first time you open Advanced, a short explanation of these rules appears; after **I understand** it stays away, and the **Rules** button at the top right shows it again. Settings > Advanced > *Explain the rules when opening Advanced encoding* turns the first-time explanation back on.
+- **Advanced**: type FFmpeg arguments yourself. **These are for the video stream only.** Audio, subtitles, fonts and chapters are handled in Tracks, and titles in Metadata, so options such as `-c:a`, `-c:s`, `-map`, `-an` or `-metadata` are refused, and so are `-i`, `-y` and file names, because Amberkit supplies the input and output. A bare `-c` is refused too because it applies to every stream: write `-c:v`. Problems are listed above the box as you type, and a job cannot start until they are fixed. Only video encoding options are allowed: the codec (`-c:v`), each encoder's own quality and speed flags, encoder parameter strings (`-x265-params`, `-svtav1-params` and the like), `-vf` video filters, `-pix_fmt`, rate control (`-b:v`, `-maxrate`, `-bufsize`, `-crf`, `-cq`, `-qp`), GOP settings (`-g`, `-bf`, `-refs`), threads and tiles, and the video color tags. Any other option is refused by name. Inside parameter strings and filters, anything that reads or writes a file (`stats=`, `pass=`, `movie=`, a path) is refused, and `-c:v copy` is refused because it is not an encode: switch Encode off instead. The first time you open Advanced, a short explanation of these rules appears; after **I understand** it stays away, and the **Rules** button at the top right shows it again. Settings > Advanced > *Explain the rules when opening Advanced encoding* turns the first-time explanation back on.
 
 Turning Encode off in the recipe copies the video as it is, which is only possible when no video layers are on.
 
@@ -120,7 +127,9 @@ The preview shows the selected file: its source, and the result of its group's r
 
 **Moving around.** Click or drag on the scrub bar below the picture. Left and Right step one frame, Shift+Left and Shift+Right one second. The bar above the picture shows the frame number, and the times beside the scrub bar the position and the length.
 
-**Trim.** **I** (or the **In** button) starts the output at the frame shown, **O** (or **Out**) ends it there; the kept part is shaded on the scrub bar. **Shift+X**, or the × beside the buttons, keeps the whole file again. Each file has its own trim, kept in the project file, and Ctrl+Z undoes it.
+**Copying a frame.** Right-click the picture for **Copy source frame** and **Copy result frame** (with each frame's resolution, plus **Copy encoded frame** when Preview Encode is on). It copies a lossless PNG to the clipboard so you can paste it into an app or directly into a folder for A/B comparisons.
+
+**Trim.** **I** (or the **In** button) starts the output at the frame shown, **O** (or **Out**) ends it there; the kept part is shaded on the scrub bar. Click the **zoom** button to the left of **In** to stretch the scrub bar across the trimmed range and keep the playhead inside it while fine-tuning (click again to zoom back out). **Shift+X**, or the × beside the buttons, keeps the whole file again. Each file has its own trim, kept in the project file, and Ctrl+Z undoes it.
 
 ### Comparing before and after
 
@@ -138,9 +147,9 @@ The queue panel below can be dragged taller or shorter by its top edge, or colla
 
 ### The queue, log and report
 
-- **Queue** lists every job: model conversions and engine builds first, then each file, with its speed (averaged over the last 10 seconds, so it holds steady) and time left while it runs, and its total time (with average speed for encoded jobs) once done. **Clear finished** removes jobs that are done, failed or cancelled. Double-click a job to open its report. Right-click a job for:
+- **Queue** lists every job: model conversions and engine builds first, then each file, with its speed (averaged over the last 10 seconds, so it holds steady) and time left while it runs, and its total time (with average speed for encoded jobs) once done. **Clear finished** removes jobs that are done, failed or canceled. Double-click a job to open its report. Right-click a job for:
   - **Pause the queue after this job**: the running job finishes and nothing else starts until you press **Paused · Resume**;
-  - **Run again** on a finished, failed or cancelled file job: it is queued again with the recipe and names it had, replacing the output it wrote;
+  - **Run again** on a finished, failed or canceled file job: it is queued again with the recipe and names it had, replacing the output it wrote;
   - cancel, remove, the output folder, and the script and commands.
 - **Log** is the running record of what happened, newest at the bottom.
 - **Report** shows one job: its route, how long it took, where its output went, its last log lines, and the exact VapourSynth script and FFmpeg command (rule 2). Settings > Advanced > Show scripts and commands opens them by default.
@@ -162,4 +171,4 @@ Using something from the Library (double-click, or right-click > use) applies it
 
 Categories run down the left; the search box finds any setting by name. Settings opens on **General** and remembers the last category you looked at until Amberkit is closed.
 
-Colour themes are at the bottom of **Appearance**. See [Adding a colour theme](themes.md).
+Color themes are at the bottom of **Appearance**. See [Adding a color theme](themes.md).

@@ -111,7 +111,7 @@ export function BottomPanel({
 
       {!collapsed && (
         <div className="bottom-body">
-          {tab === "queue" && project.queue.length === 0 && <p className="muted pad">The queue is empty. Tick files on the left and press Start.</p>}
+          {tab === "queue" && project.queue.length === 0 && <p className="muted pad">The queue is empty. Check the boxes next to the files you want to process, then press Start.</p>}
           {tab === "queue" &&
             project.queue.map((q) => (
               <div
@@ -240,7 +240,7 @@ function QueueProgress({ q }: { q: QueueItem }) {
             : q.state === "failed"
               ? "Failed"
               : q.state === "cancelled"
-                ? "Cancelled"
+                ? "Canceled"
                 : "Queued"}
       </div>
     </>

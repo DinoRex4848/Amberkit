@@ -5,7 +5,7 @@
  *
  * A counter ``(start,end)`` counts up by one for each episode, starting at ``start`` and padded with zeros to
  * at least two digits (and to as many as ``end`` has). After ``end`` the counter has run out: the episodes
- * left over are not renamed. Anything else is kept as typed, brackets without a comma ("(2019)") included.
+ * left over are not renamed. Anything else is kept as typed, parentheses without a comma ("(2019)") included.
  */
 
 export interface RenameFile {
@@ -25,7 +25,7 @@ export function hasCounter(pattern: string): boolean {
   return new RegExp(COUNTER.source).test(pattern);
 }
 
-/** The name a pattern gives the episode at ``index`` (0 for the first ticked one), or undefined once a
+/** The name a pattern gives the episode at ``index`` (0 for the first checked one), or undefined once a
  *  counter has passed its end. */
 export function batchName(pattern: string, index: number): string | undefined {
   let past = false;

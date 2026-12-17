@@ -4,7 +4,7 @@
 order = 5
 name = "Denoise (Strong)"
 category = "Denoise"
-description = "Heavier denoise over neighbouring frames (KNLMeansCL), for grainy or noisy sources. Can soften fine detail. 0 switches it off."
+description = "Heavier denoise over neighboring frames (KNLMeansCL), for grainy or noisy sources. Can soften fine detail. 0 switches it off."
 version = 1
 requires = ["knlm"]
 format = "yuv16"
