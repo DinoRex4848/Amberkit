@@ -245,15 +245,96 @@
   color: var(--label);
 }
 
-.lib-head {
+.lib-tools {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
-.lib-head .msg {
-  flex: 0 1 720px;
+
+.lib-group {
+  flex: none;
+  min-width: 0;
 }
+.lib-group-head {
+  display: flex;
+  align-items: center;
+  position: relative;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  padding: 2px 4px;
+}
+.lib-group-head:hover {
+  background: var(--panel);
+}
+.lib-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  padding: 7px 0;
+  cursor: pointer;
+}
+.lib-toggle span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.lib-toggle svg, .lib-grip {
+  color: var(--muted);
+  flex: none;
+}
+.lib-grip {
+  cursor: grab;
+}
+.lib-group-head + * {
+  margin-top: 10px;
+}
+.lib-empty {
+  border: 1px dashed var(--line-2);
+  border-radius: var(--r-card);
+  text-align: center;
+  padding: 12px;
+  color: var(--muted);
+  font-size: var(--fs-11);
+}
+.lib-destinations {
+  display: grid;
+  gap: 4px;
+}
+.lib-destinations button {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.lib-group .lib-receive {
+  background: var(--accent-soft);
+  outline: 1px solid var(--accent-line);
+}
+.lib-before::before, .lib-after::after {
+  content: "";
+  position: absolute;
+  background: var(--accent);
+  pointer-events: none;
+  height: 2px;
+  inset-inline: 0;
+}
+.lib-before::before { top: -3px; }
+.lib-after::after { bottom: -3px; }
+.lib-grid .lib-before::before, .lib-grid .lib-after::after {
+  height: auto;
+  width: 2px;
+  inset-block: 0;
+}
+.lib-grid .lib-before::before { left: -8px; }
+.lib-grid .lib-after::after { left: auto; right: -8px; }
 
 /* Library items: tiles (grid) or rows (list), like a file manager. */
 .lib-grid {
@@ -351,26 +432,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.lib-item.lib-new {
-  border-style: dashed;
-  border-color: var(--line-2);
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-.lib-grid .lib-new {
-  align-items: center;
-  justify-content: center;
-}
-.lib-grid .lib-new .lib-icon {
-  background: transparent;
-  color: var(--muted);
-}
-.lib-item.lib-new:hover {
-  color: var(--text);
-  border-color: var(--muted);
-}
-
 /* ---------- Right-click menus ---------- */
 
 .ctx-menu {

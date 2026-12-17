@@ -169,6 +169,17 @@ Using something from the Library (double-click, or right-click > use) applies it
 - **Encoder profiles**: double-click one to load it into the recipe's Encode part. Save one from the Encode editor's **Save as profile**.
 - **Models**: each tile shows the model's description (Rename to write one; until then, its scale, architecture and precision). Engines are not listed: Amberkit builds one for each picture size the first time a job needs it.
 
+### Library groups
+
+Each Library tab has its own groups. For example, you can keep **Blu-Ray** and **Web Rip** recipes separate, then make **Custom** and **Imported** groups in VS Filters. The filter tags still describe what the filters do. Organizing the Library leaves the menus in Work and the files in your project alone.
+
+- Click **New group**, type a name, and press Enter. Groups are one level deep. Click a heading to fold or open it. Amberkit remembers the order and which groups are folded in both tile and list views.
+- New, duplicated, and imported items appear at the front of **Ungrouped**. Amberkit's own items start in **Built-in**. When the tab is first organized, Built-in starts folded if you already have items of your own. You can move a built-in item without changing its file.
+- Drag an item onto a heading to put it first, even in a folded group. Drop beside a tile or above or below a row to choose the exact position. The accent line marks the insertion point.
+- You can also right-click an item and choose **Move to group…**. Pick an existing group or choose **New group…** to create one and move the item in one step.
+- Drag a group by the grip beside its heading to reorder groups. **Ungrouped** stays at the top. The **…** menu on a heading also lets you move the group up or down.
+- Use the heading menu to rename or remove a group you created. Removing it puts its items at the front of **Ungrouped**. You can also focus a heading and press **F2** to rename it or **Shift+F10** to open its menu.
+
 ## Settings
 
 Categories run down the left; the search box finds any setting by name. Settings opens on **General** and remembers the last category you looked at until Amberkit is closed.

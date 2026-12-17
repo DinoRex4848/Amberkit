@@ -1,3 +1,4 @@
+import type { GroupChange, LibraryGroup, LibraryTab } from "./libraryGroups";
 import type {
   ArgProblem, Bootstrap, EncodePart, EncodeSimple, JobDetails, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe,
   RecipeEntry, RuntimeStatus, StartCheck, Theme, Values, FilterEntry, FilterTest, Layer, CommandPreview, PreviewFrame, PreviewPicture, TrackChoice, TitleShow, TitleEpisode, TitleGroup, Skipped, CatalogModel, EncodeBenchInfo,
@@ -192,6 +193,8 @@ export const api = {
   importProfile: (path: string) => call<{ imported: string; profiles: Profile[] }>("POST", "/api/profiles/import", { path }),
   previewCommand: (source: string, recipe: Recipe, names: StartBatch["names"]) =>
     call<CommandPreview>("POST", "/api/queue/preview", { source, recipe, names }),
+  libraryGroups: (tab: LibraryTab) => call<LibraryGroup[]>("GET", `/api/library/groups/${tab}`),
+  changeLibraryGroups: (tab: LibraryTab, change: GroupChange) => call<LibraryGroup[]>("POST", `/api/library/groups/${tab}`, change),
   rename: (kind: "recipe" | "filter" | "profile" | "model", id: string, name: string, description: string) =>
     call<Record<string, unknown>>("POST", "/api/library/rename", { kind, id, name, description }),
   pauseQueue: (paused: boolean) => call<{ paused: boolean }>("POST", "/api/queue/pause", { paused }),

@@ -10,15 +10,6 @@ Not everything here will be done. The order within each section is a suggestion,
 
 DinoRex wants these done before milestone 6.
 
-### Groups in the Library (*ask first*)
-
-The Library's lists are flat today. VS filters carry a fixed `category` (Denoise, Size, Detail…) shown as a tag, and recipes are only marked built-in or yours, so the built-in recipes push your own down the list. Wanted: groups you make yourself, so the built-in recipes can be folded away into one group and your own sorted however you like. Questions to settle:
-
-- **Which tabs:** recipes and VS filters for sure; models and encoder profiles too?
-- **Where a group is stored** (rule 6, data files): a `group` field in each item's TOML, a subfolder per group, or a separate file listing the groups. A built-in item's group has to be changeable without editing the shipped file.
-- **How it looks and works:** collapsible headings, whether groups remember being folded, how an item is moved (drag, or a right-click "Move to group"), and whether the built-ins start in a folded "Built-in" group.
-- **How it fits with today's filter categories:** keep them as the default groups, or replace them.
-
 ### Small things DinoRex may add
 
 Room for the "little things here and there" found in use. Add them here as they come up.

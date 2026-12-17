@@ -53,6 +53,7 @@ So far:
 | `indexer.py` | Indexes the open project's files with BestSource in the background, one worker at a time, at the lowest priority, waiting while a job runs; finds an index already made (`index_file`). |
 | `queue.py` | Runs one job at a time, builds engines before jobs that need them, replans each job before it runs, handles cancellation, verifies outputs and renames them into place. Jobs can run at low priority. Benchmarks always run at normal priority. The queue tells the session when work finishes. |
 | `library.py` | A folder pair of TOML data files, the built-in ones and the user's: listing, reading, saving and deleting. Recipes, encoder profiles and VS filters use it. |
+| `library_groups.py` | Saves [Library groups](../guides/interface.md#library-groups) using stable item IDs. Each tab has a TOML file in the user's `library-groups` data folder. Each `[[groups]]` entry stores `id`, `name`, `collapsed`, and an ordered `items` array. Group order follows file order. A missing item keeps its place until it returns or is explicitly deleted. |
 | `filters.py` | VS filter files: the built-in filters and the user's own; turning a filter into a recipe layer (a copy), saving a layer as a filter with versions, and checking a script's syntax. |
 | `recipes.py` | Recipe files: the starter recipes and the user's own; filling in a recipe read from a file (`normalize`) and keeping only the choices when saving (`compact`). |
 | `profiles.py` | Encoder profiles: saved Encode parts. |
@@ -112,6 +113,7 @@ A FastAPI app (`app.py`), run by Uvicorn in a background thread (`runner.py`).
 | `POST /api/queue/update-filter` | Give waiting jobs a filter's new version |
 | `POST /api/queue/preview` | The script and commands a job would run for one file, without queuing it |
 | `POST /api/preview/frame` | A preview frame: `{"source", "frame", "recipe", "encode"}` (`encode`: Preview Encode, which adds an `encoded` picture and the bitrate). The answer is the pictures as raw RGB bytes, one after another, described by the `X-Amberkit-Preview` header (JSON: sizes, offsets, whether it is exact, stand-ins, a layer's problem). 204 when a newer request overtook it. |
+| `GET /api/library/groups/{tab}`, `POST /api/library/groups/{tab}` | Read or change the groups for `recipes`, `filters`, `profiles`, or `models`. Each POST sends one action (`create`, `rename`, `collapse`, `move`, `reorder`, or `remove`) and returns the resulting groups. A move can specify an item ID as an anchor and which side to use. |
 | `POST /api/library/rename` | Rename the user's own recipe, VS filter, encoder profile or model (`kind`, `id`, `name`, `description`) |
 | `GET /api/queue/{job}` | A job's script, commands, output and log (rule 2) |
 | `POST /api/shell/pick-files`, `/show-file` | Native file picker; open the folder of a finished output (window only) |

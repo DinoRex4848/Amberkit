@@ -4,23 +4,16 @@ import { CatalogDialog } from "../components/CatalogDialog";
 import { ModelDialog } from "../components/ModelDialog";
 import { Dialog } from "../components/Dialog";
 import { api, type ApiError } from "../lib/api";
-import { Eyebrow, Segmented, Tag } from "../components/controls";
-import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
+import { Eyebrow, Segmented } from "../components/controls";
+import type { MenuItem } from "../lib/menu";
+import { LibraryGroups, type Entry } from "../components/LibraryGroups";
+import type { LibraryTab as Tab } from "../lib/libraryGroups";
 import { useNotify } from "../lib/notify";
 import { activeBuild, clock, engineText, sizeText } from "../lib/engines";
 import { useProgress } from "../lib/progress";
 import type { FilterEntry, ModelsInfo, Profile, QueueItem, RecipeEntry } from "../lib/types";
 
-type Tab = "recipes" | "filters" | "profiles" | "models";
 type View = "grid" | "list";
-
-interface Entry {
-  id?: string;
-  name: string;
-  tag: string;
-  description: string;
-  builtin: boolean;
-}
 
 const KIND: Record<Tab, { one: string; icon: ReactNode; banner: string }> = {
   recipes: {
@@ -102,7 +95,6 @@ export function LibraryView({
   sizes: string[];
 }) {
   const notify = useNotify();
-  const { openMenu } = useMenu();
   const [tab, setTabState] = useState<Tab>(lastTab);
   const [view, setViewState] = useState<View>(lastView);
   const setTab = (t: Tab) => setTabState((lastTab = t));
@@ -181,7 +173,6 @@ export function LibraryView({
     }),
   };
   const kind = KIND[tab];
-  const items = entries[tab];
 
   const open = (e: Entry) =>
     tab === "recipes" && e.id
@@ -203,7 +194,6 @@ export function LibraryView({
   const recipeOf = (e: Entry) => recipes.find((r) => r.id === e.id);
   const profileOf = (e: Entry) => profiles.find((p) => p.id === e.id);
   const menu = (e: Entry): MenuItem[] => [
-    { heading: e.name },
     ...(tab === "models"
       ? [
           { label: "Open models folder", icon: <FolderOpen size={14} />, onSelect: onOpenModels },
@@ -303,8 +293,29 @@ export function LibraryView({
           ))}
         </div>
         <div className="editor-body">
-          <div className="lib-head">
-            <div className="msg msg-info">{kind.banner}</div>
+          <div className="msg msg-info">{kind.banner}</div>
+          {tab === "models" && <ModelActivity queue={queue} />}
+          <LibraryGroups key={tab} tab={tab} view={view} items={entries[tab]} icon={kind.icon}
+            menu={menu} open={open} rename={renameEntry}>
+            <button
+              className="btn small"
+              onClick={() =>
+                tab === "models"
+                  ? onAddModel()
+                  : notify.push(
+                      "info",
+                      tab === "recipes" ? "Making a recipe" : tab === "filters" ? "Making a VS filter" : "Making an encoder profile",
+                      tab === "recipes"
+                        ? "Set up the recipe in Work, then press the save button beside the recipe list (Ctrl+S)."
+                        : tab === "filters"
+                          ? "In Work, choose Add layer > Custom script, write the script, then press Save as a new filter."
+                          : "Set up the Encode part in Work, then press Save as profile in the Encode editor.",
+                    )
+              }
+            >
+              <Plus size={14} />
+              <span>{tab === "models" ? "Add a model" : `New ${kind.one}`}</span>
+            </button>
             <span className="grow" />
             {tab === "models" && (
               <>
@@ -356,53 +367,8 @@ export function LibraryView({
                 { value: "list", label: "", icon: <List size={14} />, title: "Show as a list" },
               ]}
             />
-          </div>
-
-          {tab === "models" && <ModelActivity queue={queue} />}
-          <div className={view === "grid" ? "lib-grid" : "lib-rows"}>
-            <button
-              className="lib-item lib-new"
-              onClick={() =>
-                tab === "models"
-                  ? onAddModel()
-                  : notify.push(
-                      "info",
-                      tab === "recipes" ? "Making a recipe" : tab === "filters" ? "Making a VS filter" : "Making an encoder profile",
-                      tab === "recipes"
-                        ? "Set up the recipe in Work, then press the save button beside the recipe list (Ctrl+S)."
-                        : tab === "filters"
-                          ? "In Work, choose Add layer > Custom script, write the script, then press Save as a new filter."
-                          : "Set up the Encode part in Work, then press Save as profile in the Encode editor.",
-                    )
-              }
-            >
-              <span className="lib-icon">
-                <Plus size={22} />
-              </span>
-              <span className="lib-name">{tab === "models" ? "Add a model" : `New ${kind.one}`}</span>
-            </button>
-            {items.map((e) => (
-              <div
-                key={e.id ?? e.name}
-                className="lib-item"
-                tabIndex={0}
-                title={view === "grid" ? e.description : undefined}
-                onDoubleClick={() => open(e)}
-                onContextMenu={(ev) => openMenu(ev, menu(e))}
-                onKeyDown={(ev) => {
-                  if (ev.key === "Enter") open(e);
-                  if (ev.key === "F2") renameEntry(e);
-                  if (isMenuKey(ev)) openMenu(ev, menu(e));
-                }}
-              >
-                <span className="lib-icon">{kind.icon}</span>
-                <span className="lib-name" title={e.name}>{e.name}</span>
-                <span className="lib-desc">{e.description}</span>
-                <Tag>{e.tag}</Tag>
-              </div>
-            ))}
-          </div>
-          <Eyebrow small>DOUBLE-CLICK TO OPEN · RIGHT-CLICK FOR MORE</Eyebrow>
+          </LibraryGroups>
+          <Eyebrow small>DRAG TO REORDER OR MOVE TO A GROUP · DOUBLE-CLICK TO OPEN · RIGHT-CLICK FOR MORE</Eyebrow>
         </div>
       </section>
       {confirm && (

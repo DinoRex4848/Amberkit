@@ -21,6 +21,7 @@ import threading
 from . import catalog, convert, encode_bench, engines, filters, models, outputs, paths, pipeline, probe, profiles, project, recipes, titles, tools, tracks
 from .models import Model
 from .indexer import Indexer
+from .library_groups import LibraryGroups
 from .preview import FrameCache, PreviewBusy, PreviewError, PreviewWorker, script_key
 from .power import ACTIONS, WhenDone
 from .queue import Context, Queue, cleanup_jobs_dir
@@ -88,6 +89,10 @@ def _given(names: dict, source_id: str) -> dict:
 class Session:
     def __init__(self, store: SettingsStore, emit: Callable[[dict], None] = lambda e: None):
         self.store = store
+        self.library_groups = LibraryGroups({
+            "recipes": self.recipe_list, "filters": self.filter_list,
+            "profiles": self.profile_list, "models": self.list_models,
+        })
         self._runtime: dict | None = None
         self._gpu: tuple[str, str] | None = None
         self._hashes: dict[tuple[str, float], str] = {}
@@ -348,6 +353,7 @@ class Session:
                             and e.get("fp32_islands", engines.islands_for(m, want)) == engines.islands_for(m, want))}
                 for e in built if e.get("model_sha256") == digest
             ]})
+        self.library_groups.observe("models", out)
         return {"models": out, "problems": problems, "folder": str(self.models_folder())}
 
     def model_paths(self) -> set[str]:
@@ -465,6 +471,7 @@ class Session:
         except OSError:
             pass  # engines of a model that is gone are never used; Engines > clear removes them
         self.queue.log(f"Deleted the model {model.name}.")
+        self.library_groups.forget("models", model_id)
         return {"deleted": model.name, **self.list_models()}
 
     def engine_cache_size(self) -> dict[str, Any]:
@@ -561,6 +568,7 @@ class Session:
                 out.append({**item.to_dict(), "recipe": recipes.normalize(item.data, name=item.name)})
             except Exception:  # a file with values Amberkit cannot use: list it without contents
                 out.append(item.to_dict())
+        self.library_groups.observe("recipes", out)
         return out
 
     def load_recipe(self, recipe_id: str) -> dict[str, Any]:
@@ -586,6 +594,7 @@ class Session:
 
     def delete_recipe(self, recipe_id: str) -> dict[str, Any]:
         recipes.delete(recipe_id)
+        self.library_groups.forget("recipes", recipe_id)
         return {"recipes": self.recipe_list()}
 
     def import_recipe(self, path: Path) -> dict[str, Any]:
@@ -595,6 +604,7 @@ class Session:
     def profile_list(self) -> list[dict[str, Any]]:
         found, problems = profiles.list_profiles()
         self._warn_once(problems)
+        self.library_groups.observe("profiles", found)
         return found
 
     def _warn_once(self, problems: list[str]) -> None:
@@ -684,6 +694,7 @@ class Session:
 
     def delete_profile(self, profile_id: str) -> dict[str, Any]:
         profiles.store.delete(profile_id)
+        self.library_groups.forget("profiles", profile_id)
         return {"profiles": self.profile_list()}
 
     def import_profile(self, path: Path) -> dict[str, Any]:
@@ -742,6 +753,7 @@ class Session:
 
     def filter_list(self) -> dict[str, Any]:
         found, problems = filters.list_filters()
+        self.library_groups.observe("filters", found)
         return {"filters": found, "problems": problems}
 
     def filter_updates(self) -> list[dict[str, Any]]:
@@ -765,6 +777,7 @@ class Session:
 
     def delete_filter(self, filter_id: str) -> dict[str, Any]:
         filters.store.delete(filter_id)
+        self.library_groups.forget("filters", filter_id)
         return self.filter_list()
 
     def import_filter(self, path: Path) -> dict[str, Any]:

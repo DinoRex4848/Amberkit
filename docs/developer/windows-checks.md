@@ -81,6 +81,12 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] Preview a model recipe, then Start a model job: the job runs (Task Manager's GPU memory for the preview's `python.exe` drops away), the preview says the GPU is busy, and the model comes back in the preview when the job ends.
 - [ ] Right-click the preview picture and choose **Copy source frame** and **Copy result frame**: pasting (`Ctrl+V`) into Paint or Discord pastes the lossless image, and pasting (`Ctrl+V`) directly into a Windows Explorer folder creates the `.png` file with the full frame dimensions.
 
+### Library groups
+
+- [ ] Make a group with a non-English name in each tab. Drag tiles and rows within a group, onto a folded heading, and between groups. Check the insertion line at 125% and 150% display scaling. Drag the heading grip to reorder groups.
+- [ ] Use **Shift+F10** on an item and choose **Move to group…**. Restart Amberkit and check that group order, item order and folded headings survive. Remove a group and check that all its items return to Ungrouped.
+- [ ] Lock one tab's file in the `library-groups` data folder and move an item. Check for a readable error and verify the original arrangement survives. Unlock the file and try again.
+
 ### The window
 
 - [ ] Typing into **several episode names** at once with **AltGr** characters (@, €, { on a German or French keyboard) and with the **Japanese IME**: each box gets the character or word once, at its own cursor.

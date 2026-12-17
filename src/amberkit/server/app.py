@@ -489,6 +489,14 @@ def create_app(
                 names: dict[str, Any] = Body({}, embed=True)) -> dict:
         return plain(session.preview, source, recipe, names)
 
+    @app.get("/api/library/groups/{tab}")
+    def library_groups(tab: str) -> list[dict]:
+        return plain(session.library_groups.layout, tab)
+
+    @app.post("/api/library/groups/{tab}")
+    def change_library_groups(tab: str, change: dict = Body(...)) -> list[dict]:
+        return plain(session.library_groups.layout, tab, change)
+
     @app.post("/api/library/rename")
     def rename(kind: str = Body(..., embed=True), id: str = Body(..., embed=True), name: str = Body(..., embed=True),
                description: str | None = Body(None, embed=True)) -> dict:

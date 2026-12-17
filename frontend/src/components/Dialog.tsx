@@ -22,8 +22,8 @@ export function Dialog({
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
-    // Focus the main action so Enter accepts it.
-    ref.current?.querySelector<HTMLElement>(".btn.primary, .btn")?.focus();
+    // Keep the focus an input requested, such as the name when creating a Library group.
+    if (!ref.current?.contains(previous)) ref.current?.querySelector<HTMLElement>(".btn.primary, .btn")?.focus();
     return () => previous?.focus?.();
   }, []);
 

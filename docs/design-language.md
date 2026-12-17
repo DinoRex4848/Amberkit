@@ -76,7 +76,7 @@ Font sizes are tokens (`--fs-9` … `--fs-21`) multiplied by `--text-scale`, whi
 | Layer card | `raised`, 1px border, radius 7, drag grip, title, one-line summary, switch. Opens in place to show settings. Reorders by dragging its header strip: vertical only, kept inside its list, 55% opacity while dragged, with a 2px accent drop line where it will land. Controls inside the open card (sliders) never start a drag. | `.card` |
 | Dialog | Radius 10, deep shadow, dimmed and blurred backdrop. | `.overlay .dialog` |
 | Right-click menu | `raised` panel, radius 6, a small capital heading naming what was clicked, icons, shortcut hints on the right, separators. Danger items in `danger`. Opens with right-click, the Menu key or Shift+F10. | `useMenu().openMenu()` |
-| Library item | A tile (icon, name, description, tag) in grid view, or one row with the same parts in list view. A dashed "New" item comes first. | `.lib-item` |
+| Library item | A tile (icon, name, description, tag) in grid view, or one row with the same parts in list view. New and Import actions sit above the groups. An accent line shows the drop position. | `.lib-item` |
 | Not wired | Dashed gray tag with a plug icon. Marks controls whose feature has not arrived yet. | `.unwired` |
 
 Icons come from [Lucide](https://lucide.dev) (`lucide-react`), not Unicode symbols, which render differently on each system.
@@ -93,4 +93,4 @@ A rounded square in the accent color holding a heavy dark lowercase "a." It is f
 - Center column: a bar, the editor for whatever is selected in the recipe (preview for video layers, the encode form, tracks, output), then the bottom panel. The bottom panel has Queue, Log and Report tabs. It can be dragged taller or shorter, and can collapse to its tab strip.
 - Right column: heading with the recipe selector, a scrolling body with the four recipe parts in their fixed order, and a fixed footer for engine status.
 - Settings is a large panel over the main window: categories on the left, a search box on top, and each category resettable on its own. It opens on General, then remembers the last category until Amberkit is closed. Lists that can grow, such as color themes, go at the bottom of their page so they never push other settings out of view.
-- Library: Recipes, VS Filters, Encoder profiles and Models as tabs (models live here rather than in their own section, since many people never upscale), each shown as tiles or as a list (a toggle, like a file manager). Themes live only in Settings.
+- Library keeps Recipes, VS Filters, Encoder profiles and Models in separate tabs. Each tab has collapsible headings with counts, a grip for reordering groups, and a toggle for tiles or rows. Themes live only in Settings.
