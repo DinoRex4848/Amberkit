@@ -41,11 +41,12 @@ export function framePercent(frame: number, range: TimelineRange): number {
 }
 
 /** Use the same inclusive endpoints as the job, independent of preview zoom. */
-export function trimNotice(trim: [number, number] | undefined, frames?: number, fps?: [number, number]): string {
+export function trimNotice(trim: [number, number] | undefined, frames?: number, fps?: [number, number], clearKey?: string): string {
   if (!trim) return "";
   const { start, end } = frames ? timelineRange(frames, trim, true) : { start: trim[0], end: trim[1] };
   if (frames && start === 0 && end === frames - 1) return "";
   const range = fps ? `${timecode(start, fps)}–${timecode(end, fps)}` : `frames ${start}–${end}`;
   const kept = start === end ? (fps ? `one frame at ${timecode(start, fps)}` : `frame ${start} only`) : range;
-  return `Trimmed to ${kept}. Select this file and press Shift+X in the preview to keep the whole video.`;
+  const clear = clearKey ? `press ${clearKey} in the preview` : "click × beside Out in the preview";
+  return `Trimmed to ${kept}. Select this file and ${clear} to keep the whole video.`;
 }

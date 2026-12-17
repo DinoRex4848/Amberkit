@@ -455,3 +455,26 @@ def test_close_after_large_project_save_rechecks_running_jobs(tmp_path, monkeypa
         assert closed == [True]
     finally:
         session.close()
+
+
+def test_shortcut_preview_and_export(client):
+    url = "/api/shortcuts/preview"
+    client.put("/api/settings", json={"changes": {"keyboard.rescan": "Ctrl+R"}}, headers=HDR)
+    exported = client.post("/api/shortcuts/export", headers=HDR).json()
+    assert "Ctrl+R" in exported["text"]
+    client.post("/api/settings/reset", json={"category": "keyboard"}, headers=HDR)
+    changes = client.post(url, json=exported, headers=HDR).json()["changes"]
+    assert changes["keyboard.rescan"] == "Ctrl+R"
+    assert client.get("/api/bootstrap", headers=HDR).json()["settings"]["values"]["keyboard.rescan"] == "F5"
+    conflict = client.post(url, json={"text": '[keyboard]\nrescan = "Ctrl+O"'}, headers=HDR)
+    assert conflict.status_code == 400 and "Open folder" in conflict.json()["detail"]
+    assert client.put("/api/settings", json={"changes": changes}, headers=HDR).status_code == 200
+
+
+def test_shortcut_export_uses_native_picker(tmp_path):
+    shell = FakeShell()
+    saved = []
+    shell.save_shortcuts = saved.append  # Canceled picker returns None.
+    c = TestClient(create_app(TOKEN, web_dir=tmp_path, shell=shell), base_url="http://127.0.0.1:1")
+    assert c.post("/api/shortcuts/export", headers=HDR).json() == {"path": None}
+    assert saved[0].startswith("[keyboard]") and "Ctrl+O" in saved[0]

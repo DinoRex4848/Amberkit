@@ -138,6 +138,7 @@ icon = "keyboard"
   label = "Shortcuts"
   kind = "shortcuts"
   default = ""
+  wired = true
 
 [[category]]
 id = "defaults"

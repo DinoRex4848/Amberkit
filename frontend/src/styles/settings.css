@@ -183,6 +183,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  overflow-wrap: anywhere;
 }
 .shortcut-group {
   padding: 8px 0 4px;
@@ -202,4 +203,27 @@
 
 .empty {
   padding: 30px 0;
+}
+
+.shortcut-tools {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.shortcut-key.btn {
+  min-width: 148px;
+  min-height: 30px;
+  justify-content: center;
+  padding: 3px 8px;
+  background: transparent;
+}
+.shortcut-key.btn.recording {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent-line);
+}
+.shortcut-table .small-dialog-body {
+  max-height: calc(100vh / var(--ui-zoom) - 160px);
+  overflow: auto;
+  gap: 4px;
 }

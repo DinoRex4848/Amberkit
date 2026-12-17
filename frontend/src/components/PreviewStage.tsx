@@ -1,3 +1,4 @@
+import { useShortcuts } from "../lib/shortcuts";
 import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { ChevronLeft, ChevronRight, Columns2, Copy, Image, ImageUpscale, LoaderCircle, Minus, Plus, SquareSplitHorizontal, X, ZoomIn, ZoomOut } from "lucide-react";
 import { api } from "../lib/api";
@@ -181,6 +182,7 @@ export const PreviewStage = memo(function PreviewStage({
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 }); // screen pixels
   const stage = useRef<HTMLDivElement>(null);
   const { openMenu } = useMenu();
+  const { keys, hint } = useShortcuts();
   const notify = useNotify();
 
   // A/B: in Source or Result view, click and hold to see the other one.
@@ -481,6 +483,11 @@ export const PreviewStage = memo(function PreviewStage({
   );
 
   const label = (st: number) => (Math.abs(st - g.fit) < 0.01 ? `Fit (${Math.round(st)}%)` : `${Math.round(st)}%`);
+  const stepTitle = (direction: "back" | "forward") => {
+    const secondKey = keys[`second_${direction}`];
+    const frame = `Step one frame ${direction}${hint(`frame_${direction}`)}`;
+    return secondKey ? `${frame}. Press ${secondKey} to jump one second.` : frame;
+  };
   const atStop = stops.find((st) => Math.abs(st - percent) < 0.5);
   const zoomOptions = stops.map((st) => ({ value: String(st), label: label(st) }));
   const zoomValue = atStop !== undefined ? String(atStop) : "custom";
@@ -497,7 +504,7 @@ export const PreviewStage = memo(function PreviewStage({
           </h2>
         </div>
         <div className="zoom-controls" title="Zoom, as a percentage of the result's pixels. Scroll on the picture to zoom.">
-          <button className="icon-btn" onClick={zoomOut} disabled={atMin} aria-label="Zoom out" title="Zoom out (Ctrl+-)">
+          <button className="icon-btn" onClick={zoomOut} disabled={atMin} aria-label="Zoom out" title={"Zoom out" + hint("zoom_out")}>
             <Minus size={14} />
           </button>
           <Select
@@ -506,7 +513,7 @@ export const PreviewStage = memo(function PreviewStage({
             options={zoomOptions}
             onChange={(v) => v !== "custom" && zoomTo(Number(v))}
           />
-          <button className="icon-btn" onClick={zoomIn} disabled={percent >= MAX_PERCENT - 0.5} aria-label="Zoom in" title="Zoom in (Ctrl+=)">
+          <button className="icon-btn" onClick={zoomIn} disabled={percent >= MAX_PERCENT - 0.5} aria-label="Zoom in" title={"Zoom in" + hint("zoom_in")}>
             <Plus size={14} />
           </button>
         </div>
@@ -606,7 +613,7 @@ export const PreviewStage = memo(function PreviewStage({
       </div>
 
       <div className={trim ? "timeline trimmed" : "timeline"}>
-        <button className="icon-btn" aria-label="Step one frame back" title="Step one frame back (Left; Shift+Left for a second)" onClick={() => onFrame(Math.max(range.start, at - 1))} disabled={at <= range.start}>
+        <button className="icon-btn" aria-label="Step one frame back" title={stepTitle("back")} onClick={() => onFrame(Math.max(range.start, at - 1))} disabled={at <= range.start}>
           <ChevronLeft size={14} />
         </button>
         <span className="num time">{timecode(at, fps)}</span>
@@ -614,7 +621,7 @@ export const PreviewStage = memo(function PreviewStage({
         <span className="num time muted" title={zoomedToTrim ? `Trimmed length: ${timecode(range.end - range.start + 1, fps)}` : undefined}>
           {timecode(zoomedToTrim ? range.end : total, fps)}
         </span>
-        <button className="icon-btn" aria-label="Step one frame forward" title="Step one frame forward (Right; Shift+Right for a second)" onClick={() => onFrame(Math.min(range.end, at + 1))} disabled={at >= range.end}>
+        <button className="icon-btn" aria-label="Step one frame forward" title={stepTitle("forward")} onClick={() => onFrame(Math.min(range.end, at + 1))} disabled={at >= range.end}>
           <ChevronRight size={14} />
         </button>
         <span className="trim-controls">
@@ -629,14 +636,14 @@ export const PreviewStage = memo(function PreviewStage({
               {zoomedToTrim ? <ZoomOut size={14} /> : <ZoomIn size={14} />}
             </button>
           )}
-          <button className="btn small" title="Start the output at this frame (I)" onClick={() => shortcutRef.current("trim_start")}>
+          <button className="btn small" title={"Start the output at this frame" + hint("trim_start")} onClick={() => shortcutRef.current("trim_start")}>
             In{trim && <span>{timecode(trim[0], fps)}</span>}
           </button>
-          <button className="btn small" title="End the output at this frame (O)" onClick={() => shortcutRef.current("trim_end")}>
+          <button className="btn small" title={"End the output at this frame" + hint("trim_end")} onClick={() => shortcutRef.current("trim_end")}>
             Out{trim && <span>{timecode(trim[1], fps)}</span>}
           </button>
           {trim && (
-            <button className="icon-btn" title="Clear the trim: keep the whole file (Shift+X)" aria-label="Clear the trim" onClick={() => onTrim(undefined)}>
+            <button className="icon-btn" title={"Clear the trim and keep the whole file" + hint("trim_clear")} aria-label="Clear the trim" onClick={() => onTrim(undefined)}>
               <X size={14} />
             </button>
           )}

@@ -10,7 +10,7 @@ from .. import __version__
 from ..core import paths
 
 try:
-    from PySide6.QtCore import QByteArray, QMimeData, QObject, Qt, QTimer, QUrl, Signal, Slot
+    from PySide6.QtCore import QByteArray, QIODevice, QMimeData, QObject, QSaveFile, Qt, QTimer, QUrl, Signal, Slot
     from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage
     from PySide6.QtWebEngineCore import (
         QWebEnginePage,
@@ -79,6 +79,15 @@ class Bridge(QObject):
         job["done"].wait()
         return job["result"]
 
+    def save_shortcuts(self, text: str) -> str | None:
+        job = {"title": "Export shortcuts", "start": str(Path.home() / "amberkit-shortcuts.toml"),
+               "shortcuts": text, "result": None, "done": threading.Event()}
+        self._pick.emit(job)
+        job["done"].wait()
+        if "error" in job:
+            raise ValueError(job["error"])
+        return job["result"]
+
     def reveal(self, path: Path) -> None:
         self._reveal.emit(str(path))
 
@@ -105,7 +114,21 @@ class Bridge(QObject):
     def _do_pick(self, job: dict) -> None:
         try:
             start = job["start"] or str(Path.home())
-            if job.get("files"):
+            if "shortcuts" in job:
+                chosen, _ = QFileDialog.getSaveFileName(self.window, job["title"], start, "Shortcuts (*.toml)")
+                if not chosen:
+                    return
+                if Path(chosen).suffix.lower() != ".toml":
+                    job["error"] = "Choose a file name ending in .toml."
+                    return
+                data = job["shortcuts"].encode("utf-8")
+                target = QSaveFile(chosen)
+                if (not target.open(QIODevice.OpenModeFlag.WriteOnly)
+                        or target.write(data) != len(data) or not target.commit()):
+                    job["error"] = f"Could not save the shortcuts. {target.errorString()}"
+                    return
+                job["result"] = chosen
+            elif job.get("files"):
                 chosen, _ = QFileDialog.getOpenFileNames(self.window, job["title"], start, job["filter"])
                 job["result"] = chosen
             else:
@@ -303,6 +326,9 @@ def run(port: int = 0) -> int:
 
         def pick_files(self, title, start, filter):
             return holder["bridge"].pick_files(title, start, filter)
+
+        def save_shortcuts(self, text):
+            return holder["bridge"].save_shortcuts(text)
 
         def reveal(self, path):
             holder["bridge"].reveal(path)

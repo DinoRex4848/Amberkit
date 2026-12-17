@@ -129,8 +129,11 @@ export function LibraryGroups({ tab, view, items, icon, menu, open, rename, chil
         {...zone(group, entry.id)} title={view === "grid" ? entry.description : undefined}
         onDoubleClick={() => open(entry)} onContextMenu={(e) => openMenu(e, actions())}
         onKeyDown={(e) => {
-          if (e.key === "Enter") open(entry);
-          if (e.key === "F2") rename(entry);
+          if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "Enter" || e.key === "F2")) {
+            e.preventDefault();
+            if (e.key === "Enter") open(entry);
+            else rename(entry);
+          }
           if (isMenuKey(e)) openMenu(e, actions());
         }}
       >
@@ -170,7 +173,10 @@ export function LibraryGroups({ tab, view, items, icon, menu, open, rename, chil
                 onClick={() => change({ action: "collapse", group: g.id, collapsed: !g.collapsed })}
                 onKeyDown={(e) => {
                   if (!loose && isMenuKey(e)) openMenu(e, groupMenu(g, index));
-                  if (!loose && g.id !== "builtin" && e.key === "F2") setNaming({ rename: g });
+                  if (!loose && g.id !== "builtin" && e.key === "F2") {
+                    e.preventDefault();
+                    setNaming({ rename: g });
+                  }
                 }}
               >
                 {g.collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}

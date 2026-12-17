@@ -1,3 +1,4 @@
+import { useShortcuts } from "../lib/shortcuts";
 import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, CircleAlert, Copy, Download, FileCode, FolderOpen, Gauge, GripVertical, Plus, Power, Save, SaveAll, Settings2, Trash2 } from "lucide-react";
 import { isChanged, savedOf } from "../lib/recipes";
@@ -206,6 +207,7 @@ export const RecipePanel = memo(function RecipePanel({
   size?: [number, number];
   runtime: RuntimeStatus | null;
 }) {
+  const { keys, hint } = useShortcuts();
   const { openMenu } = useMenu();
   const [openId, setOpenId] = useState<string | null>(selection.part === "video" ? selection.id || null : null);
   // Reordering video layers: a pointer drag on a card's header strip. The card
@@ -359,10 +361,10 @@ export const RecipePanel = memo(function RecipePanel({
     layer.type === "filter"
       ? { label: "Edit VS filter…", icon: <FileCode size={14} />, keys: "Double-click", onSelect: () => editLayer(layer) }
       : { label: layer.type === "model" ? "Choose model…" : "Settings", icon: <Settings2 size={14} />, keys: "Double-click", onSelect: () => editLayer(layer) },
-    { label: layer.enabled ? "Turn off" : "Turn on", icon: <Power size={14} />, keys: "E", onSelect: () => setLayer(layer.id, { enabled: !layer.enabled }) },
+    { label: layer.enabled ? "Turn off" : "Turn on", icon: <Power size={14} />, keys: keys.toggle_layer, onSelect: () => setLayer(layer.id, { enabled: !layer.enabled }) },
     { separator: true },
-    { label: "Move up", icon: <ArrowUp size={14} />, keys: "Alt+Up", disabled: index === 0, onSelect: () => shiftLayer(layer.id, -1) },
-    { label: "Move down", icon: <ArrowDown size={14} />, keys: "Alt+Down", disabled: index === layers.length - 1, onSelect: () => shiftLayer(layer.id, 1) },
+    { label: "Move up", icon: <ArrowUp size={14} />, keys: keys.layer_up, disabled: index === 0, onSelect: () => shiftLayer(layer.id, -1) },
+    { label: "Move down", icon: <ArrowDown size={14} />, keys: keys.layer_down, disabled: index === layers.length - 1, onSelect: () => shiftLayer(layer.id, 1) },
     {
       label: "Duplicate",
       icon: <Copy size={14} />,
@@ -404,7 +406,7 @@ export const RecipePanel = memo(function RecipePanel({
   const saveMenu = (e: React.MouseEvent | React.KeyboardEvent): void =>
     openMenu(e, [
       { heading: "Recipe" },
-      { label: saved && !saved.builtin ? `Save “${saved.name}”` : "Save…", icon: <Save size={14} />, keys: "Ctrl+S", onSelect: () => onSaveRecipe(false) },
+      { label: saved && !saved.builtin ? `Save “${saved.name}”` : "Save…", icon: <Save size={14} />, keys: keys.save_recipe, onSelect: () => onSaveRecipe(false) },
       { label: "Save as a new recipe…", icon: <SaveAll size={14} />, onSelect: () => onSaveRecipe(true) },
       { separator: true },
       { label: "Import a recipe file…", icon: <Download size={14} />, onSelect: onImportRecipe },
@@ -433,7 +435,7 @@ export const RecipePanel = memo(function RecipePanel({
           />
           <button
             className={changed ? "btn icon-only changed" : "btn icon-only"}
-            title={`${changed ? "Save the changes" : "Save recipe"} (Ctrl+S). Right-click for more`}
+            title={`${changed ? "Save the changes" : "Save recipe"}${hint("save_recipe")}. Right-click for more`}
             aria-label="Save recipe"
             onClick={() => onSaveRecipe(false)}
             onContextMenu={saveMenu}

@@ -1,5 +1,7 @@
 # Keyboard shortcuts. Each one can be rebound in Settings > Keyboard.
-# Keys use the names Ctrl, Shift, Alt, plus a key name, joined with "+".
+# Defaults only. User overrides live under [keyboard] in settings.toml.
+# Use Ctrl, Alt, Shift in that order and a key name, joined with "+".
+# Space and Plus name the literal characters. An empty string clears a binding.
 
 [[shortcut]]
 id = "open_folder"

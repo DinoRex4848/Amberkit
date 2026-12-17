@@ -1,3 +1,4 @@
+import { useShortcuts } from "../lib/shortcuts";
 import { memo, useEffect, useRef, type CSSProperties } from "react";
 import { CheckSquare, Folder, FolderOpen, Link2, ListChecks, Plus, RefreshCw, Square, Trash2, Unlink, Users, ZoomIn } from "lucide-react";
 import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
@@ -74,6 +75,7 @@ export const SourcesPanel = memo(function SourcesPanel({
   /** Take files out of the project (the files are not touched). */
   onRemove: (ids: string[]) => void;
 }) {
+  const { keys } = useShortcuts();
   const notify = useNotify();
   const { openMenu } = useMenu();
   const list = useRef<HTMLDivElement>(null);
@@ -109,7 +111,7 @@ export const SourcesPanel = memo(function SourcesPanel({
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const i = ids.indexOf(selection.focus);
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (!e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
       const next = ids[Math.min(ids.length - 1, Math.max(0, i + (e.key === "ArrowDown" ? 1 : -1)))];
       if (e.shiftKey) onSelection({ ids: range(selection.anchor, next), focus: next, anchor: selection.anchor });
@@ -131,7 +133,7 @@ export const SourcesPanel = memo(function SourcesPanel({
     {
       label: allChecked ? "Uncheck" : "Check",
       icon: allChecked ? <Square size={14} /> : <CheckSquare size={14} />,
-      keys: "Space",
+      keys: keys.toggle_sources,
       onSelect: () => onCheck(selection.ids, !allChecked),
     },
     { label: "Select all", icon: <ListChecks size={14} />, keys: "Ctrl+A", onSelect: () => onSelection({ ids, focus: selection.focus, anchor: ids[0] }) },
@@ -139,7 +141,7 @@ export const SourcesPanel = memo(function SourcesPanel({
     ...groupItems(selection.ids),
     { separator: true },
     { label: "Show in file manager", icon: <FolderOpen size={14} />, onSelect: () => showFile(sources.find((x) => x.id === selection.focus)) },
-    { label: "Remove from project", icon: <Trash2 size={14} />, keys: "Delete", danger: true, onSelect: () => onRemove(selection.ids) },
+    { label: "Remove from project", icon: <Trash2 size={14} />, keys: keys.remove_selected, danger: true, onSelect: () => onRemove(selection.ids) },
   ];
 
   return (
@@ -169,7 +171,7 @@ export const SourcesPanel = memo(function SourcesPanel({
       >
         {sources.map((s, index) => {
           const group = groupOf(s.group);
-          const trim = trimNotice(s.trim, s.frames, s.fps);
+          const trim = trimNotice(s.trim, s.frames, s.fps, keys.trim_clear);
           const style = showGroups && group ? ({ "--group": `var(--kind-${group.kind})` } as CSSProperties) : undefined;
           const isSel = selected.has(s.id);
           return (
@@ -202,7 +204,10 @@ export const SourcesPanel = memo(function SourcesPanel({
                 openMenu(e, isSel ? menuItems() : menuFor(s));
               }}
               onKeyDown={(e) => {
-                if (e.key === "Enter") click(s.id, e);
+                if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                  e.preventDefault();
+                  click(s.id, e);
+                }
                 if (isMenuKey(e)) openMenu(e, menuItems());
               }}
             >
@@ -257,7 +262,7 @@ export const SourcesPanel = memo(function SourcesPanel({
       {
         label: folder ? "Refresh files" : "Refresh files (opened folders only)",
         icon: <RefreshCw size={14} />,
-        keys: "F5",
+        keys: keys.rescan,
         disabled: !folder,
         onSelect: onRescan,
       },
@@ -292,13 +297,13 @@ export const SourcesPanel = memo(function SourcesPanel({
   function menuFor(s: Source): MenuItem[] {
     return [
       { heading: s.name },
-      { label: s.ticked ? "Uncheck" : "Check", icon: s.ticked ? <Square size={14} /> : <CheckSquare size={14} />, keys: "Space", onSelect: () => onCheck([s.id], !s.ticked) },
+      { label: s.ticked ? "Uncheck" : "Check", icon: s.ticked ? <Square size={14} /> : <CheckSquare size={14} />, keys: keys.toggle_sources, onSelect: () => onCheck([s.id], !s.ticked) },
       { label: "Select all", icon: <ListChecks size={14} />, keys: "Ctrl+A", onSelect: () => onSelection({ ids, focus: s.id, anchor: ids[0] }) },
       { separator: true },
       ...groupItems([s.id]),
       { separator: true },
       { label: "Show in file manager", icon: <FolderOpen size={14} />, onSelect: () => showFile(s) },
-      { label: "Remove from project", icon: <Trash2 size={14} />, keys: "Delete", danger: true, onSelect: () => onRemove([s.id]) },
+      { label: "Remove from project", icon: <Trash2 size={14} />, keys: keys.remove_selected, danger: true, onSelect: () => onRemove([s.id]) },
     ];
   }
 });

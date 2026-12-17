@@ -4,6 +4,12 @@ Things to try on Windows, collected for one testing session at the end instead o
 
 Setup each time: in the Amberkit folder, `git pull`, then `powershell -ExecutionPolicy Bypass -File scripts\dev-setup.ps1`, then `scripts\run.bat`.
 
+## Keyboard shortcuts
+
+- [ ] In **Settings > Keyboard**, record a combination with Ctrl and Shift, a function key, Space and a punctuation key. Check Esc cancels recording. Search for an action and reassign a key owned by a hidden row. Check the hints and actions after reopening Amberkit.
+- [ ] Check normal typing, AltGr and Ctrl+Z in a text box. Try F2 on a Library item, Shift+F10 on a source, and Alt+Up on a layer.
+- [ ] Clear one shortcut and export to a folder with spaces and non-English characters. Reset all, import the file, and verify the cleared key stays unassigned. Cancel each picker and try exporting over a locked file. The original should survive a failed write.
+
 ## From milestone 1
 
 Milestone 1 was run on Windows once (a full model upscale worked). These came after that run.

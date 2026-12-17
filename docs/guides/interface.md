@@ -4,6 +4,18 @@ Amberkit's window has two sections along the top: **Work**, where jobs are set u
 
 Some of what is described here is still being built. Controls whose feature has not arrived yet say "Not wired yet" when you use them.
 
+## Keyboard shortcuts
+
+The keys in this guide are the defaults. Open **Settings > Keyboard** to see your current shortcuts. You can also search Settings by action or key, such as **Rescan** or **Ctrl+O**.
+
+Click a shortcut and press the new key combination. **Esc** cancels recording. If another action uses those keys, **Reassign** moves them to the new action and leaves the previous one unassigned. **Cancel** keeps both as they were. Changes take effect immediately and stay in place when you restart.
+
+Use **×** to clear a shortcut, the circular arrow to restore one default, or **Reset all** to review and restore every default. The gear button always opens Settings, even if you clear its shortcut.
+
+**Export** saves your entire keyboard layout to a TOML file, including unassigned actions. To use it on another machine, choose **Import**, review the changes and click **Apply changes**. Other preferences stay as they are. If a file contains conflicting keys or unknown actions, Amberkit explains the problem and leaves your shortcuts alone.
+
+Focused controls keep their usual keys. For example, **Ctrl+C** copies text in a text box and **F2** renames a focused Library item. **Tab** moves focus and **Shift+F10** opens a context menu. Some combinations, such as **Alt+F4**, are handled by the desktop before Amberkit can see them.
+
 ## Work
 
 **Sources** is on the left, the **editor** and queue are in the middle, and **Recipe** is on the right.

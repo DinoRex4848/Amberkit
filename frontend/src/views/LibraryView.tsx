@@ -1,3 +1,4 @@
+import { useShortcuts } from "../lib/shortcuts";
 import { useEffect, useState, type ReactNode } from "react";
 import { Box, Clapperboard, Copy, Download, FileCode, FolderOpen, Gauge, Globe, LayoutGrid, List, Pencil, Plus, RefreshCw, ScrollText, Trash2, Upload } from "lucide-react";
 import { CatalogDialog } from "../components/CatalogDialog";
@@ -94,6 +95,7 @@ export function LibraryView({
   /** Picture sizes of the open project's files, as "1920×1080". */
   sizes: string[];
 }) {
+  const { hint } = useShortcuts();
   const notify = useNotify();
   const [tab, setTabState] = useState<Tab>(lastTab);
   const [view, setViewState] = useState<View>(lastView);
@@ -306,7 +308,7 @@ export function LibraryView({
                       "info",
                       tab === "recipes" ? "Making a recipe" : tab === "filters" ? "Making a VS filter" : "Making an encoder profile",
                       tab === "recipes"
-                        ? "Set up the recipe in Work, then press the save button beside the recipe list (Ctrl+S)."
+                        ? `Set up the recipe in Work, then press the save button beside the recipe list${hint("save_recipe")}.`
                         : tab === "filters"
                           ? "In Work, choose Add layer > Custom script, write the script, then press Save as a new filter."
                           : "Set up the Encode part in Work, then press Save as profile in the Encode editor.",

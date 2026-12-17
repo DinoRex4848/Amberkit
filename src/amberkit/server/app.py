@@ -35,6 +35,8 @@ class ShellHooks(Protocol):
 
     def pick_files(self, title: str, start: str, filter: str) -> list[str]: ...
 
+    def save_shortcuts(self, text: str) -> str | None: ...
+
     def reveal(self, path: Path) -> None: ...
 
     def copy_image(self, data: bytes, path: Path) -> None: ...
@@ -187,6 +189,17 @@ def create_app(
             return {"values": store.reset(category)}
         except SettingsError as exc:
             raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/shortcuts/preview")
+    def preview_shortcuts(text: str = Body(..., embed=True)) -> dict:
+        return {"changes": plain(store.preview_shortcuts, text)}
+
+    @app.post("/api/shortcuts/export")
+    def export_shortcuts() -> dict:
+        text = store.export_shortcuts()
+        if shell is None:
+            return {"text": text}
+        return {"path": plain(shell.save_shortcuts, text)}
 
     @app.post("/api/shell/pick-folder")
     def pick_folder(title: str = Body("Choose a folder", embed=True), start: str = Body("", embed=True)) -> dict:

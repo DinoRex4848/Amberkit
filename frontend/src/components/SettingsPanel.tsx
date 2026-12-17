@@ -22,7 +22,9 @@ import {
   X,
 } from "lucide-react";
 import type { Category, PromptDef, Schema, Setting, Shortcut, Theme, Values, RecipeEntry } from "../lib/types";
-import { Eyebrow, Kbd, Select, Switch } from "./controls";
+import { useShortcuts } from "../lib/shortcuts";
+import { ShortcutTable } from "./ShortcutTable";
+import { Eyebrow, Select, Switch } from "./controls";
 import { ThemeCard } from "./ThemeCard";
 
 const ICONS: Record<string, ComponentType<{ size?: number }>> = {
@@ -47,6 +49,7 @@ interface Props {
   themes: Theme[];
   native: boolean;
   wiredShortcuts: Set<string>;
+  onShortcuts: (changes: Record<string, string>) => Promise<unknown>;
   /** For "Recipe for new projects". */
   recipes: RecipeEntry[];
   onChange: (key: string, value: unknown) => void;
@@ -131,6 +134,7 @@ export function SettingsPanel(props: Props) {
     return () => previous?.focus?.();
   }, []);
 
+  const { keys } = useShortcuts();
   const q = query.trim().toLowerCase();
   const matches = useMemo(() => {
     if (!q) return null;
@@ -139,13 +143,14 @@ export function SettingsPanel(props: Props) {
       const settings = cat.setting.filter(
         (s) => !["shortcuts", "prompts"].includes(s.kind) && (s.label + " " + s.help + " " + cat.label).toLowerCase().includes(q),
       );
-      const shortcuts =
-        cat.id === "keyboard" ? schema.shortcuts.filter((s) => (s.label + " " + s.keys).toLowerCase().includes(q)) : [];
+      const shortcuts = cat.id === "keyboard" ? schema.shortcuts.filter((s) =>
+        `keyboard shortcuts ${s.group} ${s.label} ${keys[s.id] || "unassigned"}`.toLowerCase().includes(q),
+      ) : [];
       const prompts = cat.id === "prompts" ? schema.prompts.filter((p) => (p.label + " " + p.example).toLowerCase().includes(q)) : [];
       if (settings.length || shortcuts.length || prompts.length) found.push({ cat, settings, shortcuts, prompts });
     }
     return found;
-  }, [q, schema]);
+  }, [q, schema, keys]);
 
   const current = schema.categories.find((c) => c.id === category) ?? schema.categories[0];
 
@@ -212,7 +217,7 @@ export function SettingsPanel(props: Props) {
                     {m.settings.map((s) => (
                       <SettingRow key={s.id} setting={s} {...props} />
                     ))}
-                    {m.shortcuts.length > 0 && <ShortcutTable shortcuts={m.shortcuts} wired={props.wiredShortcuts} />}
+                    {m.shortcuts.length > 0 && <ShortcutTable shortcuts={m.shortcuts} wired={props.wiredShortcuts} onShortcuts={props.onShortcuts} filtered />}
                     {m.prompts.map((p) => (
                       <PromptRow key={p.id} prompt={p} value={String(values[`prompts.${p.id}`] ?? "ask")} onChange={props.onChange} badge={!p.wired} />
                     ))}
@@ -237,7 +242,7 @@ function CategoryPage(props: Props & { page: Category }) {
     <section className="settings-section">
       <div className="settings-head">
         <h2>{category.label}</h2>
-        {!wired && category.id !== "keyboard" && <Unwired />}
+        {!wired && <Unwired />}
         <span className="grow" />
         {category.id !== "keyboard" && (
           <button className="btn small" onClick={() => props.onReset(category.id)} title={`Reset every ${category.label} setting to its default`}>
@@ -247,8 +252,8 @@ function CategoryPage(props: Props & { page: Category }) {
       </div>
       {special?.kind === "shortcuts" && (
         <>
-          <p className="help">Changing shortcuts here is not possible yet: rebinding, clash warnings, export and import are still to come.</p>
-          <ShortcutTable shortcuts={schema.shortcuts} wired={props.wiredShortcuts} />
+          <p className="help">Click a shortcut and press the new keys. Esc cancels. Use × to clear a shortcut or the arrow to restore its default.</p>
+          <ShortcutTable shortcuts={schema.shortcuts} wired={props.wiredShortcuts} onShortcuts={props.onShortcuts} />
         </>
       )}
       {special?.kind === "prompts" && (
@@ -391,31 +396,6 @@ function SettingRow(props: Props & { setting: Setting; badge?: boolean }) {
         {s.help && <span className="help">{s.help}</span>}
       </div>
       <div className="setting-control">{control}</div>
-    </div>
-  );
-}
-
-function ShortcutTable({ shortcuts, wired }: { shortcuts: Shortcut[]; wired: Set<string> }) {
-  const groups = [...new Set(shortcuts.map((s) => s.group))];
-  return (
-    <div className="shortcut-table">
-      {groups.map((g) => (
-        <div key={g}>
-          <div className="shortcut-group">
-            <Eyebrow small>{g.toUpperCase()}</Eyebrow>
-          </div>
-          {shortcuts
-            .filter((s) => s.group === g)
-            .map((s) => (
-              <div key={s.id} className="shortcut-row">
-                <span>{s.label}</span>
-                <span className="grow" />
-                {wired.has(s.id) ? <span className="works">WORKS</span> : <Unwired />}
-                <Kbd keys={s.keys} />
-              </div>
-            ))}
-        </div>
-      ))}
     </div>
   );
 }

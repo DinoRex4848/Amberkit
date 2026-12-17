@@ -70,12 +70,22 @@ Rule 6: things a user might add or change are data, not code.
 | --- | --- |
 | `themes/*.toml` | One file per color theme |
 | `settings.toml` | Every setting: category, label, kind, options, default, help text, whether it is wired yet |
-| `shortcuts.toml` | Every keyboard shortcut |
+| `shortcuts.toml` | Action IDs, groups, labels and default keys for [customizable shortcuts](../guides/interface.md#keyboard-shortcuts) |
 | `encoders.toml` | The video encoders offered in Simple mode and how their options are written |
 | `audio.toml` | The audio formats a track can be converted to in Tracks, and their bitrate presets by channel count |
 | `prompts.toml` | Every question the app can ask about the user's work (rule 16) |
 
 The Settings window is drawn entirely from `settings.toml`, `shortcuts.toml` and `prompts.toml`. Adding a setting means adding an entry there; the interface needs no change unless the setting is a new kind.
+
+Each shortcut adds a `keyboard.<action id>` setting. As with other settings, the user's `settings.toml` stores only overrides. An exported UTF-8 TOML file contains just the `[keyboard]` table with every action, including defaults. An empty string unassigns an action. An import can also be partial, leaving omitted keys unchanged.
+
+```toml
+[keyboard]
+rescan = "Ctrl+Shift+R"
+trim_clear = ""
+```
+
+Use one key with optional `Ctrl`, `Alt`, `Shift` modifiers in that order. The literal space and plus keys are `Space` and `Plus`. Arrow keys use `Left`, `Right`, `Up` and `Down`. The recorder and dispatcher both use the character produced by the keyboard layout. Import checks the complete resulting set before showing a preview. Applying the changes uses one settings update, which checks for conflicts again before saving.
 
 ### Server: `src/amberkit/server`
 

@@ -54,7 +54,6 @@ Release checks:
 
 Smaller gaps in what exists. Details in [follow-ups.md](follow-ups.md) where linked.
 
-- **Keyboard shortcuts:** rebinding, clash warnings, export and import. Settings > Keyboard says they are still to come; every shortcut in `data/shortcuts.toml` already works.
 - **The queue:** reordering jobs. Running more than one job at once was dropped from Settings before the release; it could come back for an engine build beside an encode.
 - **Cover pictures** are dropped with a warning; carry them as a Matroska attachment.
 - **Preview:** a tone-mapped view for HDR sources (preview only), and the frame after the layer being edited shown beside the script editor.

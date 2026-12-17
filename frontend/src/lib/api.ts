@@ -79,6 +79,8 @@ export const api = {
   audioCheck: (args: string) => call<{ ok: boolean; problems: ArgProblem[] }>("POST", "/api/audio/check", { args }),
   putSettings: (changes: Values) => call<{ values: Values }>("PUT", "/api/settings", { changes }),
   resetSettings: (category: string) => call<{ values: Values }>("POST", "/api/settings/reset", { category }),
+  previewShortcuts: (text: string) => call<{ changes: Record<string, string> }>("POST", "/api/shortcuts/preview", { text }),
+  exportShortcuts: () => call<{ text: string } | { path: string | null }>("POST", "/api/shortcuts/export"),
   pickFolder: (title: string, start = "") =>
     call<{ path: string | null }>("POST", "/api/shell/pick-folder", { title, start }),
   reveal: (target: "themes" | "settings" | "models" | "engines" | "recipes" | "profiles" | "filters") =>

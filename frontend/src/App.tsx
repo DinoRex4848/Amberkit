@@ -14,7 +14,7 @@ import { applyAppearance } from "./lib/appearance";
 import { useNotify } from "./lib/notify";
 import { ProjectSaves } from "./lib/projectSaves";
 import { ProgressProvider } from "./lib/progress";
-import { findShortcut, isControl, isTextEntry, isTyping } from "./lib/shortcuts";
+import { bindings, findShortcut, isControl, isTextEntry, isTyping, ShortcutContext, textEditingKey } from "./lib/shortcuts";
 import { isChanged, savedOf } from "./lib/recipes";
 import { namesOf, tracksChanged } from "./lib/names";
 import type { Bootstrap, FilterEntry, FilterUpdate, Layer, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe, RecipeEntry, RuntimeStatus, Skipped, Source, StartCheck, Theme, TrackChoice, Values } from "./lib/types";
@@ -82,8 +82,7 @@ const VIEW_SHORTCUTS = new Set([
   "frame_back", "frame_forward", "second_back", "second_forward", "trim_start", "trim_end", "trim_clear", "compare_mode",
 ]);
 
-/** Shortcuts that do something, marked WORKS in Settings > Keyboard: the ones the app handles itself, and the
- *  ones it passes to a view. */
+/** Actions the app handles or passes to a view. */
 const WIRED_SHORTCUTS = new Set([
   "section_work", "section_library", "settings", "open_folder", "start_queue", "toggle_sources", "rescan",
   "save_recipe", "remove_selected", "undo", "redo", ...VIEW_SHORTCUTS,
@@ -344,16 +343,29 @@ export function App() {
     [notify, refreshStarts],
   );
 
+  // A reassignment or import must be saved in one write. Keep the old keys
+  // active until it succeeds, including when the settings file is read-only.
+  const changeShortcuts = useCallback((changes: Record<string, string>) => {
+    const save = saveChain.current.then(() => api.putSettings(changes)).then(({ values }) => {
+      const saved = Object.fromEntries(Object.keys(changes).map((key) => [key, values[key]]));
+      setValues((v) => ({ ...v, ...saved }));
+    });
+    saveChain.current = save.catch((e: ApiError) => notify.push("danger", "Could not save shortcuts", e.message));
+    return saveChain.current;
+  }, [notify]);
+
   const resetCategory = useCallback(
-    (category: string) =>
-      api
-        .resetSettings(category)
+    (category: string) => {
+      const seq = ++saveSeq.current;
+      saveChain.current = saveChain.current
+        .then(() => api.resetSettings(category))
         .then((r) => {
-          setValues(r.values);
+          if (seq === saveSeq.current) setValues(r.values);
           if (category === "tracks") refreshStarts();
           notify.push("ok", "Settings reset to their defaults");
         })
-        .catch((e: ApiError) => notify.push("danger", "Could not reset", e.message)),
+        .catch((e: ApiError) => notify.push("danger", "Could not reset", e.message));
+    },
     [notify, refreshStarts],
   );
 
@@ -1173,15 +1185,14 @@ export function App() {
     [notify, tellSkipped],
   );
 
-  // Keyboard shortcuts, read from shortcuts.toml.
-  const shortcuts = boot?.schema.shortcuts;
+  const shortcuts = useMemo(() => bindings(boot?.schema.shortcuts ?? [], values), [boot, values]);
   useEffect(() => {
-    if (!shortcuts) return;
     const onKey = (e: KeyboardEvent) => {
       // A card, menu or field that already used the key keeps it.
       if (e.defaultPrevented) return;
-      const sc = findShortcut(e, shortcuts);
+      const sc = findShortcut(e, shortcuts.actions);
       if (!sc) return;
+      if (e.target instanceof Element && e.target.closest('.small-dialog, [role="menu"]')) return;
       const modified = e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.key);
       // Plain keys belong to whatever control has focus: Space presses a focused
       // button or switch, arrows move a slider, and so on.
@@ -1191,8 +1202,12 @@ export function App() {
       const keys = plainButton ? BUTTON_KEYS : CONTROL_KEYS;
       if (!modified && (isTyping(e.target) || (isControl(e.target) && keys.has(e.key)))) return;
       if (settingsOpen && sc.id !== "settings") return;
-      // In a text box, Ctrl+Z and Ctrl+Shift+Z undo typing, as they always do.
-      if ((sc.id === "undo" || sc.id === "redo") && isTextEntry(e.target)) return;
+      if (isTextEntry(e.target) && (textEditingKey(e) || sc.id === "undo" || sc.id === "redo")) return;
+      // Holding the recorded key must not close Settings or start another job.
+      if (e.repeat && !/^(frame_|second_|zoom_|layer_|undo$|redo$)/.test(sc.id)) {
+        e.preventDefault();
+        return;
+      }
       e.preventDefault();
       if (sc.id === "settings") setSettingsOpen((o) => !o);
       else if (sc.id === "section_work") setSection("work");
@@ -1230,6 +1245,7 @@ export function App() {
 
   return (
     <ProgressProvider enabled onConnection={onConnection} onQueue={onQueue} onLog={onLog} onWhenDone={onWhenDone}>
+    <ShortcutContext.Provider value={shortcuts}>
     <div className="app">
       <TopBar section={section} onSection={setSection} onOpenFolder={openFolder} onSettings={() => setSettingsOpen(true)} onStart={start} jobs={jobs} />
       {!connected && everConnected.current && (
@@ -1435,6 +1451,7 @@ export function App() {
           onCategory={setSettingsCategory}
           onNewTheme={newTheme}
           wiredShortcuts={WIRED_SHORTCUTS}
+          onShortcuts={changeShortcuts}
           recipes={recipes}
           onChange={changeSetting}
           onReset={resetCategory}
@@ -1444,6 +1461,7 @@ export function App() {
         />
       )}
     </div>
+    </ShortcutContext.Provider>
     </ProgressProvider>
   );
 }

@@ -38,5 +38,7 @@ test("only a partial output gets a trim warning, even for a restored range", () 
   assert.match(trimNotice([0, 98], 100), /frames 0–98/);
   assert.match(trimNotice([1, 99], 100), /frames 1–99/);
   assert.match(trimNotice([24, 24], 100, [24, 1]), /one frame at 0:01.000/);
-  assert.match(trimNotice([12, 35], 100, [24, 1]), /0:00.500–0:01.458.*Shift\+X/);
+  assert.match(trimNotice([1, 9], 100, undefined, ""), /click ×/);
+  assert.match(trimNotice([1, 9], 100, undefined, "K"), /press K/);
+  assert.match(trimNotice([12, 35], 100, [24, 1], "Shift+X"), /0:00.500–0:01.458.*Shift\+X/);
 });

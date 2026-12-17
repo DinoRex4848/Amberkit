@@ -26,6 +26,11 @@ MOVED = {
     "tracks.title_service_key": "metadata.title_service_key",
 }
 MAX_TEXT = 4000
+MODIFIERS = ("Ctrl", "Alt", "Shift")
+KEY_NAMES = {
+    "Space", "Plus", "Left", "Right", "Up", "Down", "Enter", "Backspace", "Delete",
+    "Home", "End", "PageUp", "PageDown", "Insert", *(f"F{i}" for i in range(1, 25)),
+}
 
 # Kinds that hold a single value in the settings file.
 VALUE_KINDS = {"choice", "recipe", "theme", "toggle", "number", "text", "folder"}
@@ -65,6 +70,10 @@ def load_schema() -> Schema:
             setting["id"] = key
             if setting["kind"] in VALUE_KINDS:
                 schema.settings[key] = setting
+    for shortcut in shortcuts:
+        key = f"keyboard.{shortcut['id']}"
+        shortcut["keys"] = _shortcut(shortcut["keys"])
+        schema.settings[key] = {"id": key, "kind": "shortcut", "default": shortcut["keys"]}
     for prompt in prompts:
         key = f"prompts.{prompt['id']}"
         schema.settings[key] = {
@@ -73,11 +82,46 @@ def load_schema() -> Schema:
             "default": "ask",
             "options": [{"value": "ask", "label": "Ask me"}, *prompt["answers"]],
         }
+    _check_shortcuts(schema, defaults(schema))
     return schema
 
 
 def defaults(schema: Schema) -> dict[str, Any]:
     return {key: s["default"] for key, s in schema.settings.items()}
+
+
+def _shortcut(value: Any) -> str:
+    """One key with optional modifiers, or the empty string to unbind."""
+    if value == "":
+        return ""
+    if isinstance(value, str) and len(value) <= 40:
+        *mods, name = value.split("+")
+        if len(name) == 1 and len(name.upper()) == 1:
+            name = name.upper()
+        single = len(name) == 1 and name.isprintable() and not name.isspace()
+        ordered = [mod for mod in MODIFIERS if mod in mods]
+        if len(ordered) == len(mods) and (single or name in KEY_NAMES):
+            keys = "+".join([*ordered, name])
+            if keys not in ("Alt+F4", "Shift+F10"):
+                return keys
+    raise SettingsError("Choose one key, optionally with Ctrl, Alt or Shift. Esc, Tab, Alt+F4 and Shift+F10 are reserved.")
+
+
+def _conflict(schema: Schema, values: dict[str, Any]) -> tuple[dict, dict] | None:
+    seen = {}
+    for shortcut in schema.shortcuts:
+        keys = values[f"keyboard.{shortcut['id']}"]
+        if keys and keys in seen:
+            return seen[keys], shortcut
+        seen[keys] = shortcut
+    return None
+
+
+def _check_shortcuts(schema: Schema, values: dict[str, Any]) -> None:
+    if pair := _conflict(schema, values):
+        a, b = pair
+        keys = values[f"keyboard.{a['id']}"]
+        raise SettingsError(f"{keys} is assigned to both “{a['label']}” and “{b['label']}”. Choose different keys.")
 
 
 def validate(schema: Schema, key: str, value: Any) -> Any:
@@ -86,7 +130,12 @@ def validate(schema: Schema, key: str, value: Any) -> Any:
     if setting is None:
         raise SettingsError(f"There is no setting called {key}.")
     kind = setting["kind"]
-    if kind in ("choice", "prompt"):
+    if kind == "shortcut":
+        try:
+            return _shortcut(value)
+        except SettingsError as exc:
+            raise SettingsError(f"Invalid shortcut for {key}. {exc}") from exc
+    elif kind in ("choice", "prompt"):
         allowed = [o["value"] for o in setting["options"]]
         if value not in allowed:
             raise SettingsError(f"{key} must be one of: {', '.join(map(str, allowed))}.")
@@ -154,11 +203,43 @@ class SettingsStore:
                     values[key] = validate(self.schema, key, value)
                 except SettingsError as exc:
                     self.problems.append(f"{exc} The default is used instead.")
+        # A manual edit can collide with a default. Restoring one key can in
+        # turn expose a second collision. Preserve unrelated customizations.
+        while pair := _conflict(self.schema, values):
+            a, b = pair
+            self.problems.append(f"“{a['label']}” and “{b['label']}” share a shortcut. Both use their defaults.")
+            for item in pair:
+                values[f"keyboard.{item['id']}"] = item["keys"]
         return values
 
     def values(self) -> dict[str, Any]:
         with self._lock:
             return dict(self._values)
+
+    def export_shortcuts(self) -> str:
+        values = self.values()
+        bindings = {s["id"]: values[f"keyboard.{s['id']}"] for s in self.schema.shortcuts}
+        return tomli_w.dumps({"keyboard": bindings})
+
+    def preview_shortcuts(self, text: str) -> dict[str, str]:
+        """Validate an import without saving. Missing actions keep their current keys."""
+        if len(text.encode("utf-8")) > 65536:
+            raise SettingsError("Choose a shortcuts file of 64 KB or less.")
+        try:
+            data = tomllib.loads(text.removeprefix("\ufeff"))
+        except (tomllib.TOMLDecodeError, RecursionError) as exc:
+            raise SettingsError("Could not read the shortcuts. Choose a valid TOML file.") from exc
+        table = data.get("keyboard")
+        if len(data) != 1 or not isinstance(table, dict) or not table:
+            raise SettingsError("Choose a shortcuts file containing only a [keyboard] section with shortcuts.")
+        changes = {}
+        for name, value in table.items():
+            key = f"keyboard.{name}"
+            if key not in self.schema.settings or self.schema.settings[key]["kind"] != "shortcut":
+                raise SettingsError(f"Unknown shortcut “{name}”. Check the action names in the file.")
+            changes[key] = validate(self.schema, key, value)
+        _check_shortcuts(self.schema, {**self.values(), **changes})
+        return changes
 
     def update(self, changes: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
@@ -177,6 +258,7 @@ class SettingsStore:
 
     def _commit(self, values: dict[str, Any]) -> None:
         """Save ``values``, and keep them only if the file was written."""
+        _check_shortcuts(self.schema, values)
         try:
             self._save(values)
         except OSError as exc:
