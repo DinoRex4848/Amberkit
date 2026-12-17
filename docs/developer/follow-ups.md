@@ -37,10 +37,6 @@ Keep HDR carries HDR10 static metadata (mastering display, content light level).
 
 ## Left from milestone 1
 
-### Variable frame rate sources (before release)
-
-Frames go to FFmpeg as Y4M, which has one frame rate. A variable-frame-rate source (some web and phone recordings) would drift out of sync with its audio. Before release: detect VFR in the probe and warn, or pass the source timestamps to the muxer (an MKV timestamps file through mkvmerge).
-
 ### Not wired in milestone 1
 
 - Reordering the queue. (Pause, as "pause after this job", and Run again are wired.)
@@ -76,10 +72,3 @@ Found by the review and left for later, with the reason.
 - **Cover pictures** are dropped with a warning. Carrying them means mapping the attached picture into Matroska as an attachment (`cover.jpg`).
 - **Windows: a worker whose app is killed** stops itself (it watches its stdin, see `worker._end_with_parent`). A Windows job object would be the belt-and-braces version, if this ever proves unreliable.
 - **Tests that need a GPU.** `queue.py`, `worker.py`, `vs_layers.py` and `trt_runtime.py` are covered by the end-to-end test and by hand, not by unit tests; an engine build and a model run in CI need a GPU runner.
-
-
-## From the milestone 2 review
-
-Found by the review and left for later, with the reason.
-
-- **A closing window sends its last change with `keepalive`,** which browsers cap at 64 KB per request. A project of a few hundred files with long names can be larger; then a change made in the last 700 ms before closing is lost. The shell could ask the page to save before it closes instead.

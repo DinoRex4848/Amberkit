@@ -426,3 +426,32 @@ def test_the_countdown_to_sleep_can_be_canceled_from_the_window(client, monkeypa
         assert session.when_done.cancel() is False  # it is stopped already
     finally:
         session.when_done.cancel()
+
+
+def test_close_after_large_project_save_rechecks_running_jobs(tmp_path, monkeypatch):
+    from amberkit.core import project
+
+    shell = FakeShell()
+    closed = []
+    shell.quit = lambda: closed.append(True)
+    app = create_app(TOKEN, web_dir=tmp_path, shell=shell)
+    session = app.state.session
+    session.project = project.Project("Large", tmp_path, [
+        project.SourceFile(f"s{i}", tmp_path / f"Episode {i}.mkv", None) for i in range(500)
+    ])
+    client = TestClient(app, base_url="http://127.0.0.1:1", headers=HDR)
+    files = {s.id: {"name": "A" * 150, "ticked": False} for s in session.project.sources}
+    files["s499"]["name"] = "Final change"
+    try:
+        result = client.post("/api/project/save", json={"groups": [], "files": files})
+        assert result.json()["saved"]
+        state = project.read_state(tmp_path / project.PROJECT_FILE)
+        assert state["files"]["Episode 499.mkv"]["name"] == "Final change"
+        assert len(state["files"]) == 500
+        monkeypatch.setattr(session.queue, "snapshot", lambda: [{"state": "running"}])
+        assert client.post("/api/shell/quit", json={"stopRunning": False}).json() == {"closing": False}
+        assert not closed
+        assert client.post("/api/shell/quit", json={"stopRunning": True}).json() == {"closing": True}
+        assert closed == [True]
+    finally:
+        session.close()

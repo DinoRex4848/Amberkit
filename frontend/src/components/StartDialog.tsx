@@ -4,6 +4,7 @@ import type { StartCheck } from "../lib/types";
 import { Checkbox, Eyebrow, Segmented } from "./controls";
 import { Dialog } from "./Dialog";
 
+export type StartPrompts = { lose: boolean; timing: boolean; existing: boolean; engines: boolean; inPlace: boolean };
 export type ExistingAnswer = "skip" | "overwrite" | "rename";
 
 /**
@@ -20,15 +21,16 @@ export function StartDialog({
 }: {
   check: StartCheck;
   /** Which prompts to show. */
-  ask: { lose: boolean; existing: boolean; engines: boolean; inPlace: boolean };
+  ask: StartPrompts;
   onStart: (existing: ExistingAnswer, remember: boolean) => void;
   onClose: () => void;
 }) {
   const [existing, setExisting] = useState<ExistingAnswer>("skip");
   const [remember, setRemember] = useState(false);
   const runnable = check.jobs - new Set(check.errors.map((e) => e.file)).size;
+  const warnings = [...(ask.timing ? check.timingWarnings : []), ...(ask.lose ? check.warnings : [])];
   const askable =
-    (ask.lose && check.warnings.length > 0) ||
+    warnings.length > 0 ||
     (ask.existing && check.existing.length > 0) ||
     (ask.engines && check.engines.length > 0) ||
     (ask.inPlace && (check.inPlace?.length ?? 0) > 0);
@@ -72,13 +74,13 @@ export function StartDialog({
             </ul>
           </section>
         )}
-        {ask.lose && check.warnings.length > 0 && (
+        {warnings.length > 0 && (
           <section>
             <Eyebrow small>
               <TriangleAlert size={12} className="warn-text" /> BEFORE YOU START
             </Eyebrow>
             <ul>
-              {check.warnings.map((w, i) => (
+              {warnings.map((w, i) => (
                 <li key={i}>{w}</li>
               ))}
             </ul>

@@ -220,10 +220,12 @@ def create_app(
         return {"opened": True, "path": str(folder)}
 
     @app.post("/api/shell/quit")
-    def quit_app() -> dict:
-        """Close the window: sent after the user confirmed closing while a job runs."""
+    def quit_app(stop_running: bool = Body(False, embed=True, alias="stopRunning")) -> dict:
+        """The window finished saving. Check again in case a job started during the save."""
         if shell is None:
             raise HTTPException(501, "Only the Amberkit window can be closed this way.")
+        if not stop_running and any(job["state"] == "running" for job in session.queue.snapshot()):
+            return {"closing": False}
         shell.quit()
         return {"closing": True}
 
@@ -504,8 +506,8 @@ def create_app(
         return session.when_done.state()
 
     @app.post("/api/queue/rerun")
-    def rerun(job: str = Body(..., embed=True)) -> dict:
-        return plain(session.rerun, job)
+    def rerun(job: str = Body(..., embed=True), accept_timing: bool = Body(False, alias="acceptTiming")) -> dict:
+        return plain(lambda: session.rerun(job, accept_timing=accept_timing))
 
     @app.post("/api/queue/cancel")
     def cancel(job: str = Body(..., embed=True)) -> dict:

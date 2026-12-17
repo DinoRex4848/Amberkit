@@ -10,12 +10,17 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 
 ### Canceling and closing
 
+- [ ] In a project with hundreds of long output names, change the last name and immediately press Alt+F4. Reopen the folder and check the name. Repeat while another save is in progress.
+- [ ] Lock the project file so Windows prevents replacement. Change a name and close. The window should stay open and explain the failure. Release the lock and close again. Check the new name on reopening. Also try **Close without saving** while locked and check that the prior file survives.
+
 - [ ] Start a model job and **cancel** it partway. The job says Canceled and the `.partial` file in the output folder disappears within a few seconds. (Windows keeps open files locked; Amberkit now retries the delete.)
 - [ ] Start a model job and **close Amberkit** mid-job. Amberkit's own dialog appears; choose **Stop it and close**. The window closes and the `.partial` file is gone.
 - [ ] Start a model job and **end Amberkit from Task Manager** (end the `python.exe` running the app). Within a few seconds the worker `python.exe` and `ffmpeg.exe` disappear from Task Manager too, and the GPU goes idle. (The worker watches for its app going away.)
 - [ ] Cancel a job while it says **Checking the output**: it ends as Canceled, not Done.
 
 ### Jobs
+
+- [ ] Start an upscale of a variable-frame-rate phone video and check that the warning names the file before work starts. Check **Run again** and a trim with video layers off. A full-length remux and an ordinary constant-rate file should give no timing warning. Remember the answer, then reset it under **Settings > Prompts**.
 
 - [ ] Open a **12-bit XYZ JPEG 2000** movie. Compare a frame before and after indexing, then run a short Crop → Model → Recover Detail upscale. Check that the preview colors agree and the output has BT.709 primaries, transfer and matrix.
 - [ ] Open a project with the old **DCP Color** filter. Check that it opens as **Preserve Colors → DCP correction** above Crop with the same settings. Try Test, both Color only positions and Strength 0. Check that a trimmed encode matches the Result preview and uses the correct frames.

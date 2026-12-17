@@ -411,6 +411,7 @@ export interface StartCheck {
   jobs: number;
   errors: { file: string; message: string }[];
   warnings: string[];
+  timingWarnings: string[];
   existing: string[];
   engines: string[];
   /** Outputs made before whose picture is kept (core/outputs.py): "done" (skipped), "rename", "names"

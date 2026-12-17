@@ -83,4 +83,4 @@ In a job, the trim cuts everything together: the video, and the audio, subtitles
 - When the video is copied (Encode off: a remux), it can only start at a keyframe, so the output starts at the keyframe before the In frame, with the audio and subtitles from the same moment. The check before the job says how many seconds early that is; an In frame on a keyframe starts exactly there. The check after the job expects the output to be longer by just that much.
 - Copied audio is cut at its own packets, a few milliseconds from the frame.
 
-Trims assume a constant frame rate, as Amberkit's jobs do today (variable frame rate sources are a [follow-up](../developer/follow-ups.md#variable-frame-rate-sources-before-release)).
+Amberkit uses the average frame rate to convert trim points into times. If the frame rate varies, the cut can miss the selected frame. Amberkit [checks frame timing before you start](video-pipeline.md#timing-shape-and-size).

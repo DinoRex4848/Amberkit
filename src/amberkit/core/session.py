@@ -16,6 +16,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 
 from . import catalog, convert, encode_bench, engines, filters, models, outputs, paths, pipeline, probe, profiles, project, recipes, titles, tools, tracks
 from .models import Model
@@ -93,6 +94,7 @@ class Session:
         self._last_id = 0
         #: Why the open folder's project file must not be written (it could not be read), or "".
         self._save_blocked = ""
+        self._project_write_lock = threading.Lock()
         self._warned: set[str] = set()
         #: Scripts read from a project or recipe file that the user has not trusted yet (sha-256 hashes).
         self._untrusted: set[str] = set()
@@ -1132,6 +1134,12 @@ class Session:
             return None
         return project.project_file(self.project.folder, str(self.settings().get("storage.project_files") or "beside"))
 
+    def _write_project(self, target: Path) -> None:
+        # A job can finish as the window saves. Serialize both the snapshot and its .partial file.
+        current = self.project
+        with self._project_write_lock:
+            project.write_state(target, project.state_of(current, recipes.compact))
+
     def save_project(self, groups: list[dict], files: dict[str, dict]) -> dict[str, Any]:
         """Take the window's choices (groups with their recipes; per file: group, checkbox state, names, unchecked tracks)
         and keep them in the project file. Returns where it went, or why it could not be saved."""
@@ -1158,7 +1166,7 @@ class Session:
         if self._save_blocked:
             return {"saved": "", "message": self._save_blocked}
         try:
-            project.write_state(target, project.state_of(self.project, recipes.compact))
+            self._write_project(target)
         except OSError as exc:
             return {"saved": "", "message": f"The project could not be saved in {target.parent} ({exc.strerror}). "
                                             "Settings > Storage > Project files can keep it in Amberkit's data "
@@ -1177,7 +1185,7 @@ class Session:
         target = self._project_file()
         if removed and target is not None and not self._save_blocked:
             try:
-                project.write_state(target, project.state_of(self.project, recipes.compact))
+                self._write_project(target)
             except OSError:
                 pass  # the window already says when the project cannot be saved
         if removed:
@@ -1317,7 +1325,24 @@ class Session:
             return self.list_models()
         raise SessionError(f"Amberkit cannot rename a {kind}.")
 
-    def rerun(self, job_id: str) -> dict[str, Any]:
+    def _timing_warning(self, src: project.SourceFile, uses_vs: bool, trim: list[int] | None) -> str:
+        info = src.info
+        if not info or not (uses_vs or (trim and trim != [0, info.frames - 1])):
+            return ""
+        variable = probe.variable_frame_rate(info, self.tool("ffprobe"))
+        if variable is False:
+            return ""
+        reason = ("appears to have a variable frame rate" if variable else
+                  "could not be checked for a variable frame rate")
+        if uses_vs:
+            risk = ("Video layers use a fixed frame rate, so audio or subtitles may go out of sync. "
+                    "Use a copy with a constant frame rate to keep them in sync.")
+        else:
+            risk = ("Trim points use the average frame rate and may miss the frames you selected. "
+                    "Clear the trim or use a copy with a constant frame rate.")
+        return f"{src.path.name} {reason}. {risk}"
+
+    def rerun(self, job_id: str, *, accept_timing: bool = False) -> dict[str, Any]:
         """Queue a finished, failed or canceled job again, with the recipe and names it had."""
         job = self.queue.job(job_id)
         if job.kind == "encode_benchmark" and job.bench:
@@ -1333,6 +1358,10 @@ class Session:
         src = next((s for s in self.project.sources if s.path == job.path and not s.removed), None)
         if src is None:
             raise SessionError(f"{job.path.name} is not in the open project anymore. Open its folder again.")
+        if not accept_timing and self.settings().get("prompts.variable_frame_rate") != "continue":
+            warning = self._timing_warning(src, bool(pipeline.active_layers(job.recipe)), job.trim)
+            if warning:
+                return {"queued": 0, "skipped": [], "timingWarning": warning}
         names = {src.id: {"name": job.out_name, "title": job.out_title, "drop": job.drop, "trim": job.trim,
                           "tracks": job.tracks}}
         # It was asked for by name, so it runs again in full, and an output it wrote last time is replaced:
@@ -1389,7 +1418,7 @@ class Session:
         target = self._project_file()
         if target is not None and not self._save_blocked and self.project.folder is not None:
             try:
-                project.write_state(target, project.state_of(self.project, recipes.compact))
+                self._write_project(target)
             except OSError:
                 pass
 
@@ -1402,7 +1431,8 @@ class Session:
         errors, warnings, existing, engines_needed = [], [], [], {}
         kept: list[dict[str, str]] = []
         in_place: list[str] = []
-        for src, plan, _, _ in plans:
+        timing_warnings: list[str] = []
+        for src, plan, _, given in plans:
             problem = self._busy(src, plan)
             if problem:
                 errors.append({"file": src.path.name, "message": problem})
@@ -1419,6 +1449,10 @@ class Session:
             if earlier and earlier[0] != outputs.FULL:
                 kept.append({"file": src.path.name, "output": earlier[2].name, "route": earlier[0], "why": earlier[1]})
                 continue  # nothing to build or ask: the picture is kept
+            if not plan.errors:
+                warning = self._timing_warning(src, plan.route == pipeline.ROUTE_VS, given["trim"])
+                if warning:
+                    timing_warnings.append(warning)
             if plan.output.exists():
                 existing.append(plan.output.name)
             for need in plan.engines:
@@ -1428,7 +1462,8 @@ class Session:
             for problem in runtime["problems"]:
                 errors.insert(0, {"file": "", "message": problem})
         return {"jobs": len(plans), "errors": errors, "warnings": warnings, "existing": existing,
-                "engines": list(engines_needed.values()), "kept": kept, "inPlace": in_place}
+                "engines": list(engines_needed.values()), "kept": kept, "inPlace": in_place,
+                "timingWarnings": timing_warnings}
 
     def start(self, source_ids: list[str] | None = None, recipe: dict | None = None, existing: str = "overwrite",
               names: dict | None = None, *, batches: list[dict] | None = None, force: bool = False) -> dict[str, Any]:

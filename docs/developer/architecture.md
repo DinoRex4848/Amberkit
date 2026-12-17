@@ -101,7 +101,7 @@ A FastAPI app (`app.py`), run by Uvicorn in a background thread (`runner.py`).
 | `GET /api/models`, `POST /api/models/add` | List models; add an `.onnx`, or queue converting weights |
 | `POST /api/models/engine` | Queue an engine build by hand: `{"model": "…", "width": 1920, "height": 1080}` |
 | `GET /api/runtime` | FFmpeg, VapourSynth, TensorRT and GPU, with plain-language problems |
-| `POST /api/queue/check` | What starting jobs involves: problems, warnings, existing outputs, engines to build |
+| `POST /api/queue/check` | What starting jobs involves: problems, warnings, frame timing warnings (`timingWarnings`), existing outputs, engines to build |
 | `POST /api/queue/start` | Queue jobs: `{"sources": […], "recipe": {…}, "existing": "skip"}`, or for several groups `{"batches": [{"sources", "recipe", "names"}, …], "existing": …}` |
 | `POST /api/queue/cancel`, `/remove`, `/clear` | Change the queue |
 | `POST /api/project/remove` | Take files out of the project (remembered in the project file) |
@@ -123,7 +123,7 @@ A FastAPI app (`app.py`), run by Uvicorn in a background thread (`runner.py`).
 A `QMainWindow` holding a `QWebEngineView`. It starts the server, then loads `http://127.0.0.1:<port>/?token=…`.
 
 - **Native pickers.** The page cannot open a native folder or file dialog, so it asks the server, and the server asks the window through `ShellHooks`. The dialog runs on the Qt thread; the server thread waits for the answer.
-- **Closing while a job runs** asks first, then stops the queue, which ends the worker and deletes its unfinished output.
+- **Closing the window** calls the page's `__amberkitAskClose` hook. If a job is running, the page asks whether to stop it. The page waits for pending project saves, sends the latest edit with a normal request, and calls `POST /api/shell/quit` once saving succeeds or the user explicitly discards the edit. The server checks again for running work before ending the session. The shell timeout covers only the initial acknowledgment. Browser tabs still use a best-effort `pagehide` save with a 64 KB request limit.
 - **Notifications.** When the queue finishes and Amberkit is not the window in front, the taskbar entry asks for attention and a desktop notification is shown: through the freedesktop notification service on Linux (`shell/notify.py`, with `busctl` or `notify-send`, since a Qt tray icon shows nothing on desktops without a tray), and as a tray icon's message on Windows.
 - **Locked down.** A request interceptor blocks anything that is not the loopback server. Links elsewhere open in the system browser. The profile is off the record, and permissions such as camera and screen capture are denied.
 - **Qt is optional for the core.** PySide6 is the `desktop` extra and is imported only when the window opens. `amberkit serve` runs without it.

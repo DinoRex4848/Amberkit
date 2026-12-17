@@ -57,7 +57,7 @@ Still open: where the prompt lives when a package fails to install (no internet,
 Release checks:
 
 - Run the whole [Windows checklist](windows-checks.md) on Windows.
-- The items marked for the release in [follow-ups.md](follow-ups.md): G-Sync dropping the monitor to about 50 Hz on Windows, checking the Advanced encoder allowlist against the pinned FFmpeg, and variable-frame-rate sources (warn, or keep their timestamps).
+- Check [G-Sync on Windows and the Advanced encoder allowlist](follow-ups.md) against the release builds.
 
 ## Unfinished in the app
 
@@ -67,7 +67,6 @@ Smaller gaps in what exists. Details in [follow-ups.md](follow-ups.md) where lin
 - **The queue:** reordering jobs. Running more than one job at once was dropped from Settings before the release; it could come back for an engine build beside an encode.
 - **Cover pictures** are dropped with a warning; carry them as a Matroska attachment.
 - **Preview:** a tone-mapped view for HDR sources (preview only), and the frame after the layer being edited shown beside the script editor.
-- **Saving on close:** a change made in the last moment before closing a very large project can be lost (follow-ups, milestone 2 review).
 - **Startup:** the last folder is probed before the window shows; for very large folders, probe in the background.
 - **Which side holds a job back, during a job:** the encoder benchmark (right-click Encode) measures the encoder alone, beside each model's benchmark. A job could also show live whether VapourSynth or FFmpeg is waiting on the other.
 

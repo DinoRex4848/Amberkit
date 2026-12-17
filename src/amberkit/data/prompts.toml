@@ -43,6 +43,15 @@ answers = [
 ]
 
 [[prompt]]
+id = "variable_frame_rate"
+wired = true
+label = "A variable frame rate could affect sync or trimming"
+example = "This video appears to have a variable frame rate. Video layers may put audio or subtitles out of sync."
+answers = [
+  { value = "continue", label = "Always continue" },
+]
+
+[[prompt]]
 id = "engine_build"
 wired = true
 label = "An engine has to be built before a job can start"

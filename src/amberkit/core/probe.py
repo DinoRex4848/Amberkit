@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import functools
-
 import json
+import subprocess
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
@@ -151,6 +151,47 @@ class MediaInfo:
     def layout_key(self) -> tuple:
         """Files whose audio and subtitle tracks match share a track layout."""
         return tuple((t.kind, t.lang, t.fmt, t.title) for t in self.tracks) + (self.attachments > 0, self.chapters > 0)
+
+
+def variable_frame_rate(info: MediaInfo, ffprobe: Path) -> bool | None:
+    """Check presentation times before a timing-sensitive job. None means timing could not be checked."""
+    try:
+        st = info.path.stat()
+        return _sample_timing(info.path, st.st_mtime_ns, st.st_size, ffprobe, info.video_index,
+                              info.duration, info.frames, info.b_frames)
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, IndexError):
+        return None
+
+
+@functools.lru_cache(maxsize=512)
+def _sample_timing(path: Path, _mtime: int, _size: int, ffprobe: Path, stream: int,
+                   duration: float, frames: int, b_frames: bool) -> bool | None:
+    # Average and nominal rates can match even on variable-rate Matroska files. Sample packets
+    # without decoding, in one process, only for files whose picture or trim will use a fixed rate.
+    count = 256
+    starts = [""]
+    if frames > count and duration > 0:
+        starts.append(f"{duration * 0.5:.6f}")
+        if frames > 4 * count:
+            starts.append(f"{duration * 0.9:.6f}")
+    intervals = ",".join(f"{start}%+#{count}" for start in starts)
+    result = tools.run([ffprobe, "-v", "error", "-select_streams", str(stream), "-read_intervals", intervals,
+                        "-show_entries", "packet=pts", "-of", "json", path], timeout=15)
+    if result.returncode:
+        return None
+    packets = json.loads(result.stdout)["packets"]
+    gaps = []
+    for offset in range(0, len(packets), count):
+        # Each seek starts a new sample. B-frames arrive out of presentation order, and a partial
+        # group of pictures at a seek or cutoff may lack the frames around its reference frames.
+        times = sorted(int(p["pts"]) for p in packets[offset:offset + count])
+        if b_frames and len(times) > 32:
+            times = times[8:-8]
+        gaps.extend(b - a for a, b in zip(times, times[1:]))
+    if len(gaps) < 2:
+        return False if 0 < frames <= 2 else None
+    # Rounding a constant cadence to the container clock can alternate by one tick (41/42 ms).
+    return max(gaps) - min(gaps) > 1
 
 
 def keyframe_before(path: Path, ffprobe: Path, stream: int, seconds: float) -> float:

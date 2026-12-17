@@ -84,7 +84,7 @@ export const api = {
     call<{ opened: boolean; path: string }>("POST", "/api/shell/reveal", { target }),
   pickFiles: (title: string, kind: "videos" | "models" | "toml", start = "") =>
     call<{ paths: string[] }>("POST", "/api/shell/pick-files", { title, kind, start }),
-  quit: () => call<{ closing: boolean }>("POST", "/api/shell/quit", {}),
+  quit: (stopRunning: boolean) => call<{ closing: boolean }>("POST", "/api/shell/quit", { stopRunning }),
   copyImage: async (png: Blob, name: string): Promise<{ copied: boolean; path: string }> => {
     let response: Response;
     try {
@@ -196,7 +196,8 @@ export const api = {
     call<Record<string, unknown>>("POST", "/api/library/rename", { kind, id, name, description }),
   pauseQueue: (paused: boolean) => call<{ paused: boolean }>("POST", "/api/queue/pause", { paused }),
   cancelWhenDone: () => call<{ action: string; at: number }>("POST", "/api/queue/when-done/cancel"),
-  rerunJob: (job: string) => call<{ queued: number; skipped: Skipped[] }>("POST", "/api/queue/rerun", { job }),
+  rerunJob: (job: string, acceptTiming = false) =>
+    call<{ queued: number; skipped: Skipped[]; timingWarning?: string }>("POST", "/api/queue/rerun", { job, acceptTiming }),
   cancelJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/cancel", { job }),
   removeJob: (job: string) => call<{ queue: QueueItem[] }>("POST", "/api/queue/remove", { job }),
   clearFinished: () => call<{ queue: QueueItem[] }>("POST", "/api/queue/clear", {}),

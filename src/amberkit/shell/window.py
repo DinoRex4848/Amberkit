@@ -93,7 +93,7 @@ class Bridge(QObject):
         self._notify.emit(title, text)
 
     def quit(self) -> None:
-        """The user confirmed closing in the page's own dialog."""
+        """The page finished saving and the user approved stopping any running job."""
         self._quit.emit()
 
     @Slot()
@@ -233,39 +233,46 @@ class Window(QMainWindow):
         self.view.setUrl(QUrl(f"{server.origin}/?token={token}"))
 
     close_confirmed = False
+    _asking_close = False
 
     def closeEvent(self, event):  # noqa: N802
         session = self.server.server.config.app.state.session
         running = [j for j in session.queue.snapshot() if j["state"] == "running"]
-        if running and not self.close_confirmed:
-            # Ask in the page, in Amberkit's own dialog; its answer comes back through /api/shell/quit.
-            # If the page cannot answer (still loading, or stuck), fall back to a system dialog.
+        if not self.close_confirmed:
+            # The page acknowledges immediately, then saves and calls /api/shell/quit.
+            # The timeout only covers a missing acknowledgment, never the save itself.
             event.ignore()
-            name = running[0]["name"]
+            if self._asking_close:
+                return
+            self._asking_close = True
+            answered_once = False
 
-            state = {"done": False}
-
-            def answered(handled) -> None:
-                # Once only: from the page, or from the timer if a crashed page never answers.
-                if state["done"]:
+            def answered(handled=None) -> None:
+                nonlocal answered_once
+                if answered_once or self.close_confirmed:
                     return
-                state["done"] = True
+                answered_once = True
+                self._asking_close = False
                 if handled is True:
                     return
-                answer = QMessageBox.question(
-                    self, "A job is running",
-                    f"{name} is still running. Closing Amberkit stops it, and its unfinished output is "
-                    "deleted. Close anyway?",
-                )
-                if answer == QMessageBox.StandardButton.Yes:
-                    self.close_confirmed = True
-                    self.close()
+                # Before the page has loaded there is no project edit to flush.
+                if running or handled is not False:
+                    warning = "Amberkit could not confirm that your latest changes were saved."
+                    if running:
+                        warning += f" Closing stops {running[0]['name']} and deletes its unfinished output."
+                    if QMessageBox.question(self, "Close Amberkit?", warning + " Close anyway?",
+                                            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                            QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                        return
+                self.close_confirmed = True
+                QTimer.singleShot(0, self.close)
 
             self.page.runJavaScript(
-                "typeof window.__amberkitAskClose === 'function' ? (window.__amberkitAskClose(), true) : false",
+                "typeof window.__amberkitAskClose === 'function' ? "
+                f"(window.__amberkitAskClose({'true' if running else 'false'}), true) : false",
                 0, answered,
             )
-            QTimer.singleShot(2000, lambda: answered(False))
+            QTimer.singleShot(2000, answered)
             return
         session.close()
         self.server.stop()

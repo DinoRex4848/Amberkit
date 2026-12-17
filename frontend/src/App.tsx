@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CircleAlert, TriangleAlert, Unplug } from "lucide-react";
 import { SettingsPanel } from "./components/SettingsPanel";
-import { StartDialog, type ExistingAnswer } from "./components/StartDialog";
+import { StartDialog, type ExistingAnswer, type StartPrompts } from "./components/StartDialog";
 import { Dialog } from "./components/Dialog";
 import { NameDialog } from "./components/NameDialog";
 import { WhenDoneDialog } from "./components/WhenDoneDialog";
@@ -12,6 +12,7 @@ import type { CompareMode } from "./components/PreviewStage";
 import { api, ApiError, type StartBatch } from "./lib/api";
 import { applyAppearance } from "./lib/appearance";
 import { useNotify } from "./lib/notify";
+import { ProjectSaves } from "./lib/projectSaves";
 import { ProgressProvider } from "./lib/progress";
 import { findShortcut, isControl, isTextEntry, isTyping } from "./lib/shortcuts";
 import { isChanged, savedOf } from "./lib/recipes";
@@ -134,7 +135,7 @@ export function App() {
   const [log, setLog] = useState<LogLine[]>([]);
   const [models, setModels] = useState<ModelsInfo>({ models: [], problems: [], folder: "" });
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
-  const [startCheck, setStartCheck] = useState<{ check: StartCheck; batches: StartBatch[]; ask: { lose: boolean; existing: boolean; engines: boolean; inPlace: boolean }; existing: ExistingAnswer } | null>(null);
+  const [startCheck, setStartCheck] = useState<{ check: StartCheck; batches: StartBatch[]; ask: StartPrompts; existing: ExistingAnswer } | null>(null);
   const everConnected = useRef(false);
   const modelJobsDone = useRef(new Set<string>());
   const [closeAsk, setCloseAsk] = useState(false);
@@ -146,18 +147,9 @@ export function App() {
   const [remember, setRemember] = useState(false);
   useEffect(() => setRemember(false), [confirm]);
   // The project as last saved (or opened), so opening a folder writes nothing until something changes.
-  const savedState = useRef("");
+  const saves = useRef(new ProjectSaves());
   // Undo and redo: snapshots of recipes and groups. Quick runs of changes (a slider drag) are one step.
   const history = useRef<{ past: string[]; future: string[]; last: string; burst?: number; applying: boolean }>({ past: [], future: [], last: "", applying: false });
-
-  // The window asks here before closing while a job runs (see shell/window.py).
-  useEffect(() => {
-    const w = window as unknown as { __amberkitAskClose?: () => void };
-    w.__amberkitAskClose = () => setCloseAsk(true);
-    return () => {
-      delete w.__amberkitAskClose;
-    };
-  }, []);
 
   useEffect(() => {
     api
@@ -167,7 +159,7 @@ export function App() {
         setValues(b.settings.values);
         setThemes(b.themes.themes);
         setProjectState(b.project);
-        savedState.current = JSON.stringify(projectState(b.project));
+        saves.current.saved = JSON.stringify(projectState(b.project));
         setRecipes(b.project.recipes);
         setProfiles(b.profiles);
         setFilters(b.filters.filters);
@@ -378,7 +370,7 @@ export function App() {
   );
 
   const showProject = useCallback((p: Project, lines: LogLine[]) => {
-    savedState.current = JSON.stringify(projectState(p));
+    saves.current.saved = JSON.stringify(projectState(p));
     history.current = { past: [], future: [], last: "", applying: false };
     setRecipes(p.recipes);
     if (p.filterUpdates?.length)
@@ -414,21 +406,63 @@ export function App() {
     },
     [],
   );
-  const saveProject = useCallback((p: Project) => {
+  const saveProject = useCallback(async (p: Project, closing = false) => {
+    if (!p.path) return "";
     const state = projectState(p);
-    const text = JSON.stringify(state);
-    if (!p.path || text === savedState.current) return Promise.resolve();
-    return api
-      .saveProject(state.groups, state.files)
-      .then((r) => {
-        savedState.current = text;
-        if (r.message && !saveWarned.current) {
-          saveWarned.current = true; // once per session: it would repeat on every change
-          notify.push("warn", "The project is not being saved", r.message);
-        }
-      })
-      .catch(() => undefined);
+    const message = await saves.current.save(state, () => api.saveProject(state.groups, state.files));
+    if (message && !closing && !saveWarned.current) {
+      saveWarned.current = true;
+      notify.push("warn", "The project is not being saved", message);
+    }
+    return message;
   }, [notify]);
+
+  // The desktop shell keeps the page and server alive until we explicitly ask it to quit.
+  const closing = useRef(false);
+  const latestProject = useRef(project);
+  const finishClose = useCallback(async (stopRunning: boolean, discard?: Project) => {
+    if (closing.current) return;
+    closing.current = true;
+    try {
+      await saveChain.current;
+      let current = latestProject.current;
+      while (current?.path && current !== discard && valuesRef.current["storage.project_files"] !== "off") {
+        const message = await saveProject(current, true);
+        if (current !== latestProject.current) {
+          current = latestProject.current;
+          continue;
+        }
+        if (message) {
+          closing.current = false;
+          const failed = current;
+          notify.push("danger", "Could not save the project", message, {
+            label: "Close without saving",
+            run: () => void finishClose(stopRunning, failed),
+          });
+          return;
+        }
+        break;
+      }
+      if (!(await api.quit(stopRunning)).closing) {
+        closing.current = false;
+        setCloseAsk(true); // A job started while the project was being saved.
+      }
+    } catch (error) {
+      closing.current = false;
+      notify.push("danger", "Could not close", (error as Error).message);
+    }
+  }, [notify, saveProject]);
+
+  useLayoutEffect(() => {
+    latestProject.current = project;
+    if (!project || !boot?.shell.native) return;
+    const w = window as Window & { __amberkitAskClose?: (running: boolean) => void };
+    w.__amberkitAskClose = (running) => {
+      if (running) setCloseAsk(true);
+      else void finishClose(false);
+    };
+    return () => { delete w.__amberkitAskClose; };
+  }, [project, finishClose, boot?.shell.native]);
 
   const openPath = useCallback(
     async (path: string) => {
@@ -453,20 +487,21 @@ export function App() {
       if (!paths.length) return;
       // The core only knows the window's choices once they are saved, which loose files never are: send them
       // first, or the reply would bring back the starting recipe, checkbox states and names.
-      if (project) {
+      if (project?.path) await saveProject(project);
+      else if (project) {
         const state = projectState(project);
         await api.saveProject(state.groups, state.files);
       }
       const r = await api.addFiles(paths);
       const known = new Set(project?.sources.map((s) => s.id) ?? []);
       const next = adoptArrangements(r.project, (s) => !known.has(s.id));
-      savedState.current = JSON.stringify(projectState(r.project));
+      saves.current.saved = JSON.stringify(projectState(r.project));
       setProjectState(next);
       setLog(r.log);
     } catch (e) {
       notify.push("danger", "Could not add those files", (e as ApiError).message);
     }
-  }, [values, notify, project]);
+  }, [values, notify, project, saveProject]);
 
   const addModel = useCallback(async (): Promise<string | null> => {
     try {
@@ -514,17 +549,18 @@ export function App() {
   useEffect(() => {
     if (!project?.path) return;
     const t = window.setTimeout(() => void saveProject(project), 700);
-    // Closing the window inside the wait would lose the last change: send it as the page goes.
+    // A regular browser tab has no native close handshake. Keep its best-effort fallback.
+    if (boot?.shell.native) return () => window.clearTimeout(t);
     const flush = () => {
       const state = projectState(project);
-      if (JSON.stringify(state) !== savedState.current) void api.saveProject(state.groups, state.files, true).catch(() => undefined);
+      if (JSON.stringify(state) !== saves.current.saved) void api.saveProject(state.groups, state.files, true).catch(() => undefined);
     };
     window.addEventListener("pagehide", flush);
     return () => {
       window.clearTimeout(t);
       window.removeEventListener("pagehide", flush);
     };
-  }, [project, saveProject]);
+  }, [project, saveProject, boot?.shell.native]);
 
   // ---------------------------------------------------------------- undo and redo
 
@@ -960,6 +996,7 @@ export function App() {
       const remembered = String(values["prompts.output_exists"] ?? "ask");
       const existing = (standing !== "ask" ? standing : remembered !== "ask" ? remembered : "") as ExistingAnswer | "";
       const ask = {
+        timing: values["prompts.variable_frame_rate"] !== "continue",
         lose: values["prompts.would_lose"] !== "continue",
         existing: !existing,
         engines: values["prompts.engine_build"] !== "build",
@@ -967,6 +1004,7 @@ export function App() {
       };
       const needed =
         check.errors.length > 0 ||
+        (ask.timing && check.timingWarnings.length > 0) ||
         (ask.lose && check.warnings.length > 0) ||
         (ask.existing && check.existing.length > 0) ||
         (ask.engines && check.engines.length > 0) ||
@@ -985,6 +1023,7 @@ export function App() {
       const existing = ask.existing ? answer : startCheck.existing;
       setStartCheck(null);
       if (remember) {
+        if (ask.timing && check.timingWarnings.length) changeSetting("prompts.variable_frame_rate", "continue");
         if (ask.lose && check.warnings.length) changeSetting("prompts.would_lose", "continue");
         if (ask.existing && check.existing.length) changeSetting("prompts.output_exists", answer);
         if (ask.engines && check.engines.length) changeSetting("prompts.engine_build", "build");
@@ -1112,11 +1151,19 @@ export function App() {
       else if (action === "remove" && job) api.removeJob(job.id).then(done).catch(fail);
       else if (action === "clear") api.clearFinished().then(done).catch(fail);
       else if (action === "pause" || action === "resume") api.pauseQueue(action === "pause").then(done).catch(fail);
-      else if (action === "rerun" && job)
-        api
-          .rerunJob(job.id)
-          .then((r) => tellSkipped(r.skipped))
-          .catch(fail);
+      else if (action === "rerun" && job) {
+        const rerun = (accepted: boolean) => api.rerunJob(job.id, accepted).then((r) => {
+          if (!r.timingWarning) return tellSkipped(r.skipped);
+          setConfirm({
+            title: "Run this job again?",
+            body: r.timingWarning,
+            action: "Run again",
+            run: () => void rerun(true),
+            remember: { key: "prompts.variable_frame_rate", yes: "continue", no: "ask" },
+          });
+        }).catch(fail);
+        void rerun(false);
+      }
       else if (action === "show" && job?.output)
         api
           .showFile(job.output)
@@ -1301,7 +1348,7 @@ export function App() {
                 className="btn danger"
                 onClick={() => {
                   setCloseAsk(false);
-                  api.quit().catch((e: ApiError) => notify.push("danger", "Could not close", e.message));
+                  void finishClose(true);
                 }}
               >
                 Stop it and close

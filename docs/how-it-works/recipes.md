@@ -92,6 +92,8 @@ Settings > Storage > **Project files** chooses where the file goes:
 - **In Amberkit's data folder**: under `projects`, so the video folder is never written to. Use this for read-only or shared folders.
 - **Do not save projects**: every open starts from the recipe for new projects.
 
-If the file cannot be written (a read-only folder), Amberkit says so once and keeps working.
+The desktop window waits for the last project save before it closes, even if you just made a change in a large folder. If the save fails, Amberkit stays open and explains why. Fix the problem or change **Settings > Storage > Project files** to **In Amberkit’s data folder**, then close again to retry. Choose **Close without saving** only if you are willing to lose the unsaved changes.
+
+If you use `amberkit serve` in a regular browser, give autosave time to finish before closing the tab. The browser limits how much data a closing tab can send.
 
 The recipe a folder starts with the first time is Settings > Defaults > **Recipe for new projects**, which lists your own recipes too. Loose files (added rather than opened as a folder) are not saved to a file, but adding more keeps the recipe and choices already made.

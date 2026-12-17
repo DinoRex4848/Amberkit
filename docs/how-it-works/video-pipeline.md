@@ -56,6 +56,12 @@ The script is a plain `.vpy` file. The **Report** tab shows it, with the FFmpeg 
 
 ## Timing, shape and size
 
+**Variable frame rates.** Some phone and screen recordings change frame rate during playback. VapourSynth sends frames to FFmpeg through a Y4M pipe at a single rate. As a result, audio and subtitles can drift out of sync. Trims also use one rate to turn frame numbers into times, even with FFmpeg alone.
+
+Before a job that uses video layers or a trim, Amberkit samples presentation timestamps from the selected video stream with ffprobe. It checks up to 256 packets at the start and, for longer files, near the middle and near the end. It accounts for frame reordering and one tick of rounding in the file's clock. Sampling can miss changes elsewhere. Amberkit reuses the result until the file size or modification time changes.
+
+**Start** and **Run again** warn if the timing varies or cannot be checked. Amberkit leaves the export settings as you chose them. To avoid the risk, use a copy converted to a constant frame rate first. For a full-length export without video layers, FFmpeg can use the original timestamps directly. You can reset a remembered answer under **Settings > Prompts > A variable frame rate could affect sync or trimming**.
+
 - **Start offset.** VapourSynth hands over frames starting at 0. When the source's video starts after its audio (common in TS and M2TS captures), the piped video is moved by the same amount (`-itsoffset`), so the copied audio stays in sync.
 - **Pixel shape.** The pipe carries no pixel shape, so a source with non-square pixels (a 720×480 DVD meant to be seen at 16:9) gets its display shape back with `-aspect`.
 - **Rotation.** Phone videos stored sideways with a rotation flag are decoded upright, and are measured that way: the engine is built for the upright size.
