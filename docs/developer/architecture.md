@@ -49,6 +49,7 @@ So far:
 | `vs_layers.py` | The video layers as VapourSynth functions (`model`, `recover_detail`, `to_16bit`), imported by job scripts; and `ffmpeg_frames`, which the preview uses to decode frames of a file not indexed yet. |
 | `pipeline.py` | Plans a job without running anything: the route, the VapourSynth script, the FFmpeg command, engines needed, and problems to warn about. Pure data, so it is tested without a GPU. |
 | `worker.py` | `python -m amberkit.core.worker job.json`: runs one engine build, conversion or job in its own process and reports progress as JSON lines. Also answers questions that need VapourSynth (`runtime`, `measure`, `test`), so VapourSynth and its plugins are never loaded into the app itself: their native libraries (OpenCL, LLVM) can clash with the window's. |
+| `performance.py` | Samples FFmpeg progress, times frame delivery from VapourSynth, and reads system CPU and NVIDIA GPU counters in the export worker. See [Live performance](../how-it-works/video-pipeline.md#live-performance). |
 | `preview.py` | The preview worker (one process, started on first use, kept running; requests on its stdin, answers on its stdout, pictures as raw RGB files) and the cache of rendered frames. `Session.preview_frame` builds the script from the job's plan (`plan_job(preview=True)`: models without an engine are stood in for). |
 | `indexer.py` | Indexes the open project's files with BestSource in the background, one worker at a time, at the lowest priority, waiting while a job runs; finds an index already made (`index_file`). |
 | `queue.py` | Runs one job at a time, builds engines before jobs that need them, replans each job before it runs, handles cancellation, verifies outputs and renames them into place. Jobs can run at low priority. Benchmarks always run at normal priority. The queue tells the session when work finishes. |
@@ -129,7 +130,7 @@ A FastAPI app (`app.py`), run by Uvicorn in a background thread (`runner.py`).
 | `GET /api/queue/{job}` | A job's script, commands, output and log (rule 2) |
 | `POST /api/shell/pick-files`, `/show-file` | Native file picker; open the folder of a finished output (window only) |
 | `POST /api/queue/when-done/cancel` | Stop the countdown to sleep or shut down |
-| `WS /ws` | Events from the core: `queue` (the whole queue when it changes), `progress` (a running job's percent, speed and time left), `log` (a new log line), `index` (background indexing of a file: percent, 100 when ready). `when_done` (the countdown to sleep or shut down: its action and when, `at` 0 when none). |
+| `WS /ws` | Events from the core: `queue` (the whole queue when it changes), `progress` (a running job's percent, speed, time left, and optional export performance snapshot), `log` (a new log line), `index` (background indexing of a file: percent, 100 when ready). `when_done` (the countdown to sleep or shut down: its action and when, `at` 0 when none). |
 
 ### Window: `src/amberkit/shell`
 
@@ -155,7 +156,7 @@ React 19 + TypeScript, built by Vite into the Python package.
 
 Themes reach the interface as data: `applyAppearance()` writes each token to a CSS variable on the root (`--accent`, `--panel`, …). Components only ever use those variables.
 
-**Keeping it fast.** Live progress arrives about once a second, so it is kept out of the project state. `ProgressProvider` owns the WebSocket and the percentages, and only the small components that show a percentage (`useProgress()`) re-render on a tick. The big panels (`SourcesPanel`, `PreviewStage`, `RecipePanel`) are memoized and receive stable callbacks, so an edit in one does not redraw the others. Recipe and encode edits are passed as functions of the latest value (`onChange(r => …)`), so a slow reply or two quick clicks never undo each other. Settings saves go to the core one at a time, in order. Every pointer drag goes through `trackPointer()`, which also cleans up when the system cancels the drag.
+**Keeping it fast.** Export progress arrives about twice a second, so it is kept out of the project state. `ProgressProvider` owns the WebSocket and the percentages, and only the small components that show a percentage (`useProgress()`) re-render on a tick. The big panels (`SourcesPanel`, `PreviewStage`, `RecipePanel`) are memoized and receive stable callbacks, so an edit in one does not redraw the others. Recipe and encode edits are passed as functions of the latest value (`onChange(r => …)`), so a slow reply or two quick clicks never undo each other. Settings saves go to the core one at a time, in order. Every pointer drag goes through `trackPointer()`, which also cleans up when the system cancels the drag.
 
 **Unwired controls.** A control with no feature behind it yet says so. Using one shows a "Not wired yet" message, and unwired settings and shortcuts carry a NOT WIRED tag. This keeps a missing feature from looking like a bug.
 

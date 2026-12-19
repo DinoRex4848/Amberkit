@@ -160,6 +160,9 @@ def test_encode_job_end_to_end(tmp_path):
     assert out.is_file() and not (videos / "Amberkit" / "Clip 1.partial.mkv").exists()
     details = c.get(f"/api/queue/{job['id']}", headers=HDR).json()
     assert "ffv1" in details["commands"]
+    stats = details["performance"]
+    assert stats["final"] and stats["history"] and stats["average"] > 0
+    assert stats["overall"] == job["fps"] and "vsFps" not in stats and "limit" not in stats
     # Starting again finds the existing output, and that it is up to date (its fingerprint matches).
     again = c.post("/api/queue/check", json=body, headers=HDR).json()
     assert again["existing"] == [] and [k["route"] for k in again["kept"]] == ["done"]

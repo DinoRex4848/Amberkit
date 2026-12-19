@@ -233,7 +233,8 @@ def test_audio_and_subtitles_come_from_their_own_inputs():
                          Track(2, "Subtitles", 1, "English", "ASS", "", True, codec="ass")], attachments=2)
     for recipe in (project.new_recipe(model="m"), {**project.new_recipe(model="m"), "video": {"enabled": False}}):
         cmd = plan(recipe, media).ffmpeg
-        assert cmd.count("/videos/E01.mkv") == 2 + (cmd.count("-progress") == 1)
+        assert cmd.count("/videos/E01.mkv") == (2 if "yuv4mpegpipe" in cmd else 3)
+        assert cmd.count("-progress") == 1 and cmd[cmd.index("-progress") + 1] == "pipe:1"
         assert cmd[cmd.index("-max_interleave_delta") + 1] == "1000000"
         assert "1:a:0" in cmd and "2:s:0" in cmd and "2:t?" in cmd
         assert cmd[cmd.index("-fflags") + 1] == "+genpts"

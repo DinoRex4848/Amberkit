@@ -125,9 +125,19 @@ FFmpeg often exposes embedded images as video streams marked `attached_pic`. Amb
 
 Amberkit warns before leaving out unsupported pictures or exporting selected artwork to MP4. FFmpeg omits the artwork when writing the custom MP4 tags Amberkit uses to identify existing outputs.
 
+## Live performance
+
+Every file export that runs FFmpeg reads its output frame count from `-progress pipe:1`. On the VapourSynth route a separate reader drains this stream while the worker writes Y4M frames to FFmpeg. The queue calculates progress and time remaining from FFmpeg’s output count. The worker samples counters about twice a second and calculates recent rates over ten seconds. The report keeps up to 60 seconds of output speed. The overall average includes job setup and, for a completed encode, output verification.
+
+The worker times each frame from its first write to its delivery callback. It subtracts the fastest transfer seen so far to estimate extra time waiting for FFmpeg. The estimate includes scheduling delays and downstream work such as muxing and disk I/O. It cannot isolate a model or encoder. Both stages can report almost the same fps even when one often waits for the other.
+
+After at least three seconds, eight delivered frames, and the first FFmpeg output, two consecutive samples must agree on a diagnosis. At least 30% estimated wait suggests FFmpeg is limiting throughput. At most 10% wait and less than 35% of processing time spent writing suggest processing is limiting throughput. Other readings are classified as balanced. Once VS finishes, the remaining time counts toward FFmpeg alone. The final diagnosis uses the full period of frame delivery and is omitted if the job never cleared warmup.
+
+The sampling thread reads system CPU activity with `psutil` and the first NVIDIA GPU’s activity and memory with `nvidia-ml-py` through the driver’s NVML library. Unavailable readings are excluded from each counter’s average. No separate monitoring program is required. The job report is kept in memory with the queue.
+
 ## The encoder benchmark
 
-On the VapourSynth route, VapourSynth feeds FFmpeg through a pipe, so a job runs at the speed of the slower of the two and its one fps figure cannot tell them apart. A model's speed is measured by its own benchmark (see [Models and engines](models-and-engines.md#benchmark-deleting-and-clearing-engines)); the encoder benchmark measures the other side. It is opened by right-clicking the Encode card (`frontend/src/components/EncodeBenchmarkDialog.tsx`), and the work is in `core/encode_bench.py` and the worker's `encode_benchmark` step.
+The live report estimates which stage holds up the current job. Benchmarks measure each component on its own. A model's speed is measured by its own benchmark (see [Models and engines](models-and-engines.md#benchmark-deleting-and-clearing-engines)); the encoder benchmark measures the other side. It is opened by right-clicking the Encode card (`frontend/src/components/EncodeBenchmarkDialog.tsx`), and the work is in `core/encode_bench.py` and the worker's `encode_benchmark` step.
 
 - **What it encodes.** About 5 seconds from the middle of the selected file, at the size and in the format FFmpeg would be handed in a job (after the model and any resizing, before a `-vf` in the arguments, which it applies as a job would). The frames are real pictures, since a test pattern encodes unrealistically fast, enlarged with a plain Bicubic resize: the model and VS filters are left out. Large pictures get fewer frames (100 at 4K, never fewer than 48), because the frames are written to disk first.
 - **What is timed.** The frames are made first, into `frames.y4m` in the job's folder (it checks there is room), then FFmpeg encodes them with the recipe's video arguments into a throwaway MKV, reporting with `-progress`. Only FFmpeg is timed, from the first progress report past a tenth of the frames, so an encoder's slow start (reading ahead, starting threads) does not count against it. The CPU time FFmpeg used gives the threads it kept busy on average. Both files are deleted afterward, also when the benchmark is canceled or fails.

@@ -56,7 +56,6 @@ Smaller gaps in what exists. Details in [follow-ups.md](follow-ups.md) where lin
 
 - **Preview:** a tone-mapped view for HDR sources (preview only), and the frame after the layer being edited shown beside the script editor.
 - **Startup:** the last folder is probed before the window shows; for very large folders, probe in the background.
-- **Which side holds a job back, during a job:** the encoder benchmark (right-click Encode) measures the encoder alone, beside each model's benchmark. A job could also show live whether VapourSynth or FFmpeg is waiting on the other.
 
 ## Models
 

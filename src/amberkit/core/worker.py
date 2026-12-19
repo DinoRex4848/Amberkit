@@ -37,10 +37,10 @@ import time
 from collections import deque
 from pathlib import Path
 
+from .performance import FramePipe, Monitor
 from .tools import CREATE_FLAGS
 
 PROGRESS_EVERY = 0.5  # seconds
-RATE_WINDOW = 10.0  # seconds the shown speed is averaged over
 
 
 def emit(kind: str, **payload) -> None:
@@ -50,29 +50,6 @@ def emit(kind: str, **payload) -> None:
 
 def log(text: str, level: str = "info") -> None:
     emit("log", level=level, text=text)
-
-
-class Rate:
-    """Frames per second averaged over the last RATE_WINDOW seconds, so the
-    speed shown in the queue is steady rather than frame-to-frame noise."""
-
-    def __init__(self, window: float = RATE_WINDOW) -> None:
-        self.window = window
-        self.samples: deque[tuple[float, int]] = deque()
-        self.last = 0.0
-
-    def update(self, frame: int, total: int, force: bool = False) -> None:
-        now = time.monotonic()
-        self.samples.append((now, frame))
-        # Keep one sample at or before the window's start, so the span is a full window.
-        while len(self.samples) > 2 and now - self.samples[1][0] >= self.window:
-            self.samples.popleft()
-        if not force and now - self.last < PROGRESS_EVERY:
-            return
-        self.last = now
-        t0, f0 = self.samples[0]
-        fps = (frame - f0) / (now - t0) if now > t0 else 0.0
-        emit("progress", frame=frame, total=total, fps=round(fps, 2))
 
 
 #: Encoder chatter FFmpeg prints even at -loglevel warning.
@@ -330,18 +307,24 @@ def run_vapoursynth(job: dict) -> int:
 
     errors: deque[str] = deque(maxlen=40)
     proc = subprocess.Popen(job["ffmpeg"], stdin=subprocess.PIPE, stderr=subprocess.PIPE,
-                            stdout=subprocess.DEVNULL, creationflags=CREATE_FLAGS)
+                            stdout=subprocess.PIPE, creationflags=CREATE_FLAGS)
     reader = threading.Thread(target=_drain, args=(proc.stderr, errors), daemon=True)
     reader.start()
-    rate = Rate()
+    pipe = FramePipe(proc.stdin)
+    monitor = Monitor(total, pipe, emit)
+    progress = threading.Thread(target=monitor.read_progress, args=(proc.stdout,), daemon=True)
+    progress.start()
+    monitor.thread.start()
     try:
-        clip.output(proc.stdin, y4m=True, progress_update=lambda done, all_: rate.update(done, all_))
+        clip.output(pipe, y4m=True, progress_update=pipe.delivered)
         proc.stdin.close()
     except (BrokenPipeError, OSError, vs.Error) as exc:
         died = proc.poll()
         if died is None:
             proc.kill()
             proc.wait()
+        progress.join(timeout=2)
+        monitor.finish()
         reader.join(timeout=2)
         for line in errors:
             log(line, "warn")
@@ -356,7 +339,8 @@ def run_vapoursynth(job: dict) -> int:
         return 1
     code = proc.wait()
     reader.join(timeout=5)
-    rate.update(total, total, force=True)
+    progress.join(timeout=5)
+    monitor.finish()
     for line in errors:
         log(line, "warn")
     if code != 0:
@@ -632,13 +616,12 @@ def run_ffmpeg(job: dict) -> int:
                             creationflags=CREATE_FLAGS)
     reader = threading.Thread(target=_drain, args=(proc.stderr, errors), daemon=True)
     reader.start()
-    rate = Rate()
-    for raw in iter(proc.stdout.readline, b""):
-        key, _, value = raw.decode("utf-8", errors="replace").strip().partition("=")
-        if key == "frame" and value.isdigit():
-            rate.update(int(value), total)
+    monitor = Monitor(total, None, emit)
+    monitor.thread.start()
+    monitor.read_progress(proc.stdout)
     code = proc.wait()
     reader.join(timeout=5)
+    monitor.finish()
     for line in errors:
         log(line, "warn")
     if code != 0:
@@ -650,7 +633,6 @@ def run_ffmpeg(job: dict) -> int:
         elif not errors:
             print(f"FFmpeg stopped with code {code}.", file=sys.stderr)
         return code or 1
-    rate.update(total, total, force=True)
     return 0
 
 

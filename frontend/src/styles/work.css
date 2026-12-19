@@ -946,3 +946,91 @@ body.dragging-layer * {
   font-size: var(--fs-12);
   color: var(--label);
 }
+
+/* A live snapshot and the last minute of output speed in the job report. */
+.q-name small.q-live {
+  white-space: normal;
+}
+.q-live span {
+  white-space: nowrap;
+}
+.performance {
+  display: grid;
+  gap: 9px;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  color: var(--muted);
+  font-size: var(--fs-11);
+  user-select: text;
+}
+.perf-heading,
+.perf-speeds,
+.perf-hardware,
+.performance .usage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.performance strong {
+  color: var(--text);
+  font-weight: 550;
+}
+.perf-limit {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: var(--r-tag);
+  padding: 1px 6px;
+  cursor: help;
+}
+.perf-device {
+  font-size: var(--fs-10);
+}
+.perf-speeds {
+  gap: 10px 20px;
+  flex-wrap: wrap;
+}
+.perf-speeds strong {
+  display: block;
+  font-size: var(--fs-13);
+}
+.perf-speeds svg {
+  margin-left: auto;
+  height: 34px;
+  flex: 1 1 100px;
+  max-width: 260px;
+  min-width: 0;
+}
+.perf-hardware {
+  gap: 10px 22px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.performance .usage {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+.performance .meter {
+  flex: 1;
+  min-width: 24px;
+  height: 4px;
+}
+.performance .meter i {
+  background: var(--kind-video);
+}
+@container queue-panel (max-width: 580px) {
+  .perf-heading, .perf-hardware, .job-report .report {
+    flex-wrap: wrap;
+  }
+  .perf-device {
+    width: 100%;
+  }
+  .perf-speeds svg {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .performance .usage {
+    flex-basis: 125px;
+  }
+}

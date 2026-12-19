@@ -5,6 +5,8 @@ import { clock } from "../lib/engines";
 import { isMenuKey, useMenu, type MenuItem } from "../lib/menu";
 import { useNotify } from "../lib/notify";
 import { dropIndex, queueOrder } from "../lib/queue";
+import { diagnosis } from "../lib/performance";
+import { PerformanceReport } from "./PerformanceReport";
 import { useProgress } from "../lib/progress";
 import type { JobDetails, Project, QueueItem } from "../lib/types";
 import { Dot, Eyebrow } from "./controls";
@@ -89,7 +91,7 @@ export function BottomPanel({
     return [
       { heading: q.name },
       ...(q.state === "done" && q.output ? [{ label: "Open output folder", icon: <FolderOpen size={14} />, onSelect: () => onJob("show", q) }] : []),
-      { label: "Script and commands", icon: <FileCode size={14} />, onSelect: () => report(q) },
+      { label: "Report, script and commands", icon: <FileCode size={14} />, onSelect: () => report(q) },
       { label: "Show in log", icon: <ScrollText size={14} />, onSelect: () => pick("log") },
       ...moveItems(q.id),
       ...(active
@@ -250,7 +252,7 @@ function JobReport({ q, onJob, showCommands }: { q: QueueItem; onJob: (action: J
         <div className="grow">
           <div className="q-title">{q.name}</div>
           <small className="muted">
-            {q.route} · {q.detail}
+            <ReportDetail q={q} />
           </small>
           {q.output && <small className="muted block">Saved as {q.output}</small>}
         </div>
@@ -263,6 +265,7 @@ function JobReport({ q, onJob, showCommands }: { q: QueueItem; onJob: (action: J
           <FileCode size={13} /> {open ? "Hide" : "Show"} script and commands
         </button>
       </div>
+      <PerformanceReport job={q} saved={details?.performance} />
       {error && <p className="danger-text small">{error}</p>}
       {details && details.log.length > 0 && (
         <pre className="report-log">{details.log.slice(-12).join("\n")}</pre>
@@ -295,11 +298,20 @@ function JobReport({ q, onJob, showCommands }: { q: QueueItem; onJob: (action: J
   );
 }
 
+function ReportDetail({ q }: { q: QueueItem }) {
+  const live = useProgress().jobs[q.id];
+  return <>{q.route} · {q.state === "running" && live ? live.detail : q.detail}</>;
+}
+
 function QueueDetail({ q }: { q: QueueItem }) {
   const live = useProgress().jobs[q.id];
   let detail = q.state === "running" && live ? live.detail : q.detail;
   // Engine builds report their phase often, which also keeps this time current.
   if (q.state === "running" && q.engine && q.started) detail += ` · ${clock(Date.now() / 1000 - q.started)}`;
+  const [label, hint] = diagnosis(live?.performance);
+  if (q.state === "running" && label) {
+    return <small className="q-live" title={`${detail} · ${hint} Double-click for the report.`}>{detail} · <span className="accent-text">{label}</span></small>;
+  }
   return <small>{q.state === "running" ? detail : `${q.route} · ${detail}`}</small>;
 }
 

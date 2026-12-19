@@ -69,6 +69,7 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] **Keep the source's modified time**: the output's date in Explorer matches the source's.
 - [ ] **Pause the queue after this job**, then **Resume**; **Run again** on a finished job replaces its output.
 - [ ] **Show in file manager** on a source opens Explorer at its folder.
+- [ ] **Live performance**. Run a VapourSynth export for at least 30 seconds. Double-click the running job and check that output speed, VS delivery, estimated wait, CPU, GPU, VRAM, and the graph update. Check the averages after it finishes. Try a plain FFmpeg encode, cancel a job, and run another. Verify there is no orphaned FFmpeg process or flashing console. On a PC without NVIDIA drivers, check that CPU and output speed still work and GPU readings show a dash.
 - [ ] **Encoder benchmark** (right-click the Encode card): it finishes with an fps figure and a number of **CPU threads busy** (read from the process's times on Windows, a different path from Linux). Cancel one while it prepares or encodes: `frames.y4m` and `encoded.mkv` are gone from the job's folder afterward.
 
 ### The preview (milestone 3)

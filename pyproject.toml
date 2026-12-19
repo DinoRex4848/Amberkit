@@ -12,6 +12,8 @@ dependencies = [
     "websockets>=13",
     "platformdirs>=4.3",
     "tomli-w>=1.1",
+    "psutil>=7.2,<8",
+    "nvidia-ml-py==13.620.70",
 ]
 
 [project.optional-dependencies]

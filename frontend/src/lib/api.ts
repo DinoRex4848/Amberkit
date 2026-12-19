@@ -1,6 +1,6 @@
 import type { GroupChange, LibraryGroup, LibraryTab } from "./libraryGroups";
 import type {
-  ArgProblem, Bootstrap, EncodePart, EncodeSimple, JobDetails, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe,
+  ArgProblem, Bootstrap, ExportStats, EncodePart, EncodeSimple, JobDetails, LogLine, ModelsInfo, Profile, Project, QueueItem, Recipe,
   RecipeEntry, RuntimeStatus, StartCheck, Theme, Values, FilterEntry, FilterTest, Layer, CommandPreview, PreviewFrame, PreviewPicture, TrackChoice, TitleShow, TitleEpisode, TitleGroup, Skipped, CatalogModel, EncodeBenchInfo,
 } from "./types";
 
@@ -213,7 +213,7 @@ export const api = {
 
 export type CoreEvent =
   | { type: "hello"; version: string }
-  | { type: "progress"; job: string; source: string; progress: number; detail: string }
+  | { type: "progress"; job: string; source: string; progress: number; detail: string; performance?: ExportStats | null }
   | { type: "index"; source: string; percent: number }
   | { type: "queue"; queue: QueueItem[]; paused?: boolean }
   | { type: "log"; line: LogLine }

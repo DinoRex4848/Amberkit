@@ -424,7 +424,26 @@ export interface StartCheck {
   inPlace?: string[];
 }
 
+export interface ExportStats {
+  overall: number;
+  seconds: number;
+  fps: number;
+  average: number;
+  vsFps?: number;
+  wait?: number;
+  limit?: "warming" | "processing" | "ffmpeg" | "balanced" | "finishing" | null;
+  cpu?: number;
+  gpu?: number;
+  gpuName?: string;
+  /** Memory values in MiB, for the entire device. */
+  vram?: number;
+  vramTotal?: number;
+  history: [number, number][];
+  final: boolean;
+}
+
 export interface JobDetails {
+  performance?: ExportStats | null;
   id: string;
   name: string;
   route: string;

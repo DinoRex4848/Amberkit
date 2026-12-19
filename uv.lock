@@ -16,7 +16,9 @@ version = "0.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
+    { name = "nvidia-ml-py" },
     { name = "platformdirs" },
+    { name = "psutil" },
     { name = "tomli-w" },
     { name = "uvicorn" },
     { name = "websockets" },
@@ -82,11 +84,13 @@ requires-dist = [
     { name = "dfttest2", marker = "python_full_version >= '3.13' and extra == 'vsjetpack'", specifier = "==11.1.1" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "numpy", marker = "extra == 'runtime'", specifier = ">=2.1,<3" },
+    { name = "nvidia-ml-py", specifier = "==13.620.70" },
     { name = "onnx", marker = "extra == 'runtime'", specifier = "==1.23.2" },
     { name = "onnxruntime", marker = "extra == 'convert'", specifier = "==1.32.0" },
     { name = "onnxruntime", marker = "extra == 'runtime'", specifier = "==1.32.0" },
     { name = "onnxscript", marker = "extra == 'convert'", specifier = "==0.7.2" },
     { name = "platformdirs", specifier = ">=4.3" },
+    { name = "psutil", specifier = ">=7.2,<8" },
     { name = "pyside6", marker = "extra == 'desktop'", specifier = ">=6.8,<7" },
     { name = "safetensors", marker = "extra == 'convert'", specifier = "==0.8.0" },
     { name = "spandrel", marker = "extra == 'convert'", specifier = "==0.4.2" },
@@ -643,6 +647,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/4e/9f/e8321dfd9dcd923c864213fed3da815da474800ead891a99b6322bdd2039/nvidia_cuda_nvrtc-13.5.37-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:36e4fa2a8ada293f5693d308e531c196ab6f91cf7a0ff479bf96a537d43a6096", size = 56419462, upload-time = "2026-11-04T23:23:44.768Z" },
     { url = "https://files.pythonhosted.org/packages/9f/6c/241c5155199a6de55bad8862213ed64b487dc9526aae817e4af31afea1a4/nvidia_cuda_nvrtc-13.5.37-py3-none-win_amd64.whl", hash = "sha256:e8e6c10b251385707ae3abd7b4ee118de6736fd7678d0f0f4eab4d759f679c21", size = 49248991, upload-time = "2026-11-04T23:35:13.589Z" },
     { url = "https://files.pythonhosted.org/packages/d9/62/b858b2e6da4d9f4ab2744dcd337dc31c75bc4db4ad35543a04ee07bb3eab/nvidia_cuda_nvrtc-13.5.37-py3-none-win_arm64.whl", hash = "sha256:d47388d9054a9f16c705d86e59d7e6c57e85beece36d23d1657833531fa913aa", size = 45119472, upload-time = "2026-11-04T23:40:19.254Z" },
+]
+
+[[package]]
+name = "nvidia-ml-py"
+version = "13.620.70"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/de/cc/d447db1c75fef213d800a872b82249ba0e4c6b2653cc7204c283954a62ee/nvidia_ml_py-13.620.70.tar.gz", hash = "sha256:47bec673ded939be02a019da44d0fbe241af2f257679e7dbe15b569fb1547ffb", size = 57882, upload-time = "2026-12-10T15:23:08.436Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/06/2d/ed933f51fb38d0a4e72e2fa148aafcb5a0158a96f115639f1693f4af782e/nvidia_ml_py-13.620.70-py3-none-any.whl", hash = "sha256:fc0f62c93a180e6b19ab3f95942aca08d6139ed4208968c95863af499605d201", size = 58480, upload-time = "2026-12-10T15:23:07.567Z" },
 ]
 
 [[package]]

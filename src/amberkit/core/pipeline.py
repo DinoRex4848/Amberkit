@@ -1052,7 +1052,7 @@ def plan_job(
                                         "Resize gives it its display shape."))
     # Y4M carries no primaries or transfer. FFmpeg 9 can discard output-only tags on untagged frames.
     pipe_tags = _color_tags(info, [], matrix) if info.pix_fmt in XYZ12 else []
-    plan.ffmpeg = [*head, *offset, *pipe_tags, "-f", "yuv4mpegpipe", "-i", "-", *_source_inputs(source, seek),
+    plan.ffmpeg = [*head, "-progress", "pipe:1", *offset, *pipe_tags, "-f", "yuv4mpegpipe", "-i", "-", *_source_inputs(source, seek),
                    "-map", "0:v:0",
                    *_carry_streams(1, 2, info, drop, container, arrangement, problems), *video_args, *aspect,
                    *_color_tags(info, video_args, matrix), *rest]

@@ -171,6 +171,20 @@ The queue panel below can be dragged taller or shorter by its top edge, or colla
 - **Log** is the running record of what happened, newest at the bottom.
 - **Report** shows one job: its route, how long it took, where its output went, its last log lines, and the exact VapourSynth script and FFmpeg command (rule 2). Settings > Advanced > Show scripts and commands opens them by default.
 
+### Live performance
+
+Double-click a running export in **Queue** to see **Live performance** in **Report**. When VapourSynth feeds FFmpeg, the queue also shows which side appears to be setting the pace. Hover over that label for details.
+
+- **Processing limited** means FFmpeg usually has room for more frames. Decoding, a filter, or the model may be taking most of the time.
+- **FFmpeg limited** means VapourSynth often waits to send frames. The encoder, muxing, or disk writes could be responsible.
+- **Balanced** means neither side clearly stands out. **Warming up** appears while Amberkit gathers enough measurements. **Finishing** means VapourSynth has delivered its last frame.
+
+**Overall** is the average speed since the job started. **VS delivery** and **FFmpeg output** show recent frames per second. **FFmpeg wait** estimates how much of the processing time VapourSynth spent waiting to send frames. The graph shows up to the last minute of FFmpeg output speed. A plain FFmpeg encode or remux has no separate VS stage, so the report omits VS delivery, wait, and the diagnosis.
+
+**CPU**, **GPU**, and **VRAM** include other programs on the computer. GPU readings cover the first NVIDIA GPU, named in the report. Dedicated video encoding can be busy even when GPU activity looks low. A dash means no reading was available.
+
+When the export finishes, the report shows averages and keeps the graph until you remove the job or close Amberkit. Very short exports may finish before there is enough data for a diagnosis, hardware reading, or graph. Use the separate model and encoder benchmarks to measure their individual speeds.
+
 How a job runs is described in [the video pipeline](../how-it-works/video-pipeline.md); the [first upscale](first-upscale.md) walkthrough goes through it from start to finish.
 
 ## Library

@@ -71,6 +71,8 @@ class Job:
     detail: str = "Waiting"
     fps: float = 0.0
     frames: int = 0
+    # Small, immutable snapshots for the live report. Keep the graph out of whole-queue broadcasts.
+    performance: dict | None = None
     folder: Path | None = None
     plan: Plan | None = None
     output: str = ""
@@ -248,7 +250,7 @@ class Queue:
                 "script": script,
                 "commands": commands,
                 "output": str(plan.output) if plan else "",
-                "log": list(job.log),
+                "log": list(job.log), "performance": job.performance,
             }
 
     # ------------------------------------------------------------ changing
@@ -794,6 +796,8 @@ class Queue:
         elapsed = max(0.0, time.time() - job.started) if job.started else 0.0
         avg = frames / elapsed if frames > 0 and elapsed > 0 else 0.0
         job.output = str(final)
+        if job.performance and avg > 0:
+            job.performance = {**job.performance, "overall": round(avg, 2)}
         job.state, job.progress = "done", 100
         if avg > 0:
             job.fps = round(avg, 2)
@@ -969,6 +973,26 @@ class Queue:
                     if not remove_file(path):
                         self.log(f"Could not remove temporary cover art at {path}.", "warn")
 
+    def _progress(self, job: Job, msg: dict) -> None:
+        total, frame = msg.get("total") or 0, msg["frame"]
+        job.frames = max(job.frames, frame, total)
+        job.progress = min(99.9, 100 * frame / total) if total else 0
+        job.fps = msg.get("fps", 0.0)
+        left = max(0, total - frame) / job.fps if job.fps else 0
+        job.detail = f"{job.fps:.1f} fps · {_duration(left)} left" if left else f"{job.fps:.1f} fps"
+        if stats := msg.get("performance"):
+            # Keep the last minute for opening the report mid-job and after the worker exits.
+            at = stats["seconds"]
+            history = [(t, fps) for t, fps in (job.performance or {}).get("history", []) if t > at - 60]
+            history.append((at, stats["fps"]))
+            elapsed = time.time() - job.started
+            overall = round(frame / elapsed, 2) if elapsed > 0 and job.started else stats["average"]
+            job.performance = {**stats, "overall": overall, "history": history[-121:], "final": bool(msg.get("final"))}
+            if not frame:
+                job.detail = "Waiting for the first output frame"
+        self._emit({"type": "progress", "job": job.id, "source": job.source, "progress": job.progress,
+                    "detail": job.detail, "performance": job.performance})
+
     def _watch(self, job: Job, proc: subprocess.Popen, log_file: Any, errors: deque[str]) -> bool:
 
         def read_err() -> None:
@@ -988,14 +1012,7 @@ class Queue:
             if not isinstance(msg, dict):
                 continue
             if msg.get("type") == "progress":
-                total = msg.get("total") or 0
-                job.frames = max(job.frames, int(msg.get("frame") or 0), int(total))
-                job.progress = min(99.9, 100 * msg["frame"] / total) if total else 0
-                job.fps = msg.get("fps", 0.0)
-                left = (total - msg["frame"]) / job.fps if job.fps and total else 0
-                job.detail = f"{job.fps:.1f} fps · {_duration(left)} left" if left else f"{job.fps:.1f} fps"
-                self._emit({"type": "progress", "job": job.id, "source": job.source, "progress": job.progress,
-                            "detail": job.detail})
+                self._progress(job, msg)
             elif msg.get("type") == "stage":
                 job.progress = min(99.9, float(msg.get("percent", 0)))
                 job.detail = msg.get("text", "")
