@@ -12,12 +12,12 @@ Layouts belong to a group: an edit applies to every file of that layout **in the
 
 ## Tracks
 
-The list shows the tracks in the order the outputs will have them, in three sections: **Audio**, **Subtitles**, and **Fonts & chapters**. Tracks move within their own section. Each section's heading says how many of its tracks are kept, and **Uncheck all** leaves out every track of that section at once. A section with more than five tracks shows five and scrolls inside its own box: its heading says *Scroll for all*, the next track peeks out at the bottom, a scrollbar is always shown, and a shadow marks the edge with more beyond it. For each track:
+The list shows the tracks in the order the outputs will have them, in three sections: **Audio**, **Subtitles**, and **Fonts, chapters & cover art**. Tracks move within their own section. Each section's heading says how many of its tracks are kept, and **Uncheck all** leaves out every track of that section at once. A section with more than five tracks shows five and scrolls inside its own box: its heading says *Scroll for all*, the next track peeks out at the bottom, a scrollbar is always shown, and a shadow marks the edge with more beyond it. For each track:
 
 | Column | What it does |
 | --- | --- |
 | Move | Drag the grip, or use the arrows, to move a track among the others of its kind. Audio always comes before subtitles. |
-| Keep | Uncheck to leave the track out. Fonts (the attachments styled subtitles use) and Chapters can be left out too. |
+| Keep | Uncheck to leave the track out. Fonts, Chapters, and Cover art have separate checkboxes. |
 | Track | Which track of the source it is (Audio 2 is the source's second audio track), and its format. |
 | Language | The language stored in the output. Pick one from the list, or type to jump to it: a name (`ger` for German) or a code (`jpn`). The list holds the languages in `data/languages.toml`, and the file's own code when it is not listed. |
 | Name | The track's name in the output, which players show in their track menus. Empty leaves it without one. |
@@ -30,6 +30,14 @@ The list shows the tracks in the order the outputs will have them, in three sect
 Default and Forced are grayed out on a track that is not kept, since it will not be in the output.
 
 **Where files start.** Until you arrange a layout yourself, its files start from the rules in Settings > Tracks (below). With the rules as they come, that is every track kept, in the source's order, with its own names and languages; the **first audio** track and the **first full subtitle** track are Default and the others are not, and nothing is Forced, whatever the source says (sources often mark several tracks default). **Reset** goes back to where the rules start the files.
+
+## Cover art and chapters
+
+When a source contains embedded pictures, **Cover art** starts checked. Leave it checked to copy all supported pictures into an MKV, including thumbnails. Uncheck it to leave them out without affecting fonts or chapters. Files with different numbers of pictures have separate layouts.
+
+Amberkit warns before writing an MP4 with cover art selected or leaving out a picture it cannot copy. **Video only** leaves out all three items.
+
+The [preview](interface.md) always shows the source’s chapter markers, even when you uncheck **Chapters** for the output.
 
 ## Converting audio
 

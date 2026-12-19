@@ -79,7 +79,7 @@ def _source_key(path: str, _size: int, _mtime: int, ffmpeg: str, duration: float
     h = hashlib.sha256()
     for at in (0.0, duration / 2) if duration > 4 else (0.0,):
         try:
-            done = tools.run([ffmpeg, "-v", "error", "-nostdin", "-ss", f"{at:.3f}", "-i", path, "-map", "0:v:0",
+            done = tools.run([ffmpeg, "-v", "error", "-nostdin", "-ss", f"{at:.3f}", "-i", path, "-map", "0:V:0",
                               "-c", "copy", "-frames:v", "24", "-f", "streamhash", "-hash", "sha256", "-"], timeout=60)
         except (OSError, subprocess.TimeoutExpired):
             return ""
@@ -87,6 +87,34 @@ def _source_key(path: str, _size: int, _mtime: int, ffmpeg: str, duration: float
             return ""
         h.update(done.stdout.encode("utf-8"))
     return h.hexdigest()[:20]
+
+
+def artwork_key(info: MediaInfo, ffmpeg: Path) -> str:
+    """Changing only a cover should reuse the video and replace the old artwork."""
+    files = [(p.filename, p.mime, p.digest) for p in info.artwork]
+    streams = tuple(p.index for p in info.artwork if not p.attachment)
+    if not streams:
+        return _hash(files)
+    try:
+        st = info.path.stat()
+        digest = _picture_hash(info.path, st.st_size, st.st_mtime_ns, ffmpeg, streams)
+        return _hash([files, digest or (st.st_size, st.st_mtime_ns)])
+    except OSError:
+        return _hash(files)
+
+
+@functools.lru_cache(maxsize=512)
+def _picture_hash(path: Path, _size: int, _mtime: int, ffmpeg: Path, streams: tuple[int, ...]) -> str:
+    from . import tools
+
+    # As in pipeline._attach_covers, seek near EOF to avoid scanning the entire video.
+    maps = [arg for stream in streams for arg in ("-map", f"0:{stream}")]
+    try:
+        done = tools.run([ffmpeg, "-v", "error", "-nostdin", "-sseof", "-1", "-i", path, *maps,
+                          "-c", "copy", "-frames:v", "1", "-f", "streamhash", "-hash", "sha256", "-"], timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return done.stdout if done.returncode == 0 else ""
 
 
 def model_key(path: Path) -> str:
@@ -106,7 +134,8 @@ def model_key(path: Path) -> str:
 
 def fingerprint(info: MediaInfo, layers: list[dict[str, Any]], video_args: list[str], precision: str,
                 trim: list[int] | None, arrangement: list[dict[str, Any]], drop: frozenset[str] | set[str],
-                container: str, source: str = "", models: dict[str, str] | None = None) -> dict[str, str]:
+                container: str, source: str = "", models: dict[str, str] | None = None,
+                artwork: str = "") -> dict[str, str]:
     """The ``video`` and ``tracks`` hashes of a planned output (see the module's description). ``source`` is
     ``source_key`` of the source file, ``models`` each model id's ``model_key``."""
     video = _hash({
@@ -122,6 +151,8 @@ def fingerprint(info: MediaInfo, layers: list[dict[str, Any]], video_args: list[
     # A converted audio track is told apart by its conversion, so changing it remakes the tracks.
     kept = [[c["id"], c["convert"]] if c.get("convert") else c["id"]
             for c in arrangement if c.get("keep", True) and c["id"] not in drop]
+    if artwork:
+        kept.append(["artwork", artwork])
     return {"video": video, "tracks": _hash({"v": VERSION, "tracks": kept, "container": container})}
 
 
@@ -141,7 +172,8 @@ def expected(info: MediaInfo, arrangement: list[dict[str, Any]], drop: frozenset
                "lang": c.get("lang", "und"),
                "default": bool(c.get("default")), "forced": bool(c.get("forced"))}
               for c in arrangement if c["id"] in kinds and c.get("keep", True) and c["id"] not in drop]
-    return {"title": info.title if title is None else title, "tracks": tracks}
+    return {"title": info.title if title is None else title, "tracks": tracks,
+            "covers": 0 if "p" in drop else len(info.artwork)}
 
 
 def actual(info: MediaInfo) -> dict[str, Any]:
@@ -174,7 +206,7 @@ def classify(fp: dict[str, str], wanted: dict[str, Any], existing: MediaInfo, sa
         return FULL, "it was not made by Amberkit (or before outputs carried a fingerprint)"
     if video != fp.get("video"):
         return FULL, "its picture was made with other settings"
-    if existing.tags.get(TAG_TRACKS, "") != fp.get("tracks") or \
+    if existing.tags.get(TAG_TRACKS, "") != fp.get("tracks") or existing.covers != wanted.get("covers", 0) or \
             len(existing.tracks) != len(wanted.get("tracks", [])):  # (a track taken out by another program)
         return REUSE, "only its tracks change: the video is taken from it"
     if not same_meta(actual(existing), wanted):

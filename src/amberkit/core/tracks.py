@@ -1,9 +1,9 @@
 """A file's track arrangement: which of its audio and subtitle tracks go into the output, in what order,
-under what name and language, and which are marked default or forced; and whether its fonts and chapters
+under what name and language, and which are marked default or forced; and whether its fonts, chapters and cover art
 are kept.
 
 An arrangement is a list of choices, one per track, in output order (audio first, then subtitles, then
-fonts and chapters)::
+fonts, chapters and cover art)::
 
     {"id": "a2", "keep": True, "name": "English 5.1", "lang": "eng", "default": True, "forced": False}
 
@@ -11,7 +11,7 @@ An audio track can also be converted: ``"convert": {"format": "opus", "quality":
 core/audio.py). Without it the track is copied as it is.
 
 ``id`` is the track in the source (``a2`` is its second audio track, see ``pipeline.track_id``; ``f`` is
-every attachment, ``c`` the chapters). Files whose tracks match share a layout in Tracks, and an
+non-image attachments, ``c`` the chapters, ``p`` the cover pictures). Files whose tracks match share a layout in Tracks, and an
 edit there gives every file of that layout in the group the same arrangement. Each file keeps its own in
 the project file, so moving a file between groups never changes another group's files.
 """
@@ -53,6 +53,8 @@ def source_arrangement(info: MediaInfo) -> list[dict[str, Any]]:
         out.append({"id": "f", "keep": True})
     if info.chapters:
         out.append({"id": "c", "keep": True})
+    if info.covers:
+        out.append({"id": "p", "keep": True})
     return out
 
 
@@ -271,7 +273,7 @@ def start_convert(t: Track, rules: Rules) -> dict[str, Any] | None:
 
 
 def _kind_rank(track: str) -> int:
-    return {"a": 0, "s": 1, "f": 2, "c": 3}.get(track[:1], 4)
+    return {"a": 0, "s": 1, "f": 2, "c": 3, "p": 4}.get(track[:1], 5)
 
 
 def arrangement_of(info: MediaInfo, saved: Any = None, drop: Any = (), rules: Rules | None = None) -> list[dict[str, Any]]:
@@ -291,7 +293,7 @@ def arrangement_of(info: MediaInfo, saved: Any = None, drop: Any = (), rules: Ru
         choice = dict(base[track])
         if isinstance(item.get("keep"), bool):
             choice["keep"] = item["keep"]
-        if "name" in choice:  # audio and subtitles: fonts and chapters are only kept or not
+        if "name" in choice:  # audio and subtitles: fonts, chapters and cover art are only kept or not
             if isinstance(item.get("name"), str):
                 # As typed, spaces and all (a source's own "Japanese  Stereo " stays as it is); only line
                 # breaks, which a track name cannot hold, become spaces.
@@ -312,7 +314,7 @@ def arrangement_of(info: MediaInfo, saved: Any = None, drop: Any = (), rules: Ru
     for choice in out:
         if choice["id"] in dropped:
             choice["keep"] = False
-    # Audio stays before subtitles, and fonts and chapters at the end, whatever order was given.
+    # Audio stays before subtitles, and fonts, chapters and cover art at the end, whatever order was given.
     out.sort(key=lambda c: _kind_rank(c["id"]))
     return out
 

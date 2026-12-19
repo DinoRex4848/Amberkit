@@ -102,3 +102,24 @@ def test_stale_matroska_statistics_from_a_cut_are_ignored():
     i = parse(Path("cut.mkv"), data)
     assert i.duration == 1510.716 and i.frames == round(1510.716 * 24000 / 1001)
     assert i.tracks[-1].events is None
+
+
+def test_chapter_marks_belong_to_the_source_even_when_chapters_are_unchecked():
+    video = {**FFPROBE["streams"][0], "start_time": "0.5"}
+    data = {"streams": [video], "chapters": [
+        {"start_time": "0", "tags": {"title": "Opening"}},
+        {"start": 1501, "time_base": "1/1000", "tags": {"TITLE": "Part 1"}},
+        {"start_time": "2.502"}, {"start_time": "nan"}, {},
+    ]}
+    first = parse(Path("E01.mkv"), data)
+    second = parse(Path("E02.mkv"), {**data, "chapters": [{"start_time": "5.505"}]})
+    show = project.Project(name="Show", folder=None, sources=[
+        project.SourceFile("s1", first.path, first, tracks=[{"id": "c", "keep": False}]),
+        project.SourceFile("s2", second.path, second),
+    ]).to_dict()
+    a, b = show["sources"]
+    assert a["layout"] == b["layout"]
+    assert a["tracks"] == [{"id": "c", "keep": False}]
+    assert a["chapters"] == [{"frame": 0, "title": "Opening"}, {"frame": 24, "title": "Part 1"},
+                             {"frame": 48, "title": "Chapter 3"}]
+    assert b["chapters"] == [{"frame": 120, "title": "Chapter 1"}]

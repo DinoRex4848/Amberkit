@@ -9,7 +9,7 @@ Two tags are stored in each output (Matroska global tags; MP4 metadata):
 | Tag | A hash of |
 | --- | --- |
 | `AMBERKIT_VIDEO` | Everything that makes the picture: the source's video itself (a hash of two stretches of its video packets, at the start and the middle, so another episode of the same length, or a different release, is never taken for it, while editing the source's names or flags changes nothing), the active video layers and their settings (filters, scripts, Recover Detail, and each model by its file, so new weights under the same name count as a change), the encoder's arguments (Keep HDR included), the model precision, and the trim. |
-| `AMBERKIT_TRACKS` | Which of the source's tracks the output carries, in what order, how each converted audio track is converted, and its container. |
+| `AMBERKIT_TRACKS` | Which of the source's tracks the output carries, in what order, how each converted audio track is converted, the embedded pictures kept, and its container. |
 
 Names, titles, languages and the default and forced flags are not in the fingerprint: Amberkit reads them from the output itself and compares. Nothing in the tags says anything about you or your files beyond those hashes.
 
@@ -31,7 +31,7 @@ When the check before Start opens (for another question, such as a warning), it 
 
 **In place** is the one time Amberkit changes a file without writing a new one (rule 9): only the output's own header is rewritten, and only when you asked for new names. Only what differs is set, so a track whose language is already right keeps its own tags (a region or script, such as `zh-Hans`). Afterward the output is checked again: its names and flags must be the ones asked for. Without MKVToolNix, or for MP4 outputs, Amberkit remuxes instead, which still keeps the picture. Settings > Tools & runtime > **MKVToolNix** chooses which copy is used.
 
-**Keeping the picture** needs the source too, when tracks change: the audio, subtitles, fonts and chapters always come from the source, so they can be added back as well as left out. A trimmed output keeps its trim: the source's tracks are cut to match it.
+**Keeping the picture** needs the source too, when tracks change: the audio, subtitles, fonts, chapters, and cover art always come from the source, so they can be added back as well as left out. A trimmed output keeps its trim: the source's tracks are cut to match it.
 
 Track flags other than Default and Forced (commentary, hearing impaired, original language) are carried from the source as they are.
 

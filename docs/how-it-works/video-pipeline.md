@@ -30,7 +30,7 @@ source file
   → Recover Detail, if it is on
   → to 4:2:0 YUV at the encoder's bit depth, with error-diffusion dithering
   → piped to FFmpeg as Y4M
-  → FFmpeg: encode, and copy audio, subtitles, fonts, chapters and file tags from the source
+  → FFmpeg: encode, and copy audio, subtitles, fonts, chapters, cover art and file tags from the source
   → written as <name>.partial.mkv
   → checked, then renamed to <name>.mkv
 ```
@@ -109,15 +109,21 @@ This is the method Dino Compile's compile step uses, which is known to give file
 
 The recipe's **Output** part chooses the container:
 
-- **MKV** (default) holds everything.
+- **MKV** (default) keeps embedded cover art as attachments.
 - **MP4** plays on more devices, but cannot hold fonts, picture-based subtitles (PGS, VobSub), or some audio formats (TrueHD, PCM, Vorbis). Those tracks are left out, and Amberkit says which before the job starts. Text subtitles become MP4's own (`mov_text`), so ASS styling is lost. The file is written with `-movflags +faststart` so it starts playing before it has fully downloaded.
-- **Video only** leaves out audio, subtitles, fonts and chapters: the output holds the picture alone.
+- **Video only** leaves out audio, subtitles, fonts, chapters, and cover art.
 
 The output check expects exactly what was kept.
 
 ## Tracks
 
-Every audio track, subtitle, attachment and chapter, and the file's title and tags, are copied across unchanged, except the tracks unchecked in Tracks, which are left out, and audio tracks given a format in Tracks, which are converted (`-c:a:1 libopus -b:a:1 320k` for the second audio track of the output; the others get `-c:a:0 copy` and so on; see [Tracks: Converting audio](../guides/tracks.md#converting-audio)) (each kept track is mapped by its number, `-map 1:a:0`; unchecked fonts drop every attachment, unchecked chapters write `-map_chapters -1`). For an MKV output, MP4's text subtitles (`mov_text`), which Matroska cannot hold, are converted to SRT, keeping their text and timing. A cover picture is not carried, and Amberkit says so before the job starts. Switching off the recipe's **Tracks** part keeps every track as the source has it; switching off **Metadata** keeps the source's names and titles. Each is independent of the other.
+Every audio track, subtitle, attachment and chapter, and the file's title and tags, are copied across unchanged, except the tracks unchecked in Tracks, which are left out, and audio tracks given a format in Tracks, which are converted (`-c:a:1 libopus -b:a:1 320k` for the second audio track of the output; the others get `-c:a:0 copy` and so on; see [Tracks: Converting audio](../guides/tracks.md#converting-audio)) (each kept track is mapped by its number, `-map 1:a:0`; unchecked fonts drop non-image attachments, unchecked chapters write `-map_chapters -1`). For an MKV output, MP4's text subtitles (`mov_text`), which Matroska cannot hold, are converted to SRT, keeping their text and timing. Switching off the recipe's **Tracks** part keeps every track as the source has it; switching off **Metadata** keeps the source's names and titles. Each is independent of the other.
+
+### Embedded cover art
+
+FFmpeg often exposes embedded images as video streams marked `attached_pic`. Amberkit excludes them when choosing the main video. To preserve them in MKV, the worker copies each image packet without re-encoding and attaches it with its image type and a cover filename such as `cover.jpg`. This works independently of trims. The job report shows both commands. The queue removes the temporary images when the worker stops and checks the number of pictures before accepting the output. Images already stored as ordinary attachments are mapped directly.
+
+Amberkit warns before leaving out unsupported pictures or exporting selected artwork to MP4. FFmpeg omits the artwork when writing the custom MP4 tags Amberkit uses to identify existing outputs.
 
 ## The encoder benchmark
 

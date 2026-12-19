@@ -76,6 +76,8 @@ class Plan:
     partial: Path
     script: str = ""
     ffmpeg: list[str] = field(default_factory=list)
+    cover_command: list[str] = field(default_factory=list)
+    cover_files: list[Path] = field(default_factory=list)
     frames: int = 0
     engines: list[EngineNeed] = field(default_factory=list)
     #: The picture size the output should have, when Amberkit knows it (no -vf that could change it).
@@ -114,9 +116,10 @@ class Plan:
     def commands_text(self, script_path: str = "job.vpy") -> str:
         """The commands as a person would type them (rule 2)."""
         quote = subprocess.list2cmdline if sys.platform == "win32" else shlex.join
+        command = quote(self.ffmpeg)
         if self.script:
-            return f"{quote(['vspipe', '-c', 'y4m', script_path, '-'])} | {quote(self.ffmpeg)}"
-        return quote(self.ffmpeg)
+            command = f"{quote(['vspipe', '-c', 'y4m', script_path, '-'])} | {command}"
+        return quote(self.cover_command) + "\n" + command if self.cover_command else command
 
 
 def matrix_of(info: MediaInfo) -> str:
@@ -439,7 +442,7 @@ def container_drops(info: MediaInfo, drop: frozenset[str], container: str,
     """Tracks the output cannot hold, added to ``drop``, with a warning for each kind (rule 8).
     Video only leaves out everything but the picture, as asked. ``converted`` audio tracks become a format
     chosen in Tracks, which MP4 holds."""
-    every = {track_id(t.kind, t.n) for t in info.tracks} | {"f", "c"}
+    every = {track_id(t.kind, t.n) for t in info.tracks} | {"f", "c", "p"}
     if video_only:
         return frozenset(every), []
     if container != "mp4":
@@ -462,6 +465,9 @@ def container_drops(info: MediaInfo, drop: frozenset[str], container: str,
         out.add("f")
         warnings.append(f"MP4 cannot hold attachments; the {info.attachments} font{'s' if info.attachments != 1 else ''} "
                         "will be left out, so styled subtitles lose their fonts.")
+    if info.covers and "p" not in drop:
+        out.add("p")
+        warnings.append("Amberkit leaves cover art out of MP4 files. Choose MKV to keep it.")
     if styled:
         warnings.append("MP4 subtitles are plain text: the styling of ASS subtitles (fonts, positions, karaoke) is lost.")
     return frozenset(out), warnings
@@ -474,8 +480,8 @@ def _carry_streams(audio_in: int, other: int, info: MediaInfo | None = None, dro
     the tracks kept, in its order, with its names, languages and default and forced flags. Audio is copied,
     or converted where Tracks says so (see core/audio.py); what stops a conversion goes in ``problems``.
 
-    ``drop`` holds track ids left out on top of it (``a2``, ``s1``; ``f`` for every attachment and ``c`` for
-    chapters): those the container cannot hold. Subtitles Matroska cannot hold (MP4's text subtitles) are
+    ``drop`` also includes tracks the container cannot hold. The non-media choices are ``f`` for
+    non-image attachments, ``p`` for artwork and ``c`` for chapters. Subtitles Matroska cannot hold (MP4's text subtitles) are
     converted to SRT, keeping their text and timing.
     """
     args: list[str] = []
@@ -513,8 +519,15 @@ def _carry_streams(audio_in: int, other: int, info: MediaInfo | None = None, dro
         if not any(c.get("convert") for c, t in chosen if t.kind == "Audio"):
             codecs = ["-c:a", "copy"]  # every audio track copied: one option says so
         args += meta
+    images = [p for p in info.artwork if p.attachment] if info else []
     if "f" not in drop:
         args += ["-map", f"{other}:t?"]
+        if "p" in drop:
+            for picture in images:
+                args += ["-map", f"-{other}:{picture.index}"]
+    elif "p" not in drop:
+        for picture in images:
+            args += ["-map", f"{other}:{picture.index}"]
     # MP4 holds text subtitles only as its own format, mov_text.
     args += ["-map_chapters", "-1" if "c" in drop else str(other), "-map_metadata", str(other),
              *codecs, "-c:s", "mov_text" if container == "mp4" else "copy", "-c:t", "copy"]
@@ -530,7 +543,37 @@ def _keeps(info: MediaInfo, drop: frozenset[str]) -> dict[str, int]:
     count = {k: sum(1 for t in info.tracks if t.kind == k and track_id(k, t.n) not in drop)
              for k in ("Audio", "Subtitles")}
     return {**count, "attachments": 0 if "f" in drop else info.attachments,
+            "covers": 0 if "p" in drop else len(info.artwork),
             "chapters": 0 if "c" in drop else int(bool(info.chapters))}
+
+
+def _attach_covers(plan: Plan, source: Path, info: MediaInfo, ffmpeg: Path, folder: Path) -> list[str]:
+    """Mapping an attached picture directly makes a second playable video in Matroska.
+    Copy its packet before any trim, then attach it after the mapped attachments.
+    Only generated names are used on disk, never a filename from the source.
+    """
+    pictures = [p for p in info.artwork if not p.attachment]
+    if not pictures:
+        return []
+    # FFmpeg queues attached pictures on seek. Seek near the end because it can read the
+    # rest of a movie looking for a second packet even with -frames:v 1 and stream copy.
+    plan.cover_command = [str(ffmpeg), "-nostdin", "-loglevel", "error", "-n", "-sseof", "-1", "-i", str(source)]
+    offset = plan.keeps["attachments"] + len(info.artwork) - len(pictures)
+    args = []
+    used = set()
+    for n, pic in enumerate(pictures):
+        ext = "jpg" if pic.mime == "image/jpeg" else pic.mime.split("/")[1]
+        path = folder / f"artwork-{n + 1}.{ext}"
+        plan.cover_files.append(path)
+        plan.cover_command += ["-map", f"0:{pic.index}", "-c", "copy", "-frames:v", "1", "-f", "data", str(path)]
+        # Keep standard Matroska thumbnail and landscape names. MP4 has no attachment names.
+        name = pic.filename.lower()
+        if not re.fullmatch(r"(small_)?cover(_land)?\.(jpg|jpeg|png|bmp|webp|gif)", name) or name in used:
+            name = f"cover.{ext}" if f"cover.{ext}" not in used else f"cover-{n + 1}.{ext}"
+        used.add(name)
+        meta = f"-metadata:s:t:{offset + n}"
+        args += ["-attach", str(path), meta, f"mimetype={pic.mime}", meta, f"filename={name}"]
+    return args
 
 
 def plan_job(
@@ -553,6 +596,7 @@ def plan_job(
     preview: bool = False,
     keyframe: Callable[[Path, int, float], float] | None = None,
     reuse_from: Path | None = None,
+    job_dir: Path = Path("."),
 ) -> Plan:
     """Plan one job.
 
@@ -569,6 +613,7 @@ def plan_job(
     video copied, which starts there (``None`` in tests: the trim start is taken as a keyframe).
     ``reuse_from`` is an output made before whose picture is the one wanted (see core/outputs.py): the job
     copies its video and takes the tracks from the source, instead of making the picture again.
+    ``job_dir`` holds temporary cover pictures. Command previews show relative paths.
     ``preview`` plans for the preview: a model whose engine is not built is stood in by a plain
     enlargement (named in ``plan.stand_ins``) instead of needing a build.
     """
@@ -637,6 +682,11 @@ def plan_job(
 
     head = [str(ffmpeg), "-hide_banner", "-nostdin", "-loglevel", "warning", "-y"]
     rest = []
+    if not in_place and "p" not in drop:
+        if info.covers > len(info.artwork):
+            problems.append(Problem("warn", f"{source.name} has an unsupported cover picture format. "
+                                            "Pictures in that format will be left out."))
+        rest += _attach_covers(plan, source, info, ffmpeg, job_dir)
     if title is not None:
         # The file's title, which players show. After -map_metadata, so it replaces the source's.
         rest += ["-metadata", f"title={title}"]
@@ -648,9 +698,10 @@ def plan_job(
                 model_files[str(layer["model"])] = outputs.model_key(find_model(layer["model"]).path)
             except Exception:  # noqa: BLE001 - a missing model is reported by the model layer below
                 model_files[str(layer["model"])] = ""
+    artwork = outputs.artwork_key(info, ffmpeg) if plan.keeps["covers"] and not in_place else ""
     plan.fingerprint = outputs.fingerprint(info, layers, video_args, precision if layers else "",
                                            [first, last] if seek else None, arrangement, drop, container,
-                                           outputs.source_key(source, ffmpeg, info.duration), model_files)
+                                           outputs.source_key(source, ffmpeg, info.duration), model_files, artwork)
     plan.expected = outputs.expected(info, arrangement, drop, title, container)
     if container == "mp4" and any(t.get("name") for t in outputs.expected(info, arrangement, drop, title)["tracks"]):
         problems.append(Problem("warn", "MP4 cannot store track names, so the outputs' tracks have none. MKV keeps "
@@ -667,8 +718,6 @@ def plan_job(
              str(plan.partial)]
     tail = [*_color_tags(info, video_args), *rest] if encode_on else rest
 
-    if info.covers:
-        problems.append(Problem("warn", f"{source.name} has a cover picture, which is not carried into the output."))
     if info.extra_video:
         problems.append(Problem("warn", f"{source.name} has {info.extra_video + 1} video streams. Only the first is "
                                         "carried into the output."))
@@ -715,7 +764,7 @@ def plan_job(
         plan.size = None
         plan.script = ""
         plan.ffmpeg = [*head, "-progress", "pipe:1", "-i", str(reuse_from), *_source_inputs(source, seek),
-                       "-map", "0:v:0", *_carry_streams(1, 2, info, drop, container, arrangement, problems), "-c:v", "copy",
+                       "-map", "0:V:0", *_carry_streams(1, 2, info, drop, container, arrangement, problems), "-c:v", "copy",
                        *rest]
         return plan
     if not layers:

@@ -79,7 +79,7 @@ def test_a_plan_follows_the_arrangement():
     assert ("-disposition:a:0", "+default-forced") in pairs and ("-disposition:a:1", "-default-forced") in pairs
     assert ("-disposition:s:0", "+default-forced") in pairs
     assert cmd[cmd.index("-map_chapters") + 1] == "-1"
-    assert p.keeps == {"Audio": 2, "Subtitles": 1, "attachments": 2, "chapters": 0}
+    assert p.keeps == {"Audio": 2, "Subtitles": 1, "attachments": 2, "covers": 0, "chapters": 0}
 
 
 def test_an_arrangement_in_a_part_that_is_off_is_not_used():
@@ -229,3 +229,66 @@ def test_the_window_gets_the_preferred_languages_as_clean_codes():
 def test_preferred_languages_ignore_brackets_and_punctuation():
     for typed in ("(jpn, eng)", "jpn/eng", "jpn; eng", " [ja] , en "):
         assert tracks._codes(typed) == ["jpn", "eng"], typed
+
+
+@needs_ffmpeg
+def test_cover_art_through_encode_and_reuse(tmp_path):
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from amberkit.core.probe import probe
+    from amberkit.server.app import create_app
+
+    src = tmp_path / "Clips" / "Épisode 1.mkv"
+    src.parent.mkdir()
+    font = tmp_path / "font.ttf"
+    font.write_bytes(b"font")
+    jpg, png = tmp_path / "cover.jpg", tmp_path / "small_cover.png"
+    for image in (jpg, png):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=red:s=64x64", "-frames:v", "1",
+                        str(image)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=12:duration=3",
+                    "-c:v", "ffv1", "-attach", str(font), "-metadata:s:t:0", "mimetype=application/x-truetype-font",
+                    "-attach", str(jpg), "-metadata:s:t:1", "mimetype=image/jpeg",
+                    "-attach", str(png), "-metadata:s:t:2", "mimetype=image/png", str(src)], check=True)
+    c = TestClient(create_app("t", web_dir=tmp_path / "noweb"), base_url="http://127.0.0.1:1",
+                   headers={"x-amberkit-token": "t"})
+    proj = c.post("/api/project/open", json={"folder": str(src.parent)}).json()["project"]
+    assert [t["kind"] for t in proj["layouts"][0]["tracks"]] == ["Fonts", "Cover art"]
+    assert proj["sources"][0]["tracks"][-1] == {"id": "p", "keep": True}
+    recipe = proj["groups"][0]["recipe"]
+    recipe["video"]["layers"] = []
+    recipe["encode"]["simple"] = {**recipe["encode"]["simple"], "encoder": "ffv1", "depth": 8}
+
+    def run(drop):
+        choices = [{"id": key, "keep": False} for key in drop]
+        body = {"sources": ["s1"], "recipe": recipe, "names": {"s1": {"tracks": choices, "trim": [6, 29]}}}
+        check = c.post("/api/queue/check", json=body).json()
+        assert check["errors"] == [], check
+        assert c.post("/api/queue/start", json=body).json()["queued"] == 1
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            job = c.get("/api/bootstrap").json()["queue"][-1]
+            if job["state"] not in ("queued", "running"):
+                break
+            time.sleep(0.1)
+        details = c.get(f"/api/queue/{job['id']}").json()
+        assert job["state"] == "done", details
+        assert ("-attach" in details["commands"]) == ("p" not in drop)
+        assert not list((tmp_path / "home").rglob("artwork-*"))
+        out = probe(Path(job["output"]), Path(shutil.which("ffprobe")))
+        assert out.extra_video == 0 and out.frames == 24
+        return check, out
+
+    _, first = run([])
+    assert (first.attachments, first.covers) == (1, 2)
+    check, stripped = run(["p"])
+    assert check["kept"][0]["route"] == "reuse" and (stripped.attachments, stripped.covers) == (1, 0)
+    check, restored = run(["f"])
+    assert check["kept"][0]["route"] == "reuse" and (restored.attachments, restored.covers) == (0, 2)
+    for pic, original in zip(restored.artwork, (jpg, png), strict=True):
+        assert pic.filename == original.name
+        packet = subprocess.run(["ffmpeg", "-v", "error", "-i", str(restored.path), "-map", f"0:{pic.index}",
+                                 "-c", "copy", "-frames:v", "1", "-f", "data", "-"], capture_output=True, check=True)
+        assert packet.stdout == original.read_bytes()

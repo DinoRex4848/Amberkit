@@ -580,7 +580,7 @@ export const RecipePanel = memo(function RecipePanel({
             label="TRACKS"
             onOpen={() => onSelect(selection.part === "tracks" ? PREVIEW : { part: "tracks" })}
             active={selection.part === "tracks"}
-            openTitle="Open the audio and subtitle tracks"
+            openTitle="Choose audio, subtitles, fonts, chapters, and cover art"
             on={recipe.tracks.enabled}
             onToggle={(on) => onChange((r) => ({ ...r, tracks: { ...r.tracks, enabled: on } }))}
           />

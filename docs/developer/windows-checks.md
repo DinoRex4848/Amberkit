@@ -62,6 +62,8 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 
 ### Outputs and the queue (milestone 2)
 
+- [ ] Open a path with spaces and non-English characters containing a video with fonts, chapters and cover art. Click chapter markers and check the time and title, then zoom to a trim. Export MKV with and without cover art and verify the fonts stay. Check that canceling the job releases the temporary images in the job folder.
+
 - [ ] **MP4** output of a file with ASS subtitles and fonts: it plays in the Windows Films & TV app, with the subtitles as text.
 - [ ] **Keep HDR** with an HDR10 source to HEVC and to AV1: Windows reports the output as HDR (MediaInfo, or the file's Properties).
 - [ ] **Keep the source's modified time**: the output's date in Explorer matches the source's.

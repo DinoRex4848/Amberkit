@@ -267,6 +267,7 @@ export interface Source {
   /** Length in frames and frame rate (numerator, denominator), for the preview. */
   frames?: number;
   fps?: [number, number];
+  chapters?: { frame: number; title: string }[];
   /** First and last frame kept (both kept), set in the preview; absent keeps the whole file. */
   trim?: [number, number];
   /** How far background indexing has got: 0–99 while waiting or indexing, 100 ready, -1 not indexed. */
@@ -309,8 +310,8 @@ export interface PreviewFrame {
 /** A track as the source file has it (a layout's tracks). How each file arranges them is its ``tracks``. */
 export interface Track {
   id: string;
-  kind: "Audio" | "Subtitles" | "Fonts" | "Chapters";
-  /** Its number among the source's tracks of its kind (Audio 2); 0 for fonts and chapters. */
+  kind: "Audio" | "Subtitles" | "Fonts" | "Chapters" | "Cover art";
+  /** Its number among the source's tracks of its kind (Audio 2); 0 for fonts, chapters and cover art. */
   n: number;
   /** The language's name, and the code the file carries ("jpn"). */
   lang: string;

@@ -157,6 +157,7 @@ class Project:
                 # For the preview: length in frames, frame rate, and the trim.
                 "frames": info.frames if info else 0,
                 "fps": [info.fps.numerator, info.fps.denominator] if info and info.fps else [24, 1],
+                "chapters": [{"frame": frame, "title": title} for frame, title in info.chapter_marks] if info else [],
                 **({"trim": s.trim} if s.trim else {}),
                 **({"outName": s.out_name} if s.out_name else {}),
                 **({"outTitle": s.out_title} if s.out_title else {}),
@@ -206,6 +207,10 @@ def _layout_tracks(info: MediaInfo | None) -> list[dict]:
     if info.chapters:
         found.append({"id": "c", "kind": "Chapters", "n": 0, "lang": "", "code": "", "fmt": "",
                       "name": f"{info.chapters} chapter{'s' if info.chapters != 1 else ''}",
+                      "default": False, "forced": False})
+    if info.covers:
+        found.append({"id": "p", "kind": "Cover art", "n": 0, "lang": "", "code": "", "fmt": "",
+                      "name": f"{info.covers} picture{'s' if info.covers != 1 else ''}",
                       "default": False, "forced": False})
     return found
 

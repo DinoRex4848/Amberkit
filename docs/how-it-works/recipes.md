@@ -63,7 +63,7 @@ enabled = true                 # false keeps the source's output names and title
 [output]
 container = "MKV"
 folder = ""                    # "" writes beside the source, in a folder called Amberkit
-video_only = false             # true leaves out audio, subtitles, fonts and chapters
+video_only = false             # true leaves out audio, subtitles, fonts, chapters, and cover art
 in_place = false               # true edits the files themselves (names and flags only), see Existing outputs
 ```
 
@@ -80,7 +80,7 @@ A built-in file may also have `order`, its place in the list. A profile file hol
 Opening a folder makes it a project. Its choices are saved a moment after each change, in `amberkit-project.json`:
 
 - its groups and each group's recipe (with a note of which saved recipe it came from);
-- for each file, by its file name: its group, whether it is checked, the output name and title typed in Metadata, its trim, and its track arrangement (`tracks`: one entry per track in output order, with `keep`, `name`, `lang`, `default` and `forced`, and for a converted audio track `convert`, such as `{"format": "opus", "quality": "high"}` or `{"format": "opus", "advanced": true, "args": "-c:a libopus -b:a 256k"}`; see [Tracks](../guides/tracks.md)). Files saved before milestone 4 listed unchecked tracks as `drop`, which is still read. `output` is where the file's last output went, relative to the folder, so a renamed output keeps its picture (see [Existing outputs](existing-outputs.md)).
+- for each file, by its file name: its group, whether it is checked, the output name and title typed in Metadata, its trim, and its track arrangement (`tracks`: one entry per track in output order, with `keep`, `name`, `lang`, `default` and `forced`, and for a converted audio track `convert`, such as `{"format": "opus", "quality": "high"}` or `{"format": "opus", "advanced": true, "args": "-c:a libopus -b:a 256k"}`; see [Tracks](../guides/tracks.md)). Fonts (`f`), chapters (`c`), and cover art (`p`) each store only an ID and a `keep` flag. Older projects keep artwork by default. Files saved before milestone 4 listed unchecked tracks as `drop`, which is still read. `output` is where the file's last output went, relative to the folder, so a renamed output keeps its picture (see [Existing outputs](existing-outputs.md)).
 
 Opening the folder again brings all of this back. Refreshing it (F5) keeps the groups and choices in the window as they are, even when project files are off, and keeps files added from other folders. Files added since get the defaults; files that are gone are ignored. Opening a folder writes nothing until you change something, and the last change is saved when you open another folder or close Amberkit.
 

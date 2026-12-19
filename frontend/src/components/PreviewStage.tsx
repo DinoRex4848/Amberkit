@@ -7,7 +7,7 @@ import { useNotify } from "../lib/notify";
 import { trackPointer } from "../lib/pointer";
 import { previewCrop } from "../lib/previewCrop";
 import { useProgress } from "../lib/progress";
-import { clampFrame, frameFromFraction, framePercent, timecode, timelineRange, type TimelineRange } from "../lib/timeline";
+import { chapterMarkers, clampFrame, frameFromFraction, framePercent, timecode, timelineRange, type TimelineRange } from "../lib/timeline";
 import { usePreview } from "../lib/usePreview";
 import type { PreviewFrame, Recipe, Source } from "../lib/types";
 import { Eyebrow, Segmented, Select } from "./controls";
@@ -617,7 +617,7 @@ export const PreviewStage = memo(function PreviewStage({
           <ChevronLeft size={14} />
         </button>
         <span className="num time">{timecode(at, fps)}</span>
-        <Scrubber range={range} frame={at} trim={trim} zoomed={zoomedToTrim} onFrame={onFrame} />
+        <Scrubber range={range} chapters={source.chapters} fps={fps} frame={at} trim={trim} zoomed={zoomedToTrim} onFrame={onFrame} />
         <span className="num time muted" title={zoomedToTrim ? `Trimmed length: ${timecode(range.end - range.start + 1, fps)}` : undefined}>
           {timecode(zoomedToTrim ? range.end : total, fps)}
         </span>
@@ -655,12 +655,16 @@ export const PreviewStage = memo(function PreviewStage({
 
 /** The scrub bar: click or drag to go to a frame. The trim is shaded, and the keys step through frames. */
 function Scrubber({
+  chapters = [],
+  fps,
   range,
   frame,
   trim,
   zoomed,
   onFrame,
 }: {
+  chapters?: Source["chapters"];
+  fps: [number, number];
   range: TimelineRange;
   frame: number;
   trim?: [number, number];
@@ -677,38 +681,57 @@ function Scrubber({
   const trimLeft = trim ? (zoomed ? 0 : framePercent(trim[0], range)) : 0;
   const trimRight = trim ? (zoomed ? 0 : 100 - framePercent(trim[1], range)) : 0;
   return (
-    <div
-      ref={ref}
-      className="track"
-      role="slider"
-      aria-label="Position"
-      aria-valuenow={frame}
-      aria-valuemin={range.start}
-      aria-valuemax={range.end}
-      tabIndex={0}
-      onPointerDown={(e) => {
-        if (e.button !== 0) return;
-        e.preventDefault();
-        (e.currentTarget as HTMLElement).focus();
-        onFrame(frameAt(e.clientX));
-        trackPointer((ev) => onFrame(frameAt(ev.clientX)));
-      }}
-      onKeyDown={(e) => {
-        const step = e.shiftKey ? Math.max(1, Math.round(span / 100)) : 1;
-        let next: number | null = null;
-        if (e.key === "ArrowLeft") next = frame - step;
-        else if (e.key === "ArrowRight") next = frame + step;
-        else if (e.key === "Home") next = range.start;
-        else if (e.key === "End") next = range.end;
-        else if (e.key === "PageUp") next = frame - Math.max(1, Math.round(span / 10));
-        else if (e.key === "PageDown") next = frame + Math.max(1, Math.round(span / 10));
-        if (next === null) return;
-        e.preventDefault();
-        onFrame(clampFrame(next, range));
-      }}
-    >
-      {trim && <b style={{ left: `${trimLeft}%`, right: `${trimRight}%` }} title="Kept by the trim" />}
-      <u style={{ left: `${framePercent(frame, range)}%` }} />
+    <div className="scrub-bar">
+      {chapterMarkers(chapters, range).map(({ frame: start, title, percent }, index) => {
+        const label = `${title} · ${timecode(start, fps)}`;
+        return (
+          <button
+            key={`${start}-${index}`}
+            type="button"
+            className="chapter-marker"
+            style={{ left: `${percent}%` }}
+            title={label}
+            aria-label={`Jump to ${label}`}
+            onClick={() => {
+              ref.current?.focus();
+              onFrame(start);
+            }}
+          />
+        );
+      })}
+      <div
+        ref={ref}
+        className="track"
+        role="slider"
+        aria-label="Position"
+        aria-valuenow={frame}
+        aria-valuemin={range.start}
+        aria-valuemax={range.end}
+        tabIndex={0}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          (e.currentTarget as HTMLElement).focus();
+          onFrame(frameAt(e.clientX));
+          trackPointer((ev) => onFrame(frameAt(ev.clientX)));
+        }}
+        onKeyDown={(e) => {
+          const step = e.shiftKey ? Math.max(1, Math.round(span / 100)) : 1;
+          let next: number | null = null;
+          if (e.key === "ArrowLeft") next = frame - step;
+          else if (e.key === "ArrowRight") next = frame + step;
+          else if (e.key === "Home") next = range.start;
+          else if (e.key === "End") next = range.end;
+          else if (e.key === "PageUp") next = frame - Math.max(1, Math.round(span / 10));
+          else if (e.key === "PageDown") next = frame + Math.max(1, Math.round(span / 10));
+          if (next === null) return;
+          e.preventDefault();
+          onFrame(clampFrame(next, range));
+        }}
+      >
+        {trim && <b style={{ left: `${trimLeft}%`, right: `${trimRight}%` }} title="Kept by the trim" />}
+        <u style={{ left: `${framePercent(frame, range)}%` }} />
+      </div>
     </div>
   );
 }

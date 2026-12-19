@@ -137,7 +137,7 @@ def test_mp4_output():
     assert maps == ["0:v:0", "1:a:0", "2:s:0"] and cmd[cmd.index("-c:s") + 1] == "mov_text"
     warnings = " ".join(w.message for w in p.problems)
     assert "TrueHD" in warnings and "PGS" in warnings and "5 fonts" in warnings and "styling" in warnings
-    assert p.keeps == {"Audio": 1, "Subtitles": 1, "attachments": 0, "chapters": 1}
+    assert p.keeps == {"Audio": 1, "Subtitles": 1, "attachments": 0, "covers": 0, "chapters": 1}
 
 
 def test_video_only_output():
@@ -148,7 +148,7 @@ def test_video_only_output():
     p = plan(recipe, info(tracks=[Track(1, "Audio", 1, "Japanese", "FLAC", "", True, codec="flac")], chapters=2))
     maps = [p.ffmpeg[i + 1] for i, a in enumerate(p.ffmpeg) if a == "-map"]
     assert maps == ["0:v:0"] and p.ffmpeg[p.ffmpeg.index("-map_chapters") + 1] == "-1"
-    assert p.keeps == {"Audio": 0, "Subtitles": 0, "attachments": 0, "chapters": 0} and not p.problems
+    assert p.keeps == {"Audio": 0, "Subtitles": 0, "attachments": 0, "covers": 0, "chapters": 0} and not p.problems
 
 
 def test_output_folder_and_name_settings():
@@ -322,7 +322,7 @@ def test_unchecked_tracks_are_left_out():
     assert cmd[cmd.index("-map_chapters") + 1] == "-1"
     # The text subtitle is now the first kept one.
     assert cmd[cmd.index("-c:s:0") + 1] == "srt"
-    assert p.keeps == {"Audio": 1, "Subtitles": 1, "attachments": 0, "chapters": 0}
+    assert p.keeps == {"Audio": 1, "Subtitles": 1, "attachments": 0, "covers": 0, "chapters": 0}
 
 
 def test_tracks_and_names_switched_off_are_not_used():
@@ -376,3 +376,41 @@ def test_memory_limit_sets_vapoursynth_cache_size():
                                   ffmpeg=Path("/bin/ffmpeg"), find_model=lambda i: MODEL,
                                   engine_path=lambda *a: Path("/e"))
     assert "max_cache_size" not in unlimited.script
+
+
+def test_cover_picture_is_an_attachment_on_the_vs_route_and_independent_of_fonts():
+    from amberkit.core.probe import Cover
+
+    recipe = project.new_recipe(model="m")
+    media = info(covers=1, artwork=[Cover(0, "image/jpeg", "../outside.jpg")], video_index=1, attachments=2)
+    p = plan(recipe, media, trim=(20, 50))
+    assert p.script and not p.problems and p.keeps["covers"] == 1
+    assert p.cover_files == [Path("artwork-1.jpg")]
+    assert "-ss" not in p.cover_command and "0:0" in p.cover_command
+    assert "filename=cover.jpg" in p.ffmpeg and "-metadata:s:t:2" in p.ffmpeg
+    assert "outside" not in p.commands_text()
+    assert len(p.commands_text().splitlines()) == 2
+    assert "-metadata:s:t:0" in plan(recipe, media, drop=["f"]).ffmpeg
+    recipe["output"]["container"] = "MP4"
+    mp4 = plan(recipe, media)
+    assert any("cover art" in w.message for w in mp4.problems)
+    assert not mp4.cover_command and mp4.keeps["covers"] == 0
+    assert not plan(recipe, media, drop=["p", "f"]).problems
+    recipe["output"]["container"] = "MKV"
+    recipe["output"]["video_only"] = True
+    video = plan(recipe, media)
+    assert not video.cover_command and not video.problems and video.keeps["covers"] == 0
+
+
+def test_images_already_classed_as_attachments_are_separate_from_fonts():
+    from amberkit.core.probe import parse
+
+    data = {"streams": [{"index": 0, "codec_type": "video"}, {"index": 1, "codec_type": "attachment"},
+                        {"index": 2, "codec_type": "attachment", "tags": {"mimetype": "image/webp"}}]}
+    media = parse(Path("/videos/E01.mkv"), data)
+    assert media.attachments == media.covers == 1
+    recipe = project.new_recipe(model="m")
+    recipe["video"]["enabled"] = recipe["encode"]["enabled"] = False
+    assert "-2:2" in plan(recipe, media, drop=["p"]).ffmpeg
+    art = plan(recipe, media, drop=["f"])
+    assert "2:2" in art.ffmpeg and "2:t?" not in art.ffmpeg and not art.cover_command

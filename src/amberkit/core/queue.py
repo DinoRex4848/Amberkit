@@ -704,7 +704,7 @@ class Queue:
         plan = pipeline.plan_job(job.path, info, job.recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
                                  find_model=ctx.find_model, engine_path=ctx.engine_path, name=job.out_name,
                                  title=job.out_title, drop=job.drop, arrangement=job.tracks, measure=ctx.measure,
-                                 trim=job.trim,
+                                 trim=job.trim, job_dir=job.folder,
                                  plugins=ctx.plugins, index_dir=str(paths.index_dir()),
                                  keyframe=lambda path, stream, at: keyframe_before(path, ctx.ffprobe, stream, at))
         job.plan, job.route = plan, plan.route
@@ -866,7 +866,7 @@ class Queue:
             kept = pipeline.plan_job(job.path, info, job.recipe, ctx.settings, ffmpeg=ctx.ffmpeg,
                                      find_model=ctx.find_model, engine_path=ctx.engine_path, name=job.out_name,
                                      title=job.out_title, drop=job.drop, arrangement=job.tracks, trim=job.trim,
-                                     measure=ctx.measure, plugins=ctx.plugins, reuse_from=old)
+                                     measure=ctx.measure, plugins=ctx.plugins, reuse_from=old, job_dir=job.folder)
         job.plan, job.route = kept, kept.route
         kept.partial.unlink(missing_ok=True)
         self.log(f"{job.name}: started ({kept.route}" +
@@ -918,6 +918,8 @@ class Queue:
             got = sum(t.kind == kind for t in out.tracks)
             if got != keeps[kind]:
                 return f"it has {got} {kind.lower()} track{'s' if got != 1 else ''}, {keeps[kind]} were to be kept"
+        if out.covers != keeps["covers"]:
+            return f"it has {out.covers} cover pictures, {keeps['covers']} were to be kept"
         if out.attachments != keeps["attachments"]:
             return f"it has {out.attachments} attachments, {keeps['attachments']} were to be kept"
         if keeps["chapters"] >= 0 and bool(out.chapters) != bool(keeps["chapters"]):
@@ -938,6 +940,8 @@ class Queue:
         if self._low_priority and job.kind not in ("benchmark", "encode_benchmark"):
             # Benchmarks measure speed, so they run at normal priority whatever the setting says.
             spec = {**spec, "priority": "low"}
+        if job.plan and job.plan.cover_command:
+            spec["cover_command"] = job.plan.cover_command
         spec_path = job.folder / "job.json"
         spec_path.write_text(json.dumps(spec, indent=2), encoding="utf-8")
         errors: deque[str] = deque(maxlen=30)
@@ -960,6 +964,10 @@ class Queue:
             raise
         finally:
             log_file.close()
+            if job.plan:
+                for path in job.plan.cover_files:
+                    if not remove_file(path):
+                        self.log(f"Could not remove temporary cover art at {path}.", "warn")
 
     def _watch(self, job: Job, proc: subprocess.Popen, log_file: Any, errors: deque[str]) -> bool:
 

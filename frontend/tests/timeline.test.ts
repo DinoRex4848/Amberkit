@@ -1,7 +1,7 @@
 // Run with `npm test`. Checks scrub bar bounds and mapping when zoomed to a trim.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clampFrame, frameFromFraction, framePercent, timelineRange, trimNotice } from "../src/lib/timeline.ts";
+import { chapterMarkers, clampFrame, frameFromFraction, framePercent, timelineRange, trimNotice } from "../src/lib/timeline.ts";
 
 test("timeline range uses the whole file unless zoomed to a trim", () => {
   assert.deepEqual(timelineRange(1000, [200, 400], false), { start: 0, end: 999 });
@@ -41,4 +41,15 @@ test("only a partial output gets a trim warning, even for a restored range", () 
   assert.match(trimNotice([1, 9], 100, undefined, ""), /click ×/);
   assert.match(trimNotice([1, 9], 100, undefined, "K"), /press K/);
   assert.match(trimNotice([12, 35], 100, [24, 1], "Shift+X"), /0:00.500–0:01.458.*Shift\+X/);
+});
+
+test("chapter markers follow the visible frames, including both trim endpoints", () => {
+  const chapters = [0, 5, 10, 15, 20].map((frame) => ({ frame, title: String(frame) }));
+  assert.deepEqual(chapterMarkers(chapters, timelineRange(21, [5, 15], true)), [
+    { frame: 5, title: "5", percent: 0 },
+    { frame: 10, title: "10", percent: 50 },
+    { frame: 15, title: "15", percent: 100 },
+  ]);
+  assert.equal(chapterMarkers(chapters, { start: 0, end: 0 })[0].percent, 50);
+  assert.deepEqual(chapterMarkers([], { start: 0, end: 100 }), []);
 });

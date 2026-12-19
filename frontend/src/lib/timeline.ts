@@ -40,6 +40,13 @@ export function framePercent(frame: number, range: TimelineRange): number {
   return ((clampFrame(frame, range) - range.start) / span) * 100;
 }
 
+/** Off-screen chapters must disappear instead of piling up at the ends of a zoomed trim. */
+export function chapterMarkers(chapters: { frame: number; title: string }[], range: TimelineRange) {
+  return chapters
+    .filter(({ frame }) => frame >= range.start && frame <= range.end)
+    .map(({ frame, title }) => ({ frame, title, percent: framePercent(frame, range) }));
+}
+
 /** Use the same inclusive endpoints as the job, independent of preview zoom. */
 export function trimNotice(trim: [number, number] | undefined, frames?: number, fps?: [number, number], clearKey?: string): string {
   if (!trim) return "";

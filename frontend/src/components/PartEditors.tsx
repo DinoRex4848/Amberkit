@@ -121,7 +121,7 @@ export function TracksEditor({
             <span>Tracks is switched off in the recipe, so nothing set here is used: every track is copied from the source as it is. Turn the part on in the recipe to use it.</span>
           </div>
         )}
-        <Banner text="Tracks appear in output order. Uncheck tracks, fonts, or chapters to leave them out. Drag a track or use the arrows to move it. You can edit its name and language, set the default audio and subtitle tracks, and mark subtitles as Forced to always show them. Amberkit copies audio unless you choose a format and bitrate or enter FFmpeg arguments under Advanced. Changes apply to every file with this layout in the group." />
+        <Banner text="Tracks appear in output order. Uncheck tracks, fonts, chapters, or cover art to leave them out. Drag a track or use the arrows to move it. You can edit its name and language, set the default audio and subtitle tracks, and mark subtitles as Forced to always show them. Amberkit copies audio unless you choose a format and bitrate or enter FFmpeg arguments under Advanced. Changes apply to every file with this layout in the group." />
         {shown.length === 0 && layouts.length > 0 && <p className="muted">Check the box next to a file in Sources to see its tracks.</p>}
         {shown.map((layout) => (
           <section key={layout.id} className="layout-block">
@@ -1169,9 +1169,9 @@ function TrackTable({
     return list.map((l) => ({ value: l.code, label: l.code === "und" ? l.name : `${l.name} (${l.code})` }));
   };
 
-  // Audio, subtitles, and fonts and chapters each get a heading and a list of their own, which scrolls
+  // Each section gets a heading and a list of its own, which scrolls
   // past MAX_TRACK_ROWS tracks so a file with many subtitle languages does not make the page endless.
-  const sectionOf = (k: string) => (k === "Audio" ? "AUDIO" : k === "Subtitles" ? "SUBTITLES" : "FONTS & CHAPTERS");
+  const sectionOf = (k: string) => (k === "Audio" ? "AUDIO" : k === "Subtitles" ? "SUBTITLES" : "FONTS, CHAPTERS & COVER ART");
   const sections: { title: string; kind: string; rows: TrackChoice[] }[] = [];
   for (const c of rows) {
     const title = sectionOf(kindOf(c.id));
@@ -1603,8 +1603,8 @@ export function OutputEditor({
               Container
               <span className="help">
                 {recipe.output.container === "MP4"
-                  ? "MP4 plays on more devices. It cannot hold fonts, picture-based subtitles (PGS, VobSub) or some audio formats (TrueHD, PCM): Amberkit says which before the job starts. ASS subtitles become plain text."
-                  : "MKV holds everything: every audio and subtitle format, fonts and chapters."}
+                  ? "MP4 plays on more devices. Amberkit leaves out cover art for MP4. MP4 cannot hold fonts, picture-based subtitles (PGS, VobSub) or some audio formats (TrueHD, PCM): Amberkit says which before the job starts. ASS subtitles become plain text."
+                  : "MKV keeps audio, subtitles, fonts, chapters, and cover art."}
               </span>
             </label>
             <Segmented<string>
@@ -1619,7 +1619,7 @@ export function OutputEditor({
           <div className="form-row padded">
             <label>
               Video only
-              <span className="help">Leaves out audio, subtitles, fonts and chapters: the output has the picture alone.</span>
+              <span className="help">Keeps only the video. Leaves out audio, subtitles, fonts, chapters, and cover art.</span>
             </label>
             <Switch on={recipe.output.video_only} onChange={(video_only) => onOutput({ video_only })} label="Video only" />
           </div>

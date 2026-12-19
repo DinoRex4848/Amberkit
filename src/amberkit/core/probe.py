@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import functools
 import json
+import math
 import subprocess
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -84,6 +85,16 @@ class Track:
     profile: str = ""
 
 
+@dataclass(frozen=True)
+class Cover:
+    index: int
+    mime: str
+    filename: str
+    # Some image types are already ordinary attachments. Map those directly.
+    attachment: bool = False
+    digest: str = ""
+
+
 @dataclass
 class MediaInfo:
     path: Path
@@ -117,8 +128,10 @@ class MediaInfo:
     b_frames: bool = False
     #: Pixel shape: width over height of one pixel. 1 for square pixels.
     sar: Fraction = Fraction(1)
-    #: Cover pictures stored as video streams (MP4 and MKV cover art).
+    #: All embedded pictures, including formats we cannot carry.
     covers: int = 0
+    artwork: list[Cover] = field(default_factory=list)
+    chapter_marks: list[tuple[int, str]] = field(default_factory=list)
     #: "progressive", "tt", "bb" ... or "" when the file does not say.
     field_order: str = ""
     #: HDR10 mastering display: primaries and white point (CIE x, y) and luminance (cd/m²), or None.
@@ -150,7 +163,7 @@ class MediaInfo:
 
     def layout_key(self) -> tuple:
         """Files whose audio and subtitle tracks match share a track layout."""
-        return tuple((t.kind, t.lang, t.fmt, t.title) for t in self.tracks) + (self.attachments > 0, self.chapters > 0)
+        return tuple((t.kind, t.lang, t.fmt, t.title) for t in self.tracks) + (self.attachments > 0, self.chapters > 0, self.covers)
 
 
 def variable_frame_rate(info: MediaInfo, ffprobe: Path) -> bool | None:
@@ -305,7 +318,8 @@ def _hdr_metadata(side_data: list[dict]) -> tuple[dict[str, float] | None, tuple
 
 def probe(path: Path, ffprobe: Path) -> MediaInfo:
     result = tools.run(
-        [ffprobe, "-v", "error", "-show_streams", "-show_format", "-show_chapters", "-of", "json", path],
+        [ffprobe, "-v", "error", "-show_streams", "-show_format", "-show_chapters",
+         "-show_data_hash", "sha256", "-of", "json", path],
         timeout=60,
     )
     if result.returncode != 0:
@@ -335,6 +349,45 @@ def _bits(stream: dict) -> int:
         if value.isdigit() and int(value) > 0:
             return int(value)
     return 0
+
+
+def _chapter_marks(chapters: list[dict], video_start: float, fps: Fraction) -> list[tuple[int, str]]:
+    """Frame zero is the first video frame, even when audio starts earlier."""
+    marks = []
+    for n, chapter in enumerate(chapters, 1):
+        try:
+            if "start_time" in chapter:
+                at = float(chapter["start_time"])
+            else:
+                at = float(int(chapter["start"]) * Fraction(chapter["time_base"]))
+        except (KeyError, ValueError, TypeError, ZeroDivisionError, OverflowError):
+            continue
+        frame = (at - video_start) * float(fps or 24)
+        if math.isfinite(frame):
+            tags = chapter.get("tags") or {}
+            title = str(tags.get("title") or tags.get("TITLE") or "").strip()
+            marks.append((max(0, round(frame)), title or f"Chapter {n}"))
+    return marks
+
+
+def _artwork(streams: list[dict]) -> tuple[int, list[Cover]]:
+    """FFmpeg presents most Matroska covers as attached video packets, just like MP4."""
+    pictures = []
+    count = 0
+    for stream in streams:
+        tags = stream.get("tags") or {}
+        mime = str(tags.get("mimetype", "")).lower()
+        name = str(tags.get("filename", ""))
+        if stream.get("codec_type") == "attachment" and mime.startswith("image/"):
+            count += 1
+            pictures.append(Cover(stream["index"], mime, name, True, stream.get("extradata_hash", "")))
+        elif stream.get("codec_type") == "video" and stream.get("disposition", {}).get("attached_pic"):
+            count += 1
+            mime = {"mjpeg": "image/jpeg", "png": "image/png", "bmp": "image/bmp",
+                    "webp": "image/webp", "gif": "image/gif"}.get(stream.get("codec_name"))
+            if mime:
+                pictures.append(Cover(stream["index"], mime, name))
+    return count, pictures
 
 
 def parse(path: Path, data: dict) -> MediaInfo:
@@ -389,6 +442,7 @@ def parse(path: Path, data: dict) -> MediaInfo:
 
     tracks: list[Track] = []
     counts = {"Audio": 0, "Subtitles": 0}
+    covers, artwork = _artwork(streams)
     attachments = 0
     for s in streams:
         kind = {"audio": "Audio", "subtitle": "Subtitles"}.get(s.get("codec_type", ""))
@@ -441,7 +495,8 @@ def parse(path: Path, data: dict) -> MediaInfo:
         hdr=HDR_TRANSFERS.get(transfer, ""),
         dynamic_hdr=dynamic,
         tracks=tracks,
-        attachments=attachments,
+        attachments=attachments - sum(pic.attachment for pic in artwork),
+        chapter_marks=_chapter_marks(data.get("chapters", []), video_start, fps),
         chapters=len(data.get("chapters", [])),
         title=str(fmt.get("tags", {}).get("title") or fmt.get("tags", {}).get("TITLE") or ""),
         tags={str(k).upper(): str(v) for k, v in (fmt.get("tags") or {}).items()},
@@ -449,8 +504,8 @@ def parse(path: Path, data: dict) -> MediaInfo:
         video_start=round(video_start, 6),
         b_frames=int(video.get("has_b_frames") or 0) > 0,
         sar=sar,
-        covers=sum(1 for st in streams if st.get("codec_type") == "video"
-                   and st.get("disposition", {}).get("attached_pic")),
+        covers=covers,
+        artwork=artwork,
         field_order=str(video.get("field_order") or ""),
         extra_video=sum(1 for st in streams if st.get("codec_type") == "video"
                         and not st.get("disposition", {}).get("attached_pic")) - 1,

@@ -704,6 +704,12 @@ def main(argv: list[str]) -> int:
     if job.get("priority") == "low":
         _low_priority()
     try:
+        if job.get("cover_command"):
+            from .tools import run
+
+            result = run(job["cover_command"], timeout=60)
+            if result.returncode:
+                raise RuntimeError(f"Could not read the cover art. {result.stderr.strip()}")
         return runner(job)
     except Exception as exc:  # report every failure in plain words, the full trace in the log file
         import traceback
