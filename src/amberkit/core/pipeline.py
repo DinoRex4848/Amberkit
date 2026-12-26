@@ -17,7 +17,7 @@ import shlex
 import subprocess
 import sys
 import textwrap
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, Callable
@@ -699,9 +699,14 @@ def plan_job(
             except Exception:  # noqa: BLE001 - a missing model is reported by the model layer below
                 model_files[str(layer["model"])] = ""
     artwork = outputs.artwork_key(info, ffmpeg) if plan.keeps["covers"] and not in_place else ""
-    plan.fingerprint = outputs.fingerprint(info, layers, video_args, precision if layers else "",
+    # Keep the original sampling point and frame estimate for existing output fingerprints.
+    identity = info
+    if info.header_timing:
+        duration, frames = info.header_timing
+        identity = replace(info, duration=duration, frames=frames)
+    plan.fingerprint = outputs.fingerprint(identity, layers, video_args, precision if layers else "",
                                            [first, last] if seek else None, arrangement, drop, container,
-                                           outputs.source_key(source, ffmpeg, info.duration), model_files, artwork)
+                                           outputs.source_key(source, ffmpeg, identity.duration), model_files, artwork)
     plan.expected = outputs.expected(info, arrangement, drop, title, container)
     if container == "mp4" and any(t.get("name") for t in outputs.expected(info, arrangement, drop, title)["tracks"]):
         problems.append(Problem("warn", "MP4 cannot store track names, so the outputs' tracks have none. MKV keeps "

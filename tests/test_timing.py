@@ -1,6 +1,7 @@
 """Frame timing checks before an export, including files whose headers look constant."""
 import json
 import shutil
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -14,6 +15,84 @@ def media(path, **fields):
     stream = {"codec_type": "video", "index": 2, "width": 64, "height": 64, "duration": "60",
               "avg_frame_rate": "24000/1001", "r_frame_rate": "24000/1001", **fields}
     return probe.parse(path, {"streams": [stream]})
+
+
+def test_video_length_uses_last_presentation_time_and_video_start(tmp_path, monkeypatch):
+    data = {"format": {"duration": "1500", "start_time": "1"},
+            "streams": [{"codec_type": "video", "index": 0, "disposition": {"attached_pic": 1}},
+                        {"codec_type": "audio", "index": 1},
+                        {"codec_type": "video", "index": 2, "start_time": "2", "avg_frame_rate": "25",
+                         "tags": {"NUMBER_OF_FRAMES": "35001"}}]}
+    seeks = []
+
+    def packets(args, **kwargs):
+        assert args[args.index("-select_streams") + 1] == "2"
+        seeks.append(args[args.index("-read_intervals") + 1])
+        # First seek lands in audio only. The last picture is stored before a B-frame.
+        text = "" if len(seeks) == 1 else "1401.96,N/A\n1401.92,0.04\n"
+        return SimpleNamespace(returncode=0, stdout=text, stderr="")
+
+    monkeypatch.setattr(tools, "run", packets)
+    info = probe.parse(tmp_path / "movie.mkv", data, ffprobe=tmp_path / "ffprobe")
+    assert seeks == ["1496.000000%", "901.000000%"]
+    assert info.duration == pytest.approx(1400)
+    assert info.frames == 35001  # The frame tag is plausible once the audio tail is excluded.
+    assert info.header_timing == (1500, 37500)
+
+
+def test_video_length_keeps_header_on_timeout_and_skips_seek_for_tag(tmp_path, monkeypatch):
+    video = {"codec_type": "video", "index": 0, "avg_frame_rate": "25"}
+    data = {"format": {"duration": "90"}, "streams": [video, {"codec_type": "subtitle", "index": 1}]}
+
+    def timeout(args, **kwargs):
+        raise subprocess.TimeoutExpired(args, 15)
+
+    monkeypatch.setattr(tools, "run", timeout)
+    info = probe.parse(tmp_path / "movie.mkv", data, ffprobe=tmp_path / "ffprobe")
+    assert info.duration == 90 and info.frames == 2250 and info.header_timing is None
+    video["tags"] = {"DURATION": "00:01:00.000000000"}
+    monkeypatch.setattr(tools, "run", lambda *a, **kw: pytest.fail("unexpected seek"))
+    assert probe.parse(tmp_path / "movie.mkv", data, ffprobe=tmp_path / "ffprobe").duration == 60
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs FFmpeg")
+def test_long_subtitle_neither_fails_a_complete_export_nor_hides_a_short_one(tmp_path, monkeypatch):
+    ffprobe = tools.find("ffprobe")
+    sub = tmp_path / "late.srt"
+    sub.write_text("1\n00:00:01,000 --> 00:01:05,000\nLate end\n", encoding="utf-8")
+
+    def make(name, seconds):
+        path = tmp_path / name
+        tools.run([tools.find("ffmpeg"), "-v", "error", "-f", "lavfi", "-i",
+                   f"testsrc2=size=32x32:rate=25:duration={seconds}", "-i", sub,
+                   "-c:v", "ffv1", "-c:s", "copy", path], timeout=30).check_returncode()
+        return path
+
+    source = make("日本語 source.mkv", 5)
+    full = make("full.partial.mkv", 5)
+    short = make("short.partial.mkv", 2)
+    run = tools.run
+
+    def without_duration(args, **kwargs):
+        result = run(args, **kwargs)
+        # Simulate an older muxer. Keep the actual packets and the output's own video tag.
+        if "-show_streams" in args and args[-1] in (source, short):
+            data = json.loads(result.stdout)
+            data["streams"][0].get("tags", {}).pop("DURATION", None)
+            result.stdout = json.dumps(data)
+        return result
+
+    monkeypatch.setattr(tools, "run", without_duration)
+    info = probe.probe(source, ffprobe)
+    assert info.header_timing == (65, 1625)
+    assert info.duration == pytest.approx(5) and info.frames == 125
+    q = queue.Queue(lambda: None, lambda e: None)
+    try:
+        assert q._verify(full, info, ffprobe) == ""
+        assert "long" in q._verify(short, info, ffprobe)
+        assert q._verify(short, info, ffprobe, duration=2) == ""
+    finally:
+        q.stop()
 
 
 def test_packet_timing_handles_rounding_reordering_seeks_and_file_replacement(tmp_path, monkeypatch):

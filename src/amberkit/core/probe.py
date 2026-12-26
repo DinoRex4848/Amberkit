@@ -141,6 +141,8 @@ class MediaInfo:
     #: Streams no job carries over: more video streams (another angle) and data streams (timecode, GPS).
     extra_video: int = 0
     data_streams: int = 0
+    #: Original duration and frame estimate for matching outputs made before packet timing was available.
+    header_timing: tuple[float, int] | None = None
 
     @property
     def fps_text(self) -> str:
@@ -316,6 +318,46 @@ def _hdr_metadata(side_data: list[dict]) -> tuple[dict[str, float] | None, tuple
     return mastering, light
 
 
+def _packet_duration(path: Path, ffprobe: Path, video: dict, fmt: dict, fps: Fraction) -> float | None:
+    """Measure the picture alone when only the container reports a length."""
+    try:
+        origin = float(fmt.get("start_time") or 0)
+        start = float(video.get("start_time", origin))
+        end = origin + float(fmt["duration"])
+        # A Matroska seek past the picture can land on its last keyframe. If it lands on
+        # trailing audio or subtitles instead, retry farther back. Read through EOF in both cases.
+        for back in (5, 600):
+            at = max(origin, end - back)
+            interval = ["-read_intervals", f"{at:.6f}%"] if at > origin else []
+            result = tools.run([ffprobe, "-v", "error", "-select_streams", str(video.get("index", 0)),
+                                *interval, "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0",
+                                path], timeout=15)
+            if not result.stdout.strip() and interval:
+                continue
+            if result.returncode or result.stderr.strip():
+                return None
+            # B-frames can put the latest presentation time before the last packet in the file.
+            latest = None
+            for line in result.stdout.splitlines():
+                if not line:
+                    continue
+                pts, _, rest = line.partition(",")
+                length = rest.partition(",")[0]
+                seconds = float(length) if length not in ("", "N/A") else 0
+                if seconds <= 0 and fps > 0:
+                    seconds = 1 / float(fps)
+                finish = float(pts) + seconds
+                if not math.isfinite(finish) or seconds <= 0:
+                    return None
+                latest = max(latest, finish) if latest is not None else finish
+            if latest is not None and latest > start:
+                return latest - start
+            return None
+    except (OSError, subprocess.TimeoutExpired, KeyError, TypeError, ValueError):
+        pass
+    return None
+
+
 def probe(path: Path, ffprobe: Path) -> MediaInfo:
     result = tools.run(
         [ffprobe, "-v", "error", "-show_streams", "-show_format", "-show_chapters",
@@ -328,7 +370,7 @@ def probe(path: Path, ffprobe: Path) -> MediaInfo:
         data = json.loads(result.stdout)
     except json.JSONDecodeError as exc:
         raise ProbeError(f"Could not read {path.name}: ffprobe gave no usable answer.") from exc
-    info = parse(path, data)
+    info = parse(path, data, ffprobe=ffprobe)
     if info.hdr == "HDR10" and info.mastering is None and info.light_level is None:
         # Most files keep this metadata in the first frame, not in the stream header.
         first = tools.run([ffprobe, "-v", "error", "-select_streams", f"{info.video_index}", "-read_intervals", "%+#1",
@@ -390,17 +432,7 @@ def _artwork(streams: list[dict]) -> tuple[int, list[Cover]]:
     return count, pictures
 
 
-def parse(path: Path, data: dict) -> MediaInfo:
-    streams = data.get("streams", [])
-    video = next(
-        (s for s in streams if s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")),
-        None,
-    )
-    if video is None:
-        raise ProbeError(f"{path.name} has no video stream.")
-    fmt = data.get("format", {})
-    fps = _fraction(video.get("avg_frame_rate")) or _fraction(video.get("r_frame_rate"))
-    duration = float(video.get("duration") or _tag_seconds(video.get("tags", {})) or fmt.get("duration") or 0)
+def _frame_count(video: dict, fps: Fraction, duration: float) -> tuple[int, bool]:
     frames = int(video.get("nb_frames") or 0)
     # Matroska statistics tags (NUMBER_OF_FRAMES, BPS, ...) are written once by the muxer. A file cut out of a
     # longer one with `ffmpeg -c copy` keeps them unchanged, so they describe the whole original. When the
@@ -415,6 +447,32 @@ def parse(path: Path, data: dict) -> MediaInfo:
                 frames, stale = 0, True
     if not frames and fps:
         frames = int(round(duration * float(fps)))
+    return frames, stale
+
+
+def parse(path: Path, data: dict, *, ffprobe: Path | None = None) -> MediaInfo:
+    streams = data.get("streams", [])
+    video = next(
+        (s for s in streams if s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")),
+        None,
+    )
+    if video is None:
+        raise ProbeError(f"{path.name} has no video stream.")
+    fmt = data.get("format", {})
+    fps = _fraction(video.get("avg_frame_rate")) or _fraction(video.get("r_frame_rate"))
+    video_length = float(video.get("duration") or 0) or _tag_seconds(video.get("tags", {}))
+    duration = video_length or float(fmt.get("duration") or 0)
+    header_timing = None
+    # Audio and subtitles can run past the picture. Only pay for a seek when the
+    # video has no length of its own and another stream could set the file length.
+    if ffprobe and not video_length and duration > 0 and any(
+            s is not video and s.get("codec_type") in ("audio", "subtitle", "video", "data")
+            and not s.get("disposition", {}).get("attached_pic") for s in streams):
+        measured = _packet_duration(path, ffprobe, video, fmt, fps)
+        if measured is not None:
+            header_timing = duration, _frame_count(video, fps, duration)[0]
+            duration = measured
+    frames, stale = _frame_count(video, fps, duration)
 
     side = [d.get("side_data_type", "") for d in video.get("side_data_list", [])]
     dynamic = []
@@ -486,6 +544,7 @@ def parse(path: Path, data: dict) -> MediaInfo:
         fps=fps,
         frames=frames,
         duration=duration,
+        header_timing=header_timing,
         pix_fmt=str(video.get("pix_fmt", "")),
         codec=str(video.get("codec_name", "")),
         color_space=str(video.get("color_space") or "unknown"),

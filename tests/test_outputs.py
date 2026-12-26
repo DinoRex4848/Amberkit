@@ -48,6 +48,16 @@ def test_the_fingerprint_follows_the_picture_not_the_names():
     assert dropped.fingerprint["tracks"] != a.fingerprint["tracks"]
 
 
+def test_packet_timing_preserves_existing_output_fingerprints(monkeypatch):
+    monkeypatch.setattr(outputs, "source_key", lambda path, ffmpeg, duration: str(duration))
+    original = plan()
+    info = media(duration=8.0, frames=192, header_timing=(10.0, 240))
+    measured = pipeline.plan_job(info.path, info, recipe(), {}, ffmpeg=Path("/bin/ffmpeg"),
+                                 find_model=lambda i: None, engine_path=lambda *a: None)
+    assert measured.frames == 192
+    assert measured.fingerprint == original.fingerprint
+
+
 def test_classifying_an_existing_output():
     p = plan()
     made = media(tags={outputs.TAG_VIDEO: p.fingerprint["video"], outputs.TAG_TRACKS: p.fingerprint["tracks"]},
