@@ -527,6 +527,45 @@ def test_the_preview_loads_no_model_while_a_job_has_the_gpu(tmp_path, monkeypatc
         worker.render("up = model(rgb, 'e.engine')\n", 0, ["result"], 1)
 
 
+def test_preview_releases_callback_graph_before_loading_another_model(tmp_path):
+    """A VS callback holds its script globals, which can point back to the model through result."""
+    pytest.importorskip("vapoursynth")
+    from amberkit.core import preview
+
+    worker = preview.PreviewWorker()
+    worker.folder = tmp_path
+    # Use a CPU callback with a weakly tracked stand-in for the TensorRT runner.
+    script = """
+import sys, weakref
+import vapoursynth as vs
+live = vars(sys).setdefault('_test_preview_runners', weakref.WeakSet())
+class Runner:
+    pass
+def model(clip):
+    assert not live, f'{len(live)} previous runners still alive'
+    runner = Runner()
+    live.add(runner)
+    def render(n, f):
+        assert runner in live
+        return f
+    return clip.std.ModifyFrame(clips=clip, selector=render)
+source = vs.core.std.BlankClip(width=32, height=32, format=vs.RGB24, length=3)
+result = model(source)
+"""
+    try:
+        process = worker._start()
+        for i in range(3):
+            changed = script + f"setting = {i}\n"
+            for n in (0, 1):
+                assert worker.render(changed, n, ["result"], 1)["frames"]["result"]["width"] == 32
+        with pytest.raises(preview.PreviewError, match="broken filter"):
+            worker.render(script + "raise ValueError('broken filter')", 0, ["result"], 1)
+        assert worker.render(script, 2, ["result"], 1)["frames"]["result"]["width"] == 32
+        assert worker._proc is process  # A crash and automatic restart would also empty the weak set.
+    finally:
+        worker.stop()
+
+
 def test_stopping_the_preview_does_not_wait_for_the_frame(tmp_path):
     pytest.importorskip("vapoursynth")
     import threading

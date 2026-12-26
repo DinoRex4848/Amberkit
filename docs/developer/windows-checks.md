@@ -89,6 +89,7 @@ Milestone 1 was run on Windows once (a full model upscale worked). These came af
 - [ ] Set a **trim** (I and O) and run the job: the output starts and ends at those frames, with audio in sync.
 - [ ] Trim with Encode off (a remux), with the In frame a few seconds after a keyframe and once on a keyframe: the job passes its check, audio is in sync, and chapters land on their moments.
 - [ ] Preview a model recipe, then Start a model job: the job runs (Task Manager's GPU memory for the preview's `python.exe` drops away), the preview says the GPU is busy, and the model comes back in the preview when the job ends.
+- [ ] Preview a model followed by a filter that uses a VapourSynth frame callback. Change the filter strength to several different values, waiting for each result. Check that the preview worker's dedicated GPU memory settles after warmup and that stepping through frames still works.
 - [ ] Right-click the preview picture and choose **Copy source frame** and **Copy result frame**: pasting (`Ctrl+V`) into Paint or Discord pastes the lossless image, and pasting (`Ctrl+V`) directly into a Windows Explorer folder creates the `.png` file with the full frame dimensions.
 
 ### Library groups

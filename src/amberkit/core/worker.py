@@ -467,6 +467,30 @@ def run_preview(folder: Path) -> int:
     default_cache = vs.core.max_cache_size
     folder.mkdir(parents=True, exist_ok=True)
     opened: OrderedDict[str, dict] = OrderedDict()
+
+    def render(req: dict, namespace: dict) -> None:
+        # Clip and frame references must expire with the request, even when rendering fails.
+        rid = req.get("id")
+        frames, total = {}, 0
+        for name in req.get("outputs", []):
+            clip = namespace.get(name)
+            if name not in ("source", "result", "encoder_input") or not isinstance(clip, vs.VideoNode):
+                continue
+            total = clip.num_frames
+            n = min(max(0, int(req.get("frame", 0))), clip.num_frames - 1)
+            f = clip.get_frame(n)
+            rgb = np.empty((clip.height, clip.width, 3), dtype=np.uint8)
+            for p in range(3):
+                rgb[:, :, p] = np.asarray(f[p])
+            path = folder / f"{name}.rgb"
+            rgb.tofile(path)
+            frames[name] = {"path": str(path), "width": clip.width, "height": clip.height}
+        stats = None
+        if req.get("encode") and isinstance(namespace.get("encoder_input"), vs.VideoNode):
+            frames["encoded"], stats = _preview_encode(namespace["encoder_input"], req["encode"], folder, rid)
+        emit("frame", id=rid, frames=frames, num_frames=total, encode=stats,
+             source_rect=_source_rect(namespace.get("_preview_crops", [])) if "source" in frames else None)
+
     stdin = sys.stdin.buffer
     for raw in iter(stdin.readline, b""):
         try:
@@ -478,46 +502,25 @@ def run_preview(folder: Path) -> int:
         limit_gb = max(0, int(req.get("memory_limit") or 0))
         vs.core.max_cache_size = min(default_cache, limit_gb * 1024) if limit_gb else default_cache
         try:
-            outs = opened.get(script)
-            if outs is None:
-                # Close older scripts first: each one running a model holds that model's GPU memory, and a
-                # new one needs room. The last one stays, so going back to it is quick.
+            namespace = opened.get(script)
+            if namespace is None:
+                # A VS callback holds its script globals, which in turn hold the graph and its
+                # model runner. Break that cycle explicitly before allocating the next context.
                 while len(opened) > 1:
-                    opened.popitem(last=False)
+                    opened.popitem(last=False)[1].clear()
                 if "model(" in script and any("model(" in old for old in opened):
-                    opened.clear()
+                    opened.popitem()[1].clear()
                 gc.collect()
-                namespace: dict = {"__name__": "__vapoursynth__"}
+                namespace = {"__name__": "__vapoursynth__"}
+                opened[script] = namespace
                 exec(compile(script, "<preview>", "exec"), namespace)
-                outs = {k: v for k, v in namespace.items()
-                        if k in ("source", "result", "encoder_input") and isinstance(v, vs.VideoNode)}
-                outs["source_rect"] = _source_rect(namespace.get("_preview_crops", []))
-                opened[script] = outs
             else:
                 opened.move_to_end(script)
-            frames, total = {}, 0
-            for name in req.get("outputs", []):
-                clip = outs.get(name)
-                if clip is None:
-                    continue
-                total = clip.num_frames
-                n = min(max(0, int(req.get("frame", 0))), clip.num_frames - 1)
-                f = clip.get_frame(n)
-                rgb = np.empty((clip.height, clip.width, 3), dtype=np.uint8)
-                for p in range(3):
-                    rgb[:, :, p] = np.asarray(f[p])
-                path = folder / f"{name}.rgb"
-                rgb.tofile(path)
-                frames[name] = {"path": str(path), "width": clip.width, "height": clip.height}
-            stats = None
-            if req.get("encode") and outs.get("encoder_input") is not None:
-                frames["encoded"], stats = _preview_encode(outs["encoder_input"], req["encode"], folder, rid)
-            emit("frame", id=rid, frames=frames, num_frames=total, encode=stats,
-                 source_rect=outs["source_rect"] if "source" in frames else None)
+            render(req, namespace)
         except _Canceled:
             emit("cancelled", id=rid)
         except Exception as exc:  # the script's own mistake, or a plugin's: say which line
-            opened.pop(script, None)
+            opened.pop(script, {}).clear()
             lines = [f.lineno for f in traceback.extract_tb(exc.__traceback__) if f.filename == "<preview>"]
             if isinstance(exc, SyntaxError) and exc.filename == "<preview>":
                 lines.append(exc.lineno or 0)
